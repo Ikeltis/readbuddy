@@ -251,9 +251,10 @@ class Translator:
         cache_key = build_prompt(batch, [], self.glossary, self.dic)      # 缓存只按本批原文认，不受上文译文影响
         blocked = False
         for use_cache in (True, False):
+            meta: dict = {}
             try:
                 out = self.llm.ask('heavy', SYSTEM, content, BatchOut, max_tokens=MAX_TOKENS, use_cache=use_cache,
-                                   cache_key=cache_key)
+                                   cache_key=cache_key, meta=meta)
             except ContentBlocked:
                 blocked = True
                 break
@@ -262,8 +263,12 @@ class Translator:
                 for p in batch:
                     self._apply(p, by_id[p.id])
                 return
+            if meta.get('cached') and len(batch) > 1:
+                break                              # 缓存里的整批回复不合格 = 上次已经重问过又拆开了：直接拆，走缓存
         if len(batch) > 1:
             for p in batch:
+                if self._stop.is_set():
+                    return
                 self._run([p], context)
             return
         p = batch[0]

@@ -213,3 +213,66 @@ def test_build_prompt_glossary_whole_word(dic):
     gl = {'Ann': GlossEntry(zh='安'), 'Anne': GlossEntry(zh='安妮')}
     s = build_prompt([para('c1-p1', 'Anne spoke.')], [], gl, dic)
     assert 'Anne = 安妮' in s and 'Ann = 安' not in s
+
+
+class _DropOneLLM:
+    """真的 BaseLLM 子类（走真缓存）：整批回复总是少一段，单段回复正常。"""
+
+    @staticmethod
+    def make(cache_dir):
+        from readbuddy.llm import BaseLLM, LLMSettings
+
+        class L(BaseLLM):
+            n = 0
+
+            def _call(self, model, effort, system, content, schema, max_tokens):
+                self.n += 1
+                ids = IDS.findall(content)
+                return BatchOut(paras=[ParaOut(id=i, zh=f'{ZH_OK}{i}') for i in ids[:1]]), False
+        return L(LLMSettings.from_env({}), cache_dir)
+
+
+def test_resume_does_not_repay_split_batches(dic, tmp_path):
+    def chapter():
+        return Chapter(id='c1', title='I', paras=[para('c1-p1', EN1), para('c1-p2', EN1 + ' Again.')])
+    ch1 = chapter()
+    llm1 = _DropOneLLM.make(tmp_path / 'cache')
+    Translator(llm1, dic, {}, Report()).translate_chapter(ch1)
+    assert [p.status for p in ch1.paras] == ['ok', 'ok'] and llm1.n == 4    # 整批、整批重问、两段各一次
+    ch2 = chapter()
+    llm2 = _DropOneLLM.make(tmp_path / 'cache')
+    Translator(llm2, dic, {}, Report()).translate_chapter(ch2)
+    assert llm2.n == 0
+    assert [p.status for p in ch2.paras] == ['ok', 'ok']
+    assert [p.zh for p in ch2.paras] == [p.zh for p in ch1.paras]
+
+
+def test_fake_llm_cache_hit_skips_fresh_retry(dic):
+    from helpers import Cached
+    ch = Chapter(id='c1', title='I', paras=[para('c1-p1', EN1), para('c1-p2', EN1)])
+
+    def resp(tier, content, schema, use_cache):
+        ids = IDS.findall(content)
+        if len(ids) > 1:
+            return Cached(batch_out(ids[:1]))           # 缓存里的整批回复不合规
+        return Cached(batch_out(ids))
+    llm = FakeLLM(resp)
+    Translator(llm, dic, {}, Report()).translate_chapter(ch)
+    assert [p.status for p in ch.paras] == ['ok', 'ok']
+    assert [c[3] for c in llm.calls] == [True, True, True]
+
+
+def test_split_loop_checks_stop(dic):
+    ch = Chapter(id='c1', title='I', paras=[para('c1-p1', EN1), para('c1-p2', EN1)])
+    t = None
+
+    def resp(tier, content, schema, use_cache):
+        ids = IDS.findall(content)
+        if len(ids) > 1:
+            return batch_out(ids[:1])
+        t._stop.set()                                  # 拆开后第一段时别的章出错了
+        return batch_out(ids)
+    llm = FakeLLM(resp)
+    t = Translator(llm, dic, {}, Report())
+    t.translate_chapter(ch)
+    assert len(llm.calls) == 3 and ch.paras[1].status != 'ok'

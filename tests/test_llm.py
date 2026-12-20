@@ -305,3 +305,15 @@ def test_make_llm_validates_provider_first(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     with pytest.raises(LLMError, match='PROVIDER'):
         make_llm(LLMSettings(provider='bogus'), None)
+
+
+def test_ask_meta_reports_cache_hit(tmp_path):
+    llm = StubLLM(LLMSettings(), tmp_path, [(Out(x=1), False), (None, True)])
+    m: dict = {}
+    llm.ask('heavy', 's', 'c', Out, meta=m)
+    assert m == {'cached': False}
+    llm.ask('heavy', 's', 'c', Out, meta=m)
+    assert m == {'cached': True}
+    llm.ask('heavy', 's', 'r', Out, meta=m)                        # 拒答（新问）
+    assert m == {'cached': False}
+    assert llm.ask('heavy', 's', 'r', Out, meta=m) is None and m == {'cached': True}

@@ -115,9 +115,12 @@ class BaseLLM:
     # ---------- 调用 ----------
 
     def ask(self, tier: str, system: str, content: str, schema: type[BaseModel], max_tokens: int = 8000,
-            use_cache: bool = True, cache_key: str | None = None):
+            use_cache: bool = True, cache_key: str | None = None, meta: dict | None = None):
         """问一次，返回 schema 实例；模型拒答或输出不合格返回 None。use_cache=False 时强制重问并覆盖缓存。
-        给了 cache_key 时缓存按它（代替 content）认，请求仍然发 content。"""
+        给了 cache_key 时缓存按它（代替 content）认，请求仍然发 content。
+        给了 meta 时写入 meta['cached']：这次结果是否直接取自缓存（没花钱）。"""
+        if meta is not None:
+            meta['cached'] = False
         model, effort = self.settings.model(tier), self.settings.effort(tier)
         key = self._key(model, effort, system, content if cache_key is None else cache_key, schema)
         if use_cache:
@@ -126,11 +129,17 @@ class BaseLLM:
                 with self._lock:
                     self.usage.cached += 1
                 if hit.get('refused'):
+                    if meta is not None:
+                        meta['cached'] = True
                     return None
                 try:
-                    return schema.model_validate(hit['parsed'])
-                except ValidationError:
+                    out = schema.model_validate(hit['parsed'])
+                except (ValidationError, KeyError):
                     pass                                    # 缓存是旧格式 → 重新问
+                else:
+                    if meta is not None:
+                        meta['cached'] = True
+                    return out
         parsed, refused = self._call(model, effort, system, content, schema, max_tokens)
         if refused:
             with self._lock:

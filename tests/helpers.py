@@ -83,8 +83,16 @@ def write_ecdict_csv(path) -> None:
 IDS = re.compile(r'^\[(c\d+-p\d+)\]$', re.M)
 
 
+class Cached:
+    """responder 返回 Cached(结果) 表示「这次是缓存命中」（只在 use_cache=True 时算数）。"""
+
+    def __init__(self, value):
+        self.value = value
+
+
 class FakeLLM:
-    """假的大模型：responder(tier, content, schema, use_cache) 返回结果；返回异常实例则抛出。"""
+    """假的大模型：responder(tier, content, schema, use_cache) 返回结果；返回异常实例则抛出；
+    返回 Cached(结果) 模拟缓存命中（填 meta['cached']=True）。"""
 
     def __init__(self, responder):
         from readbuddy.llm import Usage
@@ -92,9 +100,14 @@ class FakeLLM:
         self.usage = Usage()
         self.calls: list[tuple] = []
 
-    def ask(self, tier, system, content, schema, max_tokens=8000, use_cache=True, cache_key=None):
+    def ask(self, tier, system, content, schema, max_tokens=8000, use_cache=True, cache_key=None, meta=None):
         self.calls.append((tier, content, schema.__name__, use_cache, cache_key))
         r = self.responder(tier, content, schema, use_cache)
+        cached = isinstance(r, Cached)
+        if cached:
+            r = r.value
+        if meta is not None:
+            meta['cached'] = cached and use_cache
         if isinstance(r, Exception):
             raise r
         return r
