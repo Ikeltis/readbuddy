@@ -163,3 +163,63 @@ def test_select_phrases_dedup_and_limit():
     got = select_phrases(p)
     assert [(c.lemma, c.start) for c in got] == [('at last', 0), ('aa bb', 8), ('cc dd', 14), ('ee ff', 20),
                                                 ('ii jj', 32), ('kk ll', 38)]
+
+
+def test_ecdict_function_word_filter(dic):
+    idx = PhraseIndex({'such a': 1000}, dic)
+    kept = ['have no objection to', 'be delighted with', 'at last', 'as soon as', 'in want of']
+    for ph in kept:
+        ws = split_words(ph)
+        assert (ws, ph, 'ecdict') in idx.entries(ws[0], ws[1])
+    for ph in ('have been', 'he is', 'to be'):                 # 全是虚词，或助动词/代词开头的两词条
+        ws = split_words(ph)
+        assert idx.entries(ws[0], ws[1]) == []
+    assert idx.entries('such', 'a') == [(('such', 'a'), 'such a', 'list')]   # 只过滤 ECDICT，PHRASE List 不动
+
+
+def test_verb_gap_only_for_object_particle(dic):
+    idx = PhraseIndex({'have to': 107}, dic)
+    h = hits('I have no objection to it.', idx)
+    assert not [x for x in h if x[1] == 'have to']
+    assert ('have no objection to', 'have no objection to', 'ecdict') in h
+    doc = get_nlp()('I have no objection to it.')
+    p = Para(id='c1-p1', en=doc.text, phrases=[c for s in doc.sents for c in find_phrases(s, idx)])
+    assert [c.lemma for c in select_phrases(p)] == ['have no objection to']
+    assert not [x for x in hits('Pray give over thinking of it.', idx) if x[1] == 'give of']
+    assert ('put it down', 'put down', 'ecdict') in hits('He put it down.', idx)
+
+
+def test_select_phrases_ranks_by_word_count():
+    en = 'aa bb cc dddddddddddddddd'
+    p = Para(id='c1-p1', en=en, phrases=[
+        _cand(en, 'cc dddddddddddddddd', 'cc dddddddddddddddd', 'list', 10),   # 字符更长但只有 2 个词
+        _cand(en, 'aa bb cc', 'aa bb cc', 'ecdict'),                            # 3 个词 → 赢
+    ])
+    assert [c.lemma for c in select_phrases(p)] == ['aa bb cc']
+
+
+def test_select_phrases_tie_breaks_on_lemma():
+    en = 'She was fond of him.'
+    a, b = _cand(en, 'was fond of', 'be fond of', 'ecdict'), _cand(en, 'was fond of', 'was fond of', 'ecdict')
+    for order in ([a, b], [b, a]):
+        assert [c.lemma for c in select_phrases(Para(id='c1-p1', en=en, phrases=order))] == ['be fond of']
+
+
+def test_matching_independent_of_hash_seed(dic_path):
+    import os
+    import subprocess
+    import sys
+    code = ('import sys\n'
+            'from readbuddy.ecdict import Dictionary\n'
+            'from readbuddy.model import Para\n'
+            'from readbuddy.nlp import get_nlp\n'
+            'from readbuddy.phrases import PhraseIndex, find_phrases, select_phrases\n'
+            "ranks = {'there are': 165, 'there be': 9, 'at last': 2173, 'have to': 107}\n"   # are 的写法和原形都命中
+            'idx = PhraseIndex(ranks, Dictionary(sys.argv[1]))\n'
+            "doc = get_nlp()('At last she was fond of him, took possession of it and put it down; there are men.')\n"
+            'cs = [c for s in doc.sents for c in find_phrases(s, idx)]\n'
+            'print([(c.start, c.end, c.lemma, c.src) for c in cs])\n'
+            "print([(c.start, c.lemma) for c in select_phrases(Para(id='p', en=doc.text, phrases=cs))])\n")
+    outs = [subprocess.run([sys.executable, '-c', code, str(dic_path)], capture_output=True, text=True, check=True,
+                           env={**os.environ, 'PYTHONHASHSEED': seed}).stdout for seed in ('1', '2')]
+    assert outs[0] == outs[1] and 'be fond of' in outs[0]

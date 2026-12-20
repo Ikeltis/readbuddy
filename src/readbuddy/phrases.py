@@ -19,6 +19,20 @@ _TOKEN_RE = re.compile(r"[a-z]+(?=n't)|n't|'[a-z]+|[a-z]+")
 SOURCE_ORDER = {'list': 0, 'ecdict': 1, 'prt': 2}    # 一样长的候选短语重叠时，排前面的来源优先
 MAX_GAP = 2                                          # 动词短语里动词后面最多隔几个词（put it down）
 MAX_PHRASES = 6                                      # 每段最多几个候选短语
+_BE = {'be', 'am', 'is', 'are', 'was', 'were', 'been', 'being'}
+_HAVE = {'have', 'has', 'had', 'having'}
+_DO = {'do', 'does', 'did'}
+_MODALS = {'will', 'would', 'shall', 'should', 'can', 'could', 'may', 'might', 'must'}
+_PRONOUNS = {'i', 'me', 'my', 'you', 'your', 'he', 'him', 'his', 'she', 'her', 'it', 'its', 'we', 'us', 'our',
+             'they', 'them', 'their'}
+_ARTICLES = {'a', 'an', 'the'}
+FUNCTION_WORDS = frozenset(_BE | _HAVE | _DO | _MODALS | _PRONOUNS | _ARTICLES | {
+    'this', 'that', 'these', 'those', 'to', 'of', 'in', 'on', 'at', 'by', 'for', 'with', 'as', 'and', 'or', 'but',
+    'not', 'no', 'so', 'such', 'than', 'there', 'here', 'what', 'which', 'who', 'whom', 'whose', 'all', 'some', 'any',
+    'each', 'every'})
+_WEAK_FIRST = frozenset(_BE | _HAVE | _DO | _MODALS | _PRONOUNS | _ARTICLES)   # 这些词开头的两词条（have been）不要
+_PARTICLE_POS = {'ADP', 'ADV', 'PART'}
+_OBJECT_DEPS = {'dobj', 'dative', 'obj'}
 
 
 def doc_text(data: bytes) -> str:
@@ -109,8 +123,16 @@ def split_words(phrase: str) -> tuple[str, ...]:
 Entries = dict[str, list[tuple[tuple[str, ...], str]]]   # 第二个词 → [(词序列, 词头)]
 
 
+def is_noise(ws: tuple[str, ...]) -> bool:
+    """ECDICT 多词词条里的虚词组合：全是虚词（such a、to be），或以助动词/情态词/代词/冠词开头、
+    且只有两个词或后面全是虚词（have been、he is）。have no objection to、be delighted with 留下。"""
+    if all(w in FUNCTION_WORDS for w in ws):
+        return True
+    return ws[0] in _WEAK_FIRST and (len(ws) == 2 or all(w in FUNCTION_WORDS for w in ws[1:]))
+
+
 class PhraseIndex:
-    """候选短语词库：PHRASE List（全部在内存里）+ ECDICT 多词词条（按第一个词现查现缓存）。
+    """候选短语词库：PHRASE List（全部在内存里）+ ECDICT 多词词条（按第一个词现查、过滤虚词组合后缓存在这里）。
     两级索引「第一个词 → 第二个词 → 词条」，匹配时每个位置只看很少几条。"""
 
     def __init__(self, ranks: dict[str, int], dic: Dictionary | None = None):
@@ -136,7 +158,7 @@ class PhraseIndex:
             d = {}
             for k in self.dic.multiword(w1):
                 ws = split_words(k)
-                if len(ws) >= 2 and ws[0] == w1:
+                if len(ws) >= 2 and ws[0] == w1 and not is_noise(ws):
                     d.setdefault(ws[1], []).append((ws, k))
             self._ecdict[w1] = d
         return d
@@ -148,9 +170,27 @@ class PhraseIndex:
         return out
 
 
-def _forms(t) -> set[str]:
-    """一个 spaCy 词能匹配的写法：原文小写和原形（was → was、be；所以词条里的 be 匹配 be 的任何形式）。"""
-    return {_norm(t.text), _norm(t.lemma_)}
+def _forms(t) -> tuple[str, ...]:
+    """一个 spaCy 词能匹配的写法：原文小写、原形（was → was、be；所以词条里的 be 匹配 be 的任何形式）。
+    用有序元组而不是集合，命中顺序才不随 PYTHONHASHSEED 变。"""
+    a, b = _norm(t.text), _norm(t.lemma_)
+    return (a,) if a == b else (a, b)
+
+
+def _is_particle(t, verb) -> bool:
+    """put it down 里的 down：小品词/副词/介词，而且挂在这个动词上。"""
+    return (t.pos_ in _PARTICLE_POS or t.dep_ == 'prt') and t.head.i == verb.i
+
+
+def _gap_ok(skipped: list) -> bool:
+    """动词和小品词之间隔开的词只能是宾语（代词或名词，前面可带一个限定词）：put it down、put the book down。"""
+    for k, x in enumerate(skipped):
+        is_obj = x.dep_ in _OBJECT_DEPS or x.pos_ == 'PRON'
+        is_det = (x.pos_ == 'DET' and k + 1 < len(skipped)
+                  and (skipped[k + 1].dep_ in _OBJECT_DEPS or skipped[k + 1].pos_ == 'PRON'))
+        if not (is_obj or is_det):
+            return False
+    return True
 
 
 def _match_rest(toks: list, j: int, words: tuple[str, ...]) -> int | None:
@@ -164,7 +204,7 @@ def _match_rest(toks: list, j: int, words: tuple[str, ...]) -> int | None:
 
 def find_phrases(sent, idx: PhraseIndex) -> list[PhraseCand]:
     """一个句子（spaCy Span）里命中的全部候选短语，还没去重叠。
-    词表词条按原形连续匹配；第一个词是动词时，它和第二个词之间最多隔 MAX_GAP 个词（put it down）。
+    词表词条按原形连续匹配；只有「动词 + 小品词」两词条（put down）允许中间隔最多 MAX_GAP 个宾语（put it down）。
     另外收依存关系为 prt 的「动词 + 小品词」（gave over）。"""
     toks = [t for t in sent if not t.is_space]
     hits: list[PhraseCand] = []
@@ -176,30 +216,37 @@ def find_phrases(sent, idx: PhraseIndex) -> list[PhraseCand]:
             j = i + 1 + skip
             if j >= len(toks) or toks[j].is_punct:
                 break
+            if skip and not (_is_particle(toks[j], t) and _gap_ok(toks[i + 1:j])):
+                continue
             for f1 in _forms(t):
                 for f2 in _forms(toks[j]):
                     for ws, head, src in idx.entries(f1, f2):
+                        if skip and len(ws) != 2:
+                            continue
                         stop = _match_rest(toks, j + 1, ws[2:])
                         if stop is None:
                             continue
                         last = toks[stop - 1]
                         hits.append(PhraseCand(start=t.idx, end=last.idx + len(last.text), lemma=head, src=src,
                                                rank=idx.rank(head) if src == 'list' else 0))
-    for t in toks:
+    pos = {t.i: k for k, t in enumerate(toks)}         # 和上面用同一串词（去掉空白）数间隔
+    for k, t in enumerate(toks):
         h = t.head
-        if (t.dep_ == 'prt' and h.pos_ == 'VERB' and sent.start <= h.i < t.i and t.i - h.i - 1 <= MAX_GAP
-                and not any(x.is_punct for x in t.doc[h.i + 1:t.i])):
+        if (t.dep_ == 'prt' and h.pos_ == 'VERB' and h.i in pos and pos[h.i] < k and k - pos[h.i] - 1 <= MAX_GAP
+                and not any(x.is_punct for x in toks[pos[h.i] + 1:k])):
             hits.append(PhraseCand(start=h.idx, end=t.idx + len(t.text), lemma=f'{_norm(h.lemma_)} {_norm(t.text)}',
                                    src='prt'))
     return hits
 
 
 def select_phrases(p: Para, limit: int = MAX_PHRASES) -> list[PhraseCand]:
-    """一段的候选短语：避开专名 → 重叠时保留更长的（一样长时 PHRASE List > ECDICT > 句法）→ 同一原形只留一个
-    → 最多 limit 个（PHRASE List 优先，其次靠前的）→ 按位置排序。"""
+    """一段的候选短语：避开专名 → 重叠时保留词条词数多的，再比字符长度、来源（PHRASE List > ECDICT > 句法）、
+    位置、原形 → 同一原形只留一个 → 最多 limit 个（PHRASE List 优先，其次靠前的）→ 按位置排序。
+    排序键覆盖到原形和来源，结果和输入顺序无关。"""
     names = [(r.start, r.start + len(r.text)) for r in p.names]
     pool = [c for c in p.phrases if all(c.end <= a or c.start >= b for a, b in names)]
-    pool.sort(key=lambda c: (-(c.end - c.start), SOURCE_ORDER[c.src], c.start))
+    pool.sort(key=lambda c: (-len(split_words(c.lemma)), -(c.end - c.start), SOURCE_ORDER[c.src], c.start, c.lemma,
+                             c.src))
     kept: list[PhraseCand] = []
     for c in pool:
         if any(c.lemma == k.lemma for k in kept):

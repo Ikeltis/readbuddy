@@ -110,7 +110,6 @@ class Dictionary:
             raise FileNotFoundError(f'找不到词库 {db_path}，请先运行：python -m readbuddy fetch-dict')
         self.con = sqlite3.connect(Path(db_path).resolve().as_uri() + '?mode=ro', uri=True, check_same_thread=False)
         self._cache: dict[str, Entry | None] = {}
-        self._multi: dict[str, tuple[str, ...]] = {}
         self._lock = threading.Lock()
 
     def entry(self, word: str) -> Entry | None:
@@ -126,10 +125,9 @@ class Dictionary:
 
     def multiword(self, first: str) -> tuple[str, ...]:
         """以 first 开头的多词词条（小写词头，按字母序）。只要 2~5 个词、全小写、不含数字的；
-        第一条释义以领域标签（[医]、[法]、[计]……）开头的是专业术语，不要。"""
+        第一条释义以领域标签（[医]、[法]、[计]……）开头的是专业术语，不要。
+        不缓存：调用方 PhraseIndex 按第一个词缓存过滤、建好索引的结果。"""
         first = first.lower()
-        if first in self._multi:
-            return self._multi[first]
         with self._lock:
             rows = self.con.execute('SELECT word, translation FROM d WHERE k >= ? AND k < ? ORDER BY k',
                                     (first + ' ', first + '!')).fetchall()
@@ -138,8 +136,7 @@ class Dictionary:
             lines = [x.strip() for x in re.split(r'\\n|\n', tr or '') if x.strip()]
             if word == word.lower() and _MULTIWORD_RE.match(word) and lines and not _DOMAIN_RE.match(lines[0]):
                 out.append(word)
-        self._multi[first] = tuple(out)
-        return self._multi[first]
+        return tuple(out)
 
     def base_form(self, word: str) -> str | None:
         e = self.entry(word)

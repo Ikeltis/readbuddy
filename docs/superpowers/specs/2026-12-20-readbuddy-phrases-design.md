@@ -29,7 +29,7 @@
 | spaCy 依存分析 | 动词 + 小品词（依存关系 `prt`，如 put down、give over） | 候选 |
 
 - **匹配方式**：对每个句子按 spaCy 原形（lemma）序列做连续匹配，所以 took possession of 能命中 take possession of。词条里的 be 匹配 be 的任何形式。动词短语允许中间隔最多 2 个词（put it down）。
-- **ECDICT 过滤**：只用 2~5 个词、全小写、不含数字的词条；释义的第一条如果以领域标签（[医]、[法]、[计]……）开头，就不用。
+- **ECDICT 过滤**：只用 2~5 个词、全小写、不含数字的词条；释义的第一条如果以领域标签（[医]、[法]、[计]……）开头，就不用。另外去掉虚词组合：全由虚词（be/have/do 各形式、情态词、代词、冠词、常见介词连词等）组成的词条（such a、to be），以及以助动词/情态词/代词/冠词开头、且只有两个词或其余全是虚词的词条（have been、he is），have no objection to、be delighted with 这类保留；PHRASE List 不做这项过滤。
 - **重叠处理**：候选短语之间重叠时，保留更长的；一样长时，保留在 PHRASE List 里的，然后是 ECDICT 里的。
 - **数量**：每段最多 6 个候选短语。
 - **数据**：`fetch-dict` 下载 PHRASE List（.doc）到 `data/`，从中抽取文本，解析出「名次、短语、频次」，存成 `data/phrase-list.tsv`。实测能解析 480 条。解析时去掉括号里的义项说明（UP TO (MAXIMUM) 记为 up to），斜杠展开成多条（THERE IS/ARE 展开为 there is、there are），统一转成小写。词表只放在本地，不进仓库。
