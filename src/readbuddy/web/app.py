@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -25,10 +26,13 @@ from .jobs import JobQueue
 from .store import BUSY, Store
 
 MAX_UPLOAD = 200 * 1024 * 1024
+MULTIPART_SLACK = 64 * 1024                      # multipart 分隔线、表单头等额外字节
 CHUNK = 1024 * 1024
 CSRF_HEADER = 'x-requested-with'
 CSRF_VALUE = 'readbuddy'
 LOCAL_HOSTS = {'127.0.0.1', 'localhost', '::1', '[::1]'}
+PAGE_SUFFIXES = {'.html', '.css', '.js'}         # 阅读页自己的文件；其余（图片、svg 等）按沙箱发
+log = logging.getLogger(__name__)
 
 
 class TranslateIn(BaseModel):
@@ -45,6 +49,55 @@ def _hostname(host: str) -> str:
     if host.startswith('['):
         return host[:host.find(']') + 1]
     return host.rsplit(':', 1)[0] if host.count(':') == 1 else host
+
+
+def _too_big() -> JSONResponse:
+    return JSONResponse({'detail': f'文件超过 {MAX_UPLOAD // CHUNK} MB'}, status_code=413)
+
+
+class _BodyTooLarge(Exception):
+    pass
+
+
+class UploadLimit:
+    """POST /api/books 的请求体大小：Content-Length 超限直接 413（不读请求体）；
+    没有 Content-Length（分块传输）时边收边数，超限立刻停下回 413。"""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http' or scope['method'] != 'POST' or scope['path'] != '/api/books':
+            return await self.app(scope, receive, send)
+        limit = MAX_UPLOAD + MULTIPART_SLACK
+        length = dict(scope['headers']).get(b'content-length')
+        if length is not None and (not length.isdigit() or int(length) > limit):
+            return await _too_big()(scope, receive, send)
+        seen, over, started = 0, False, False
+
+        async def counting_receive():
+            nonlocal seen, over
+            msg = await receive()
+            if msg['type'] == 'http.request':
+                seen += len(msg.get('body', b''))
+                if seen > limit:
+                    over = True
+                    raise _BodyTooLarge
+            return msg
+
+        async def guarded_send(msg):
+            nonlocal started
+            if over:                                 # 应用把读失败当成别的错误回了：丢掉，改回 413
+                return
+            started = started or msg['type'] == 'http.response.start'
+            await send(msg)
+
+        try:
+            await self.app(scope, counting_receive, guarded_send)
+        except _BodyTooLarge:
+            pass
+        if over and not started:
+            await _too_big()(scope, receive, send)
 
 
 def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
@@ -64,6 +117,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
 
     app = FastAPI(title='书搭子', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.jobs, app.state.data = store, jobs, data
+    app.add_middleware(UploadLimit)                # 先加的在里层：guard（Host / 请求头）先检查
 
     @app.middleware('http')
     async def guard(request: Request, call_next):
@@ -79,6 +133,13 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
     def meta_or_404(bid: str) -> dict:
         try:
             return store.read_meta(bid)
+        except KeyError:
+            raise HTTPException(404, '找不到这本书') from None
+
+    def or_404(fn, bid: str):
+        """书可能在处理请求的中途被删掉（KeyError）：回 404 而不是 500。"""
+        try:
+            return fn(bid)
         except KeyError:
             raise HTTPException(404, '找不到这本书') from None
 
@@ -106,9 +167,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                  'total': m.get('total', 0), 'cost': m.get('usage', {}).get('cost', 0.0)} for m in store.list()]
 
     @app.post('/api/books', status_code=201)
-    def upload(request: Request, file: UploadFile):
-        if int(request.headers.get('content-length') or 0) > MAX_UPLOAD + CHUNK:
-            raise HTTPException(413, f'文件超过 {MAX_UPLOAD // CHUNK} MB')
+    def upload(file: UploadFile):
         name = file.filename or ''
         if not name.lower().endswith('.epub'):
             raise HTTPException(400, '只接受 .epub 文件')
@@ -125,6 +184,9 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                 book, _ = extract(Epub.load(tmp))
             except EpubError as e:
                 raise HTTPException(400, f'无法读取这本书：{e}') from None
+            except Exception:
+                log.exception('解析上传的 EPUB 出错：%s', name)
+                raise HTTPException(400, '无法读取这本书：文件可能已损坏') from None
             if not book.chapters:
                 raise HTTPException(400, '这本书里没有找到正文章节')
             meta = store.create(tmp, name)
@@ -138,7 +200,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
     @app.get('/api/books/{bid}')
     def book_detail(bid: str):
         meta = meta_or_404(bid)
-        pv = store.read_preview(bid)
+        pv = or_404(store.read_preview, bid)
         return {'meta': meta, 'preview': pv, 'chapters': chapter_rows(meta, pv), 'status': status_of(bid, meta)}
 
     @app.get('/api/books/{bid}/status')
@@ -148,7 +210,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
     @app.post('/api/books/{bid}/translate', status_code=202)
     def translate(bid: str, body: TranslateIn):
         meta = meta_or_404(bid)
-        pv = store.read_preview(bid)
+        pv = or_404(store.read_preview, bid)
         if pv is None or meta['status'] == 'preparing':
             raise HTTPException(409, '这本书还在分析，请稍等')
         if jobs.busy(bid):
@@ -159,14 +221,14 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(400, '请至少选一章（章节编号要在本书的章节清单里）')
         if not jobs.submit_translate(bid, chosen):
             raise HTTPException(409, '这本书已经在排队或翻译中')
-        return status_of(bid, store.read_meta(bid))
+        return status_of(bid, meta_or_404(bid))
 
     @app.post('/api/books/{bid}/pause')
     def pause(bid: str):
         meta_or_404(bid)
         if jobs.pause(bid) == 'idle':
             raise HTTPException(409, '这本书没有进行中的任务')
-        return status_of(bid, store.read_meta(bid))
+        return status_of(bid, meta_or_404(bid))
 
     @app.post('/api/books/{bid}/resume', status_code=202)
     def resume(bid: str):
@@ -175,7 +237,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(409, '正在暂停（等这一批翻完），稍后再点「继续」')
         if not jobs.resume(bid):
             raise HTTPException(409, '这本书没有可以继续的任务')
-        return status_of(bid, store.read_meta(bid))
+        return status_of(bid, meta_or_404(bid))
 
     @app.delete('/api/books/{bid}', status_code=204)
     def delete(bid: str):
@@ -200,7 +262,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
     @app.get('/api/books/{bid}/cover')
     def cover(bid: str):
         meta_or_404(bid)
-        p = store.cover(bid)
+        p = or_404(store.cover, bid)
         if p is None:
             raise HTTPException(404, '没有封面')
         mime = {'.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp'}[p.suffix]
@@ -220,25 +282,40 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         site = store.site_dir(bid)
         if not site.is_dir():
             raise HTTPException(404, '还没有翻译好的章节')
-        root = site.resolve()
-        target = (site / (path or 'index.html')).resolve()
-        if target.is_dir():
-            target = target / 'index.html'
+        if '\x00' in path:
+            raise HTTPException(404, '没有这个文件')
+        try:
+            root = site.resolve()
+            target = (site / (path or 'index.html')).resolve()
+            if target.is_dir():
+                target = (target / 'index.html').resolve()   # index.html 本身也可能是指向外面的软链接
+        except (ValueError, OSError):
+            raise HTTPException(404, '没有这个文件') from None
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(404, '没有这个文件')
-        return FileResponse(target)
+        headers = {}
+        if target.suffix.lower() not in PAGE_SUFFIXES:       # 书里带的图片、svg 等：不让它当网页跑脚本
+            headers = {'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff'}
+        return FileResponse(target, headers=headers)
 
     # ---------- 设置 ----------
 
     @app.get('/api/settings')
     def get_settings():
         db = data / 'ecdict.db'
-        legacy = False
-        if db.exists():
-            dic = Dictionary(db)
-            legacy = dic.legacy
-            dic.close()
-        out = {'dict': {'ecdict': db.exists(), 'legacy': legacy, 'phrase_list': (data / 'phrase-list.tsv').exists()},
+        ok, legacy = db.exists(), False
+        if ok:
+            try:
+                dic = Dictionary(db)
+                try:
+                    legacy = dic.legacy
+                finally:
+                    dic.close()
+            except Exception:                        # 词库文件坏了：当作没有，提示重建
+                log.exception('打不开词库 %s', db)
+                ok = False
+        out = {'dict': {'ecdict': ok, 'legacy': legacy, 'needs_rebuild': legacy or not ok,
+                        'phrase_list': (data / 'phrase-list.tsv').exists()},
                'rebuild': dict(jobs.dict_status)}
         try:
             s = settings_factory()

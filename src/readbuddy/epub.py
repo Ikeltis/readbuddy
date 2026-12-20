@@ -31,6 +31,11 @@ class EpubError(Exception):
     """无法当作 EPUB 读取（不是 zip、缺 OPF、有 DRM 等）。"""
 
 
+def _reason(e: Exception) -> str:
+    """出错原因；OSError 的文字里常带绝对路径（如网页上传的临时文件），换成笼统说法。"""
+    return '读取文件失败' if isinstance(e, OSError) else str(e)
+
+
 @dataclass
 class ManifestItem:
     id: str
@@ -74,7 +79,7 @@ class Epub:
         try:
             z = zipfile.ZipFile(path)
         except (zipfile.BadZipFile, OSError) as e:
-            raise EpubError(f'不是有效的 EPUB：{e}') from e
+            raise EpubError(f'不是有效的 EPUB：{_reason(e)}') from e
         files: dict[str, bytes] = {}
         with z:
             for info in z.infolist():
@@ -85,7 +90,7 @@ class Epub:
                 try:
                     files[info.filename] = z.read(info)
                 except (zipfile.BadZipFile, zlib.error, OSError, EOFError, NotImplementedError) as e:
-                    raise EpubError(f'EPUB 文件已损坏，读不出 {info.filename}：{e}') from None
+                    raise EpubError(f'EPUB 文件已损坏，读不出 {info.filename}：{_reason(e)}') from None
         return cls(files)
 
     def _find_opf(self) -> str:

@@ -15,6 +15,15 @@ SETTINGS = LLMSettings(model_heavy='claude-sonnet-5-5', model_light='claude-haik
 H = {'X-Requested-With': 'readbuddy'}
 
 
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch):
+    """./dev 会载入 .env：清掉 ANTHROPIC_* / READBUDDY_*，测试不受本机配置影响。"""
+    import os
+    for k in list(os.environ):
+        if k.startswith(('ANTHROPIC_', 'READBUDDY_')):
+            monkeypatch.delenv(k)
+
+
 @pytest.fixture
 def web(tmp_path, dic_path):
     data = tmp_path / 'data'
@@ -156,14 +165,33 @@ def test_guards(web):
     other = TestClient(web.app, base_url='http://evil.example:8781')
     assert other.get('/api/books').status_code == 403
     assert TestClient(web.app, base_url='http://localhost:9000').get('/api/books').status_code == 200
+    assert TestClient(web.app, base_url='http://[::1]:8781').get('/api/books').status_code == 200
+    assert TestClient(web.app, base_url='http://[::1]').get('/api/books').status_code == 200
+
+
+def test_guards_allowed_hosts_env(web, monkeypatch):
+    lan = TestClient(web.app, base_url='http://reader.lan:8781')
+    assert lan.get('/api/books').status_code == 403
+    monkeypatch.setenv('READBUDDY_ALLOWED_HOSTS', ' Reader.LAN , other.lan')
+    assert lan.get('/api/books').status_code == 200
+    assert TestClient(web.app, base_url='http://other.lan').get('/api/books').status_code == 200
+    assert TestClient(web.app, base_url='http://evil.example').get('/api/books').status_code == 403
+
+
+def test_guards_need_header_on_upload_and_delete(web):
+    bid = _ready(web)
+    bare = TestClient(web.app, base_url='http://127.0.0.1:8781')
+    r = bare.post('/api/books', files={'file': ('Other.epub', web.epub, 'application/epub+zip')})
+    assert r.status_code == 403
+    assert bare.delete(f'/api/books/{bid}').status_code == 403
+    assert [b['id'] for b in web.get('/api/books').json()] == [bid]
 
 
 def test_settings(web, monkeypatch):
     import readbuddy.web.jobs as jobs
-    monkeypatch.delenv('ANTHROPIC_BASE_URL', raising=False)          # 不受 .env 里的中转地址影响
     s = web.get('/api/settings').json()
     assert (s['model_heavy'], s['model_light'], s['host']) == ('claude-sonnet-5-5', 'claude-haiku-5-5', 'api.anthropic.com')
-    assert s['dict'] == {'ecdict': True, 'legacy': False, 'phrase_list': False} and s['rebuild']['state'] == 'idle'
+    assert s['dict'] == {'ecdict': True, 'legacy': False, 'needs_rebuild': False, 'phrase_list': False} and s['rebuild']['state'] == 'idle'
     from readbuddy.pipeline import _Pong
     web.state['responder'] = lambda *a: _Pong(ok=True)
     r = web.post('/api/settings/test').json()
@@ -209,3 +237,153 @@ def test_serve_command(tmp_path, monkeypatch):
     assert cli.main(['serve']) == 0
     assert (seen['host'], seen['port']) == ('127.0.0.1', 8781) and seen['app'].title == '书搭子'
     assert (tmp_path / 'd' / 'books').is_dir()
+
+
+# ---------- 上传大小：读请求体之前 / 读的同时就拦住 ----------
+
+def _asgi_post(app, headers, chunks):
+    """直接调 ASGI 应用：记录 receive 被调了几次，返回 (状态码, receive 次数)。"""
+    import asyncio
+    calls, sent = [], []
+    msgs = [{'type': 'http.request', 'body': c, 'more_body': i < len(chunks) - 1} for i, c in enumerate(chunks)]
+
+    async def receive():
+        calls.append(1)
+        return msgs.pop(0) if msgs else {'type': 'http.disconnect'}
+
+    async def send(msg):
+        sent.append(msg)
+    scope = {'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1', 'method': 'POST', 'scheme': 'http',
+             'path': '/api/books', 'raw_path': b'/api/books', 'root_path': '', 'query_string': b'',
+             'headers': [(b'host', b'127.0.0.1:8781'), (b'x-requested-with', b'readbuddy'), *headers],
+             'client': ('127.0.0.1', 1234), 'server': ('127.0.0.1', 8781)}
+    asyncio.run(app(scope, receive, send))
+    return next(m['status'] for m in sent if m['type'] == 'http.response.start'), len(calls)
+
+
+def test_upload_content_length_too_big_rejected_before_body(web, monkeypatch):
+    ran = []
+    monkeypatch.setattr(webapp, 'MAX_UPLOAD', 100)
+    monkeypatch.setattr(webapp, 'extract', lambda *a: ran.append(1))
+    status, received = _asgi_post(web.app, [(b'content-type', b'multipart/form-data; boundary=x'),
+                                            (b'content-length', str(10 * 1024 * 1024).encode())], [b'x' * 10])
+    assert status == 413 and received == 0 and not ran
+    assert list((web.data / 'books').iterdir()) == []
+
+
+def test_upload_streamed_body_too_big_rejected(web, monkeypatch):
+    ran = []
+    monkeypatch.setattr(webapp, 'MAX_UPLOAD', 100)
+    monkeypatch.setattr(webapp, 'extract', lambda *a: ran.append(1))
+    head = b'--x\r\nContent-Disposition: form-data; name="file"; filename="a.epub"\r\n\r\n'
+    status, received = _asgi_post(web.app, [(b'content-type', b'multipart/form-data; boundary=x'),
+                                            (b'transfer-encoding', b'chunked')],
+                                  [head] + [b'z' * 65536] * 50 + [b'\r\n--x--\r\n'])
+    assert status == 413 and received < 10 and not ran                      # 没把 3 MB 读完就停了
+    assert list((web.data / 'books').iterdir()) == []
+
+    def gen():
+        yield head
+        for _ in range(10):
+            yield b'z' * 65536
+        yield b'\r\n--x--\r\n'
+    r = web.post('/api/books', content=gen(), headers={'Content-Type': 'multipart/form-data; boundary=x'})
+    assert r.status_code == 413 and not ran
+
+
+def test_upload_parse_crash_is_400(web, monkeypatch):
+    def boom(*a):
+        raise IndexError('list index out of range')
+    monkeypatch.setattr(webapp, 'extract', boom)
+    r = _upload(web)
+    assert r.status_code == 400 and r.json()['detail'] == '无法读取这本书：文件可能已损坏'
+    assert list((web.data / 'books').iterdir()) == []
+
+
+def test_upload_epub_error_has_no_temp_path(web):
+    r = _upload(web, 'x.epub', b'hello')
+    assert r.status_code == 400 and str(web.data) not in r.json()['detail'] and '.part' not in r.json()['detail']
+
+
+def test_upload_queue_closed_is_503(web, monkeypatch):
+    monkeypatch.setattr(web.jobs, 'submit_analyze', lambda bid: False)
+    r = _upload(web)
+    assert r.status_code == 503 and r.json()['detail'] == '服务正在关闭，请稍后再上传'
+    assert web.get('/api/books').json() == [] and list((web.data / 'books').iterdir()) == []
+
+
+# ---------- 阅读页：路径与资源头 ----------
+
+def _translated(web):
+    bid = _ready(web)
+    web.post(f'/api/books/{bid}/translate', json={'chapters': ['c1']})
+    web.jobs.run_pending()
+    return bid, web.app.state.store.site_dir(bid)
+
+
+def test_read_nul_and_symlinked_index(web):
+    bid, site = _translated(web)
+    assert web.get(f'/book/{bid}/read/c1.html%00.png').status_code == 404
+    (web.data / 'outside.html').write_text('secret')
+    (site / 'sub').mkdir()
+    (site / 'sub' / 'index.html').symlink_to(web.data / 'outside.html')
+    assert web.get(f'/book/{bid}/read/sub/').status_code == 404
+    assert web.get(f'/book/{bid}/read/sub').status_code == 404
+
+
+def test_read_non_page_files_are_sandboxed(web):
+    bid, site = _translated(web)
+    (site / 'img').mkdir(exist_ok=True)
+    (site / 'img' / 'x.png').write_bytes(b'\x89PNG')
+    (site / 'img' / 'x.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+    for name in ('img/x.png', 'img/x.svg'):
+        r = web.get(f'/book/{bid}/read/{name}')
+        assert r.status_code == 200 and r.headers['content-security-policy'] == 'sandbox'
+        assert r.headers['x-content-type-options'] == 'nosniff'
+    page = web.get(f'/book/{bid}/read/c1.html')
+    assert page.status_code == 200 and 'content-security-policy' not in page.headers
+
+
+def test_cover_content_type(web):
+    bid = _ready(web)
+    r = web.get(f'/api/books/{bid}/cover')
+    assert r.headers['content-type'] == 'image/jpeg' and r.headers['x-content-type-options'] == 'nosniff'
+
+
+# ---------- 并发删除：不再 500 ----------
+
+def test_concurrent_delete_is_404(web, monkeypatch):
+    store = web.app.state.store
+    bid = _ready(web)
+
+    def deleting(result):
+        def f(b, *a):
+            store.delete(b)
+            return result
+        return f
+    monkeypatch.setattr(web.jobs, 'submit_translate', deleting(True))
+    assert web.post(f'/api/books/{bid}/translate', json={'chapters': ['c1']}).status_code == 404
+    bid = _ready(web)
+    monkeypatch.setattr(web.jobs, 'pause', deleting('stopping'))
+    assert web.post(f'/api/books/{bid}/pause').status_code == 404
+    bid = _ready(web)
+    monkeypatch.setattr(web.jobs, 'resume', deleting(True))
+    assert web.post(f'/api/books/{bid}/resume').status_code == 404
+
+    bid = _ready(web)
+    real = store.read_meta
+    def once(b):                              # 第一次读到，之后这本书就被删了
+        monkeypatch.setattr(store, 'read_meta', lambda b: (_ for _ in ()).throw(KeyError(b)))
+        return real(b)
+    monkeypatch.setattr(store, 'read_meta', once)
+    assert web.get(f'/api/books/{bid}/cover').status_code == 404
+    monkeypatch.setattr(store, 'read_meta', real)
+    monkeypatch.setattr(store, 'read_preview', lambda b: (_ for _ in ()).throw(KeyError(b)))
+    assert web.get(f'/api/books/{bid}').status_code == 404
+
+
+def test_settings_broken_dictionary(web):
+    (web.data / 'ecdict.db').write_bytes(b'this is not a sqlite database' * 100)
+    r = web.get('/api/settings')
+    assert r.status_code == 200
+    assert r.json()['dict']['ecdict'] is False and r.json()['dict']['needs_rebuild'] is True

@@ -55,3 +55,19 @@ def test_zlib_error_is_epuberror(tmp_path, monkeypatch):
     monkeypatch.setattr(zipfile.ZipFile, 'read', boom)
     with pytest.raises(EpubError):
         Epub.load(p)
+
+
+def test_oserror_message_has_no_path(tmp_path, monkeypatch):
+    import zipfile
+    missing = tmp_path / 'secret-dir' / 'gone.epub'
+    with pytest.raises(EpubError) as ei:
+        Epub.load(missing)
+    assert str(tmp_path) not in str(ei.value) and 'gone.epub' not in str(ei.value)
+    p = make_epub(tmp_path / 'a.epub', {'a.xhtml': '<p>Hi.</p>'}, [])
+
+    def boom(self, *a, **kw):
+        raise OSError(5, 'Input/output error', str(tmp_path / 'x.part'))
+    monkeypatch.setattr(zipfile.ZipFile, 'read', boom)
+    with pytest.raises(EpubError) as ei:
+        Epub.load(p)
+    assert str(tmp_path) not in str(ei.value)
