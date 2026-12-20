@@ -158,6 +158,14 @@ def cmd_ping() -> int:
     return 0 if ok else 1
 
 
+def cmd_serve(a, data: Path) -> int:
+    import uvicorn                               # 只有网页服务要用，命令行其他子命令不需要装
+
+    from .web.app import create_app
+    uvicorn.run(create_app(data), host=a.host, port=a.port, log_level='info')
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog='readbuddy', description='书搭子：英文 EPUB → 中英对照学习网页')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -172,6 +180,9 @@ def main(argv=None) -> int:
     r.add_argument('book_json')
     r.add_argument('-o', '--out')
     sub.add_parser('ping', help='测试大模型连接')
+    w = sub.add_parser('serve', help='启动网页界面（书架、上传、翻译进度、阅读）')
+    w.add_argument('--host', default='127.0.0.1', help='监听地址（默认 127.0.0.1；容器里用 0.0.0.0，由端口映射限制在本机）')
+    w.add_argument('--port', type=int, default=8781)
     a = ap.parse_args(argv)
     data = data_dir()
     try:
@@ -183,6 +194,8 @@ def main(argv=None) -> int:
             return cmd_render(a)
         if a.cmd == 'ping':
             return cmd_ping()
+        if a.cmd == 'serve':
+            return cmd_serve(a, data)
         return cmd_translate(a, data)
     except (EpubError, LLMError, FileNotFoundError, RuntimeError) as e:
         print(f'错误：{e}', file=sys.stderr)
