@@ -184,3 +184,26 @@ def make_phrase_doc(rows: list[tuple[str, str, str]]) -> bytes:
     body = b''.join(b'\x07'.join([r.encode(), p.encode(), f.encode(), b'* * *', b'* ', b'X',
                                   b'An example sentence.']) + b'\x07' for r, p, f in rows)
     return head + body + b'\x00\x00'
+
+
+# ---------- 网页界面测试用：三章的小书 + 假大模型的回答 ----------
+WEB_ZH = '这是一段足够长的中文译文，用来通过长度检查，确保不会被判为可疑的段落。'
+WEB_BODY = ('<h2 id="ch1">CHAPTER I.</h2><p>It is a truth universally acknowledged, that Mr. Bennet went to London '
+            'with a good fortune.</p><p>She was putting down roots.</p>'
+            '<h2 id="ch2">CHAPTER II.</h2><p>Mr. Bennet was among the earliest.</p>'
+            '<h2 id="ch3">CHAPTER III.</h2><p>Mr. Bennet went home at last.</p>')
+WEB_TOC = [('Chapter I', 'text.xhtml#ch1'), ('Chapter II', 'text.xhtml#ch2'), ('Chapter III', 'text.xhtml#ch3')]
+
+
+def web_responder(tier, content, schema, use_cache):
+    """术语表、标题、正文都给出合格的回答（正文每段一个词条 universally）。"""
+    from readbuddy.glossary import NameOut, NamesOut, TitleOut, TitlesOut
+    from readbuddy.translate import BatchOut, NoteOut, ParaOut
+    if schema is NamesOut:
+        return NamesOut(items=[NameOut(term=t, is_name=True, zh='某名', note='')
+                               for t in re.findall(r'^(.+?) ｜ \d+ ｜', content, re.M)])
+    if schema is TitlesOut:
+        return TitlesOut(items=[TitleOut(id=i, zh=f'第{i[1:]}章') for i in re.findall(r'^(c\d+) ｜', content, re.M)])
+    return BatchOut(paras=[ParaOut(id=i, zh=WEB_ZH, notes=[NoteOut(text='universally', lemma='universally',
+                                                                   kind='word', gloss='普遍地')])
+                           for i in IDS.findall(content)])

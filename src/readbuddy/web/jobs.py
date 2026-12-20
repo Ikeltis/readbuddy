@@ -1,0 +1,260 @@
+"""后台任务队列：一个工作线程 + 先进先出队列，同一时间只做一件事（分析一本书、翻译一本书或重建词库）。
+
+书的状态（meta.json 的 status）：
+- preparing：分析中（上传后的分析任务，或翻译任务开头重新跑一遍 prepare）；
+- queued：翻译任务在排队；running：翻译中；
+- ready：分析完、还没翻译；done：这次选的章节都翻完了；paused：已暂停；
+- error：出错（message 是中文原因）；interrupted：服务重启时任务还没跑完。
+kind 是最近一次任务的种类（analyze / translate），「继续」按它重新入队。
+
+进度（pipeline.run 的 progress 事件）写进 meta.json 的 progress，网页每 2 秒读一次。
+测试里用 JobQueue(start=False) + run_pending() 在当前线程同步执行，不留线程。
+"""
+from __future__ import annotations
+
+import threading
+import traceback
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..ecdict import Dictionary, fetch
+from ..epub import EpubError
+from ..llm import LLMError, LLMSettings, make_llm
+from ..phrases import fetch_list
+from ..pipeline import prepare, preview, run
+from .store import Store
+
+RESUMABLE = ('paused', 'interrupted', 'error')
+DICT_JOB = ''                       # 重建词库任务的 book_id
+
+
+@dataclass
+class Job:
+    book_id: str                    # 重建词库时为 DICT_JOB
+    kind: str                       # analyze / translate / rebuild-dict
+    chapters: list[str] = field(default_factory=list)
+    stop: threading.Event = field(default_factory=threading.Event)
+
+
+class JobQueue:
+    def __init__(self, store: Store, data_dir, *, llm_factory: Callable = make_llm,
+                 settings_factory: Callable[[], LLMSettings] = LLMSettings.from_env, start: bool = True):
+        self.store, self.data = store, Path(data_dir)
+        self.llm_factory, self.settings_factory = llm_factory, settings_factory
+        self._cv = threading.Condition()
+        self._queue: deque[Job] = deque()
+        self._current: Job | None = None
+        self._closed = False
+        self._thread: threading.Thread | None = None
+        self.dict_status = {'state': 'idle', 'message': ''}      # 重建词库：idle / queued / running / done / error
+        if start:
+            self.start()
+
+    # ---------- 线程 ----------
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._loop, name='readbuddy-jobs', daemon=True)
+            self._thread.start()
+
+    def close(self, timeout: float = 30) -> None:
+        """停下工作线程：正在翻译的任务按「暂停」处理（当前这一批翻完就停）。"""
+        with self._cv:
+            self._closed = True
+            if self._current is not None:
+                self._current.stop.set()
+            self._cv.notify_all()
+        if self._thread is not None:
+            self._thread.join(timeout)
+            self._thread = None
+
+    def _loop(self) -> None:
+        while True:
+            with self._cv:
+                while not self._queue and not self._closed:
+                    self._cv.wait()
+                if self._closed:
+                    return
+                job = self._queue.popleft()
+                self._current = job
+            try:
+                self._execute(job)
+            finally:
+                with self._cv:
+                    self._current = None
+
+    def run_pending(self) -> None:
+        """在当前线程里把队列里的任务按顺序做完（测试用；不和工作线程同时用）。"""
+        while True:
+            with self._cv:
+                if not self._queue:
+                    return
+                job = self._queue.popleft()
+                self._current = job
+            try:
+                self._execute(job)
+            finally:
+                with self._cv:
+                    self._current = None
+
+    # ---------- 入队、暂停、继续 ----------
+
+    def _push(self, job: Job) -> None:
+        with self._cv:
+            self._queue.append(job)
+            self._cv.notify_all()
+
+    def busy(self, bid: str) -> bool:
+        """这本书有任务在排队或正在做。"""
+        with self._cv:
+            return (self._current is not None and self._current.book_id == bid) or any(j.book_id == bid for j in self._queue)
+
+    def position(self, bid: str) -> int:
+        """排在第几个（0 = 正在做或不在队列里）。"""
+        with self._cv:
+            for i, j in enumerate(self._queue, 1):
+                if j.book_id == bid:
+                    return i + (self._current is not None)
+            return 0
+
+    def stopping(self, bid: str) -> bool:
+        with self._cv:
+            return self._current is not None and self._current.book_id == bid and self._current.stop.is_set()
+
+    def submit_analyze(self, bid: str) -> None:
+        self.store.update(bid, status='preparing', kind='analyze', message='', progress={})
+        self._push(Job(bid, 'analyze'))
+
+    def submit_translate(self, bid: str, chapters: list[str]) -> None:
+        self.store.update(bid, status='queued', kind='translate', chapters=list(chapters), message='', progress={})
+        self._push(Job(bid, 'translate', list(chapters)))
+
+    def submit_rebuild_dict(self) -> bool:
+        """重建词库入队；已经在排队或正在做时返回 False。"""
+        with self._cv:
+            if self.dict_status['state'] in ('queued', 'running'):
+                return False
+            self.dict_status = {'state': 'queued', 'message': ''}
+        self._push(Job(DICT_JOB, 'rebuild-dict'))
+        return True
+
+    def pause(self, bid: str) -> str:
+        """排队中的任务直接取消（状态 paused）；正在做的任务设置停止标志，等当前这一批翻完再变成 paused。
+        返回 'paused'、'stopping' 或 'idle'（没有任务）。"""
+        with self._cv:
+            for j in list(self._queue):
+                if j.book_id == bid:
+                    self._queue.remove(j)
+                    self.store.update(bid, status='paused', message='')
+                    return 'paused'
+            if self._current is not None and self._current.book_id == bid:
+                self._current.stop.set()
+                return 'stopping'
+        return 'idle'
+
+    def resume(self, bid: str) -> bool:
+        """暂停、中断、出错的书重新入队：翻译任务用还没翻完的已选章节，分析任务重新分析。"""
+        meta = self.store.read_meta(bid)
+        if self.busy(bid) or meta.get('status') not in RESUMABLE:
+            return False
+        if meta.get('kind') == 'translate' and meta.get('chapters'):
+            self.submit_translate(bid, meta['chapters'])
+        else:
+            self.submit_analyze(bid)
+        return True
+
+    # ---------- 执行 ----------
+
+    def _execute(self, job: Job) -> None:
+        if job.kind == 'rebuild-dict':
+            self._rebuild_dict()
+            return
+        try:
+            if job.kind == 'analyze':
+                self._analyze(job)
+            else:
+                self._translate(job)
+        except LLMError as e:
+            self._fail(job, f'大模型调用失败：{e}')
+        except EpubError as e:
+            self._fail(job, f'无法读取这本书：{e}')
+        except (KeyError, FileNotFoundError) as e:
+            self._fail(job, f'找不到这本书的文件：{e}')
+        except Exception as e:  # noqa: BLE001  后台任务的错误必须落到状态里，否则网页会一直转圈
+            traceback.print_exc()
+            self._fail(job, f'处理失败：{type(e).__name__}: {e}')
+
+    def _fail(self, job: Job, message: str) -> None:
+        try:
+            self.store.update(job.book_id, status='error', message=message)
+        except (KeyError, FileNotFoundError):
+            pass                        # 书在任务进行中被删了
+
+    def _analyze(self, job: Job) -> None:
+        bid = job.book_id
+        self.store.update(bid, status='preparing', kind='analyze', message='')
+        dic = Dictionary(self.data / 'ecdict.db')
+        try:
+            prep = prepare(self.store.path(bid, 'source.epub'), self.data, dic)
+            pv = preview(prep, self.settings_factory())
+        finally:
+            dic.close()
+        self.store.write_preview(bid, pv)
+        self.store.update(bid, status='ready', total=len(pv['chapters']), progress={})
+
+    def _translate(self, job: Job) -> None:
+        bid = job.book_id
+        self.store.update(bid, status='preparing', kind='translate', message='', progress={'stage': 'prepare'})
+        settings = self.settings_factory()
+        dic = Dictionary(self.data / 'ecdict.db')
+        try:
+            prep = prepare(self.store.path(bid, 'source.epub'), self.data, dic)     # spaCy 模型在这个线程里加载
+            if job.stop.is_set():
+                self.store.update(bid, status='paused', chapters=job.chapters, progress={})
+                return
+            llm = self.llm_factory(settings, self.data / 'llm-cache')               # 每个任务一个新的客户端
+            self.store.update(bid, status='running')
+
+            def on_progress(event: dict) -> None:
+                self.store.update(bid, progress=event)
+
+            try:
+                res = run(prep, self.store.site_dir(bid), self.store.path(bid, 'book.json'), job.chapters, llm, dic,
+                          slug=bid, workers=settings.max_workers, merge=True, web=True, progress=on_progress,
+                          stop=job.stop)
+            finally:
+                try:
+                    self.store.add_usage(bid, llm.usage.to_dict())
+                except (KeyError, FileNotFoundError):
+                    pass                # 书在任务进行中被删了；别盖住原来的错误
+        finally:
+            dic.close()
+        meta = self.store.read_meta(bid)
+        done = meta.get('done', {})                 # 什么都没写（第一批还没翻完就暂停了）：保持原样
+        if res.book is not None:
+            done = {ch.id: sum(1 for p in ch.paras if p.status == 'pending') for ch in res.book.chapters}
+        left = [c for c in job.chapters if c not in res.done]
+        last = dict(meta.get('progress') or {})
+        last['usage'] = llm.usage.to_dict()
+        if res.stopped and left:
+            self.store.update(bid, status='paused', chapters=left, done=done, progress=last, message='')
+        else:
+            pending = sum(done.get(c, 0) for c in job.chapters)
+            self.store.update(bid, status='done', chapters=[], done=done, progress=last,
+                              message=f'有 {pending} 段没翻成功，重新勾选这些章节再翻一次会补上' if pending else '')
+
+    def _rebuild_dict(self) -> None:
+        with self._cv:
+            self.dict_status = {'state': 'running', 'message': ''}
+        try:
+            fetch(self.data)
+            fetch_list(self.data)
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            status = {'state': 'error', 'message': str(e)}
+        else:
+            status = {'state': 'done', 'message': '词库已重建'}
+        with self._cv:
+            self.dict_status = status

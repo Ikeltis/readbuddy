@@ -1,0 +1,178 @@
+"""后台任务队列：分析、翻译、暂停和继续、出错、重启后中断、工作线程能停下。"""
+import time
+
+import pytest
+from helpers import WEB_BODY, WEB_TOC, FakeLLM, make_epub, web_responder
+
+from readbuddy.llm import LLMError, LLMSettings
+from readbuddy.model import Book
+from readbuddy.translate import BatchOut
+from readbuddy.web.jobs import JobQueue
+from readbuddy.web.store import Store
+
+SETTINGS = LLMSettings(model_heavy='claude-sonnet-5-5', model_light='claude-haiku-5-5', max_workers=1)
+
+
+@pytest.fixture
+def env(tmp_path, dic_path):
+    data = tmp_path / 'data'
+    data.mkdir()
+    (data / 'ecdict.db').write_bytes(dic_path.read_bytes())
+    store = Store(data)
+    src = make_epub(tmp_path / 'b.epub', {'text.xhtml': WEB_BODY}, WEB_TOC, title='Test Book')
+    tmp = store.root / '.upload.part'
+    tmp.write_bytes(src.read_bytes())
+    bid = store.create(tmp, 'b.epub')['id']
+    llms = []
+
+    def factory(settings, cache_dir):
+        llm = FakeLLM(env.responder)
+        llm.usage.calls, llm.usage.cost = 3, 0.25                        # 假装花了钱：看累计用量
+        llms.append(llm)
+        return llm
+
+    class Env:
+        pass
+    env = Env()
+    env.data, env.store, env.bid, env.llms, env.responder = data, store, bid, llms, web_responder
+    env.q = JobQueue(store, data, llm_factory=factory, settings_factory=lambda: SETTINGS, start=False)
+    return env
+
+
+def _analyzed(env):
+    env.q.submit_analyze(env.bid)
+    env.q.run_pending()
+    return env.store.read_meta(env.bid)
+
+
+def test_analyze_writes_preview(env):
+    assert env.store.read_meta(env.bid)['status'] == 'preparing'
+    meta = _analyzed(env)
+    assert meta['status'] == 'ready' and meta['total'] == 3
+    pv = env.store.read_preview(env.bid)
+    assert [c['id'] for c in pv['chapters']] == ['c1', 'c2', 'c3'] and pv['estimate']['cost_usd'] is not None
+    assert env.llms == []                                         # 分析不调用大模型
+
+
+def test_translate_done_with_usage_and_progress(env):
+    _analyzed(env)
+    env.q.submit_translate(env.bid, ['c1', 'c3'])
+    assert env.store.read_meta(env.bid)['status'] == 'queued' and env.q.position(env.bid) == 1
+    env.q.run_pending()
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'done' and meta['chapters'] == [] and meta['done'] == {'c1': 0, 'c3': 0}
+    assert meta['usage'] == {'calls': 3, 'input_tokens': 0, 'output_tokens': 0, 'cost': 0.25}
+    assert meta['progress']['stage'] == 'render' and 'usage' in meta['progress']
+    assert [c.id for c in Book.load(env.store.path(env.bid, 'book.json')).chapters] == ['c1', 'c3']
+    assert (env.store.site_dir(env.bid) / 'c3.html').exists()
+
+
+def test_pause_then_resume(env):
+    _analyzed(env)
+
+    def pausing(tier, content, schema, use_cache):
+        if schema is BatchOut and env.q.pause(env.bid) != 'stopping':
+            raise AssertionError('正在翻译的任务应该返回 stopping')
+        return web_responder(tier, content, schema, use_cache)
+    env.responder = pausing
+    env.q.submit_translate(env.bid, ['c1', 'c2', 'c3'])
+    env.q.run_pending()
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'paused' and meta['chapters'] == ['c2', 'c3'] and meta['done'] == {'c1': 0}
+    env.responder = web_responder
+    assert env.q.resume(env.bid)
+    assert env.store.read_meta(env.bid)['status'] == 'queued'
+    env.q.run_pending()
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'done' and set(meta['done']) == {'c1', 'c2', 'c3'}
+    assert not env.q.resume(env.bid)                              # 已完成的书没有可继续的
+
+
+def test_pause_queued_job_cancels_it(env):
+    _analyzed(env)
+    env.q.submit_translate(env.bid, ['c1'])
+    assert env.q.pause(env.bid) == 'paused' and not env.q.busy(env.bid)
+    assert env.store.read_meta(env.bid)['status'] == 'paused'
+    env.q.run_pending()
+    assert env.llms == []
+    assert env.q.pause(env.bid) == 'idle'
+
+
+def test_llm_error_sets_error_and_can_retry(env):
+    _analyzed(env)
+    env.responder = lambda *a: LLMError('401 令牌无效')
+    env.q.submit_translate(env.bid, ['c1'])
+    env.q.run_pending()
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'error' and '401 令牌无效' in meta['message'] and meta['chapters'] == ['c1']
+    env.responder = web_responder
+    assert env.q.resume(env.bid)
+    env.q.run_pending()
+    assert env.store.read_meta(env.bid)['status'] == 'done'
+
+
+def test_pending_paragraphs_count_as_done(env):
+    _analyzed(env)
+    env.responder = lambda t, c, s, u: None if s is BatchOut else web_responder(t, c, s, u)
+    env.q.submit_translate(env.bid, ['c2'])
+    env.q.run_pending()
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'done' and meta['done'] == {'c2': 1} and '1 段' in meta['message']
+
+
+def test_broken_source_reports_error(env):
+    env.store.path(env.bid, 'source.epub').write_bytes(b'not a zip')
+    env.q.submit_analyze(env.bid)
+    env.q.run_pending()
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'error' and meta['message'].startswith('无法读取这本书：')
+
+
+def test_resume_interrupted_analysis(env):
+    env.store.mark_interrupted()
+    assert env.store.read_meta(env.bid)['status'] == 'interrupted'
+    assert env.q.resume(env.bid)
+    env.q.run_pending()
+    assert env.store.read_meta(env.bid)['status'] == 'ready'
+
+
+def test_rebuild_dict(env, monkeypatch):
+    import readbuddy.web.jobs as jobs
+    calls = []
+    monkeypatch.setattr(jobs, 'fetch', lambda d: calls.append('ecdict'))
+    monkeypatch.setattr(jobs, 'fetch_list', lambda d: calls.append('phrases'))
+    assert env.q.submit_rebuild_dict() and not env.q.submit_rebuild_dict()
+    assert env.q.dict_status['state'] == 'queued'
+    env.q.run_pending()
+    assert calls == ['ecdict', 'phrases'] and env.q.dict_status['state'] == 'done'
+    monkeypatch.setattr(jobs, 'fetch', lambda d: (_ for _ in ()).throw(RuntimeError('下载 ECDICT 失败')))
+    env.q.submit_rebuild_dict()
+    env.q.run_pending()
+    assert env.q.dict_status == {'state': 'error', 'message': '下载 ECDICT 失败'}
+
+
+def test_worker_thread_runs_and_stops(env):
+    env.q.start()
+    try:
+        env.q.submit_analyze(env.bid)
+        for _ in range(300):
+            if env.store.read_meta(env.bid)['status'] == 'ready':
+                break
+            time.sleep(0.05)
+        assert env.store.read_meta(env.bid)['status'] == 'ready'
+    finally:
+        env.q.close()
+    assert env.q._thread is None
+
+
+def test_book_deleted_mid_job_does_not_crash(env):
+    _analyzed(env)
+
+    def deleting(tier, content, schema, use_cache):
+        if schema is BatchOut:
+            env.store.delete(env.bid)
+        return web_responder(tier, content, schema, use_cache)
+    env.responder = deleting
+    env.q.submit_translate(env.bid, ['c1'])
+    env.q.run_pending()                                           # 不抛异常
+    assert not env.q.busy(env.bid)
