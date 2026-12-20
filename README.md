@@ -48,7 +48,7 @@ docker compose up -d --build        # 常驻运行（restart: unless-stopped）�
 
 - 只监听宿主机的 `127.0.0.1:8781`，没有登录。在自己电脑上用 SSH 端口转发访问：`ssh -L 8781:127.0.0.1:8781 <服务器>`，然后打开 http://127.0.0.1:8781 。
 - 如果转发后用的不是 `127.0.0.1` / `localhost` 这个名字，要把它写进 `.env` 的 `READBUDDY_ALLOWED_HOSTS`（逗号分隔），否则会被拒绝。
-- 大模型凭据和模型名照样从 `.env` 读（和命令行同一份），网页上只显示、不修改；改了要 `docker compose restart`。
+- 大模型凭据和模型名只从 `.env` 读（和命令行同一份），网页上只显示、不修改。改了 `.env` 之后在仓库目录执行 `docker compose up -d`，compose 会自动重建容器、读到新值（`docker compose restart` 不会重新读 .env）。
 - 数据都在 `./data`：词库和翻译缓存与命令行共用；每本书在 `data/books/<编号>/`（原书、预览、book.json、阅读页 `site/`）。第一次使用前先在「设置」里点「重建词库」，或运行 `./dev python -m readbuddy fetch-dict`。
 - 同一时间只翻一本书，其余排队。「暂停」会等当前这一批翻完再停，已翻完的章节马上能读；服务重启时没跑完的任务显示「已中断」，点「继续」接着翻（已翻过的批次走缓存，不重复花钱）。
 - 「下载阅读页 zip」得到的网页解开后用浏览器直接打开（`file://`）就能读。
