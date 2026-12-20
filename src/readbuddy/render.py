@@ -1,0 +1,196 @@
+"""⑤ book.json → 静态网页（index.html + 每章一页 + assets/）。可直接用 file:// 打开。"""
+from __future__ import annotations
+
+import html
+import json
+from importlib import resources
+from pathlib import Path
+
+from .ecdict import LEVEL_NAMES
+from .model import WORD_RE, Book, Note, Para
+
+LEVEL_OPTIONS = [(2, '四级及以上'), (3, '六级及以上'), (4, '考研及以上'), (5, '雅思/托福及以上'), (6, 'GRE 及以上')]
+DEFAULT_LEVEL = 3
+
+
+def esc(s: str) -> str:
+    return html.escape(s or '', quote=True)
+
+
+def _words(en: str, a: int, b: int, lem: dict[int, str]) -> str:
+    out, pos = [], a
+    for m in WORD_RE.finditer(en, a, b):
+        out.append(esc(en[pos:m.start()]))
+        k = lem.get(m.start())
+        dl = f' data-l="{esc(k)}"' if k else ''
+        out.append(f'<span class="w"{dl}>{m.group()}</span>')
+        pos = m.end()
+    out.append(esc(en[pos:b]))
+    return ''.join(out)
+
+
+def render_en(p: Para) -> str:
+    en, lem = p.en, dict(p.lem)
+    marks = ([(n.start, n.start + len(n.text), 'n', i, n) for i, n in enumerate(p.notes)]
+             + [(r.start, r.start + len(r.text), 'p', 0, r) for r in p.names])
+    marks.sort(key=lambda m: m[0])
+    out, pos = [], 0
+    for k, (ss, se) in enumerate(p.sents or [(0, len(en))]):
+        ss = max(ss, pos)
+        out.append(esc(en[pos:ss]))
+        out.append(f'<span class="s" id="{p.id}-s{k}">')
+        cur = ss
+        for s, e, kind, i, obj in marks:
+            if s < cur or e > se:
+                continue
+            out.append(_words(en, cur, s, lem))
+            if kind == 'n':
+                cls = 'v key' if obj.key else 'v'
+                out.append(f'<span class="{cls}" data-n="{p.id}-n{i}" data-lv="{obj.level}">{esc(en[s:e])}</span>')
+            else:
+                out.append(f'<span class="pn" data-p="{esc(obj.ref)}">{esc(en[s:e])}</span>')
+            cur = e
+        out.append(_words(en, cur, se, lem))
+        out.append('</span>')
+        pos = se
+    out.append(esc(en[pos:]))
+    return ''.join(out)
+
+
+def note_html(nid: str, n: Note) -> str:
+    tags = (('<span class="tag k">重点</span>' if n.key else '')
+            + ('<span class="tag">熟词僻义</span>' if n.rare else '')
+            + f'<span class="tag">{LEVEL_NAMES[n.level]}</span>')
+    pos = f'<span class="pos">{esc(n.pos)}</span>' if n.pos else ''
+    cls = 'note key' if n.key else 'note'
+    h = (f'<div class="{cls}" data-n="{nid}" data-lv="{n.level}"><div class="hw" lang="en">{esc(n.lemma)}{tags}</div>'
+         f'<div class="gl">{pos}{esc(n.gloss)}</div>')
+    if n.key:
+        h += (f'<div class="us">{esc(n.usage)}</div><details><summary>例句</summary>'
+              f'<div class="ex-en" lang="en">{esc(n.example_en)}</div><div lang="zh-CN">{esc(n.example_zh)}</div>'
+              f'</details>')
+    return h + '</div>'
+
+
+def review_html(keys: list[tuple[str, Note]], vocab: dict[str, tuple[str, Note]]) -> str:
+    if not vocab:
+        return ''
+    h = '<section class="review" id="review">'
+    if keys:
+        cards = ''.join(
+            f'<div class="card"><a class="back" href="#{pid}">↩ 回到原文</a><div class="hw" lang="en">{esc(n.lemma)}</div>'
+            f'<div class="gl">{esc(n.gloss)}</div><div class="us">{esc(n.usage)}</div>'
+            f'<div class="ex-en" lang="en">{esc(n.example_en)}</div><div class="ex-zh">{esc(n.example_zh)}</div></div>'
+            for pid, n in keys)
+        h += f'<h2><span>■</span>本章重点表达</h2><div class="cards">{cards}</div>'
+    rows = ''.join(
+        f'<tr data-lv="{n.level}"><td lang="en">{esc(n.lemma)}</td>'
+        f'<td class="gl">{"<i>" + esc(n.pos) + "</i> " if n.pos else ""}{esc(n.gloss)}</td>'
+        f'<td><span class="tag">{LEVEL_NAMES[n.level]}</span></td>'
+        f'<td><a class="back" href="#{pid}" aria-label="回到原文">↩</a></td></tr>'
+        for pid, n in vocab.values())
+    h += f'<h2><span>■</span>本章词汇 <small id="vcount"></small></h2><table class="vocab">{rows}</table></section>'
+    return h
+
+
+def _head(title: str, slug: str) -> str:
+    return ('<!DOCTYPE html>\n'
+            f'<html lang="zh-CN" data-theme="paper" data-zh="on" data-book="{esc(slug)}">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            f'<title>{esc(title)}</title>\n<link rel="stylesheet" href="assets/reader.css">\n</head>\n')
+
+
+def chapter_html(book: Book, i: int, slug: str) -> str:
+    ch = book.chapters[i]
+    rows: list[str] = []
+    notes_data: dict[str, dict] = {}
+    names_data: dict[str, list[str]] = {}
+    seen_aside: set[str] = set()
+    vocab: dict[str, tuple[str, Note]] = {}
+    keys: list[tuple[str, Note]] = []
+    for p in ch.paras:
+        if p.kind == 'image':
+            rows.append(f'<div class="row img" id="{p.id}"><figure><img src="{esc(p.src)}" alt="" loading="lazy">'
+                        f'</figure></div>')
+            continue
+        aside = []
+        for j, n in enumerate(p.notes):
+            nid = f'{p.id}-n{j}'
+            notes_data[nid] = {'hw': n.lemma, 'lv': n.level, 'pos': n.pos, 'gl': n.gloss, 'key': n.key,
+                               'rare': n.rare, 'us': n.usage, 'ex': [n.example_en, n.example_zh] if n.key else None}
+            k = n.lemma.lower()
+            if k not in seen_aside:
+                seen_aside.add(k)
+                aside.append(note_html(nid, n))
+            vocab.setdefault(k, (p.id, n))
+            if n.key and all(x[1].lemma.lower() != k for x in keys):
+                keys.append((p.id, n))
+        for r in p.names:
+            g = book.glossary.get(r.ref)
+            if g:
+                names_data[r.ref] = [g.zh, g.note]
+        zh = (f'<p class="zh" lang="zh-CN">{esc(p.zh)}</p>' if p.zh
+              else '<p class="zh pending" lang="zh-CN">（待翻译）</p>')
+        rows.append(f'<div class="row" id="{p.id}"><div class="pair"><p class="en" lang="en">{render_en(p)}</p>{zh}</div>'
+                    f'<aside class="notes">{"".join(aside)}</aside></div>')
+
+    opts = ''.join(f'<option value="{v}"{" selected" if v == DEFAULT_LEVEL else ""}>{t}</option>'
+                   for v, t in LEVEL_OPTIONS)
+    toc_links = []
+    for c in book.chapters:
+        cur = ' class="cur"' if c.id == ch.id else ''
+        toc_links.append(f'<a href="{c.id}.html"{cur}>{esc(c.title_zh or c.title)}</a>')
+    prev_link = (f'<a href="{book.chapters[i - 1].id}.html">← {esc(book.chapters[i - 1].title_zh or book.chapters[i - 1].title)}</a>'
+                 if i > 0 else '<a href="index.html">← 目录</a>')
+    next_link = (f'<a href="{book.chapters[i + 1].id}.html">{esc(book.chapters[i + 1].title_zh or book.chapters[i + 1].title)} →</a>'
+                 if i + 1 < len(book.chapters) else '<a href="index.html">目录 →</a>')
+    data = json.dumps({'book': slug, 'chapter': ch.id, 'notes': notes_data, 'names': names_data},
+                      ensure_ascii=False).replace('</', '<\\/')
+    ch_title = ch.title_zh or ch.title
+    return (_head(f'{ch_title} · {book.title}', slug)
+            + '<body>\n'
+            f'<nav class="toc" id="toc" aria-label="目录"><h3>目 录</h3><a href="index.html">书名页</a>{"".join(toc_links)}</nav>\n'
+            '<header class="bar">\n'
+            '  <button class="iconbtn" id="tocBtn" title="目录" aria-label="打开目录">☰</button>\n'
+            f'  <div class="title" lang="en">{esc(book.title)}<small lang="zh-CN">{esc(ch_title)}</small></div>\n'
+            '  <div class="sp"></div>\n'
+            f'  <label class="ctl">难度 <select id="level">{opts}</select></label>\n'
+            '  <div class="ctl">中文 <span class="seg" data-group="zh"><button data-v="on">显示</button>'
+            '<button data-v="blur">模糊</button><button data-v="off">隐藏</button></span></div>\n'
+            '  <div class="ctl">底色 <span class="seg" data-group="theme"><button data-v="paper">纸</button>'
+            '<button data-v="white">白</button><button data-v="night">夜</button></span></div>\n'
+            '  <div class="ctl"><span class="seg"><button id="fsDown" aria-label="缩小字号">A−</button>'
+            '<button id="fsUp" aria-label="放大字号">A+</button></span></div>\n'
+            '</header>\n<main>\n'
+            f'<div class="chap-head"><div class="no">{i + 1:02d}</div><h1 lang="en">{esc(ch.title)}</h1>'
+            f'<div class="zh-title">{esc(ch.title_zh)}</div></div>\n'
+            + '\n'.join(rows) + '\n'
+            + review_html(keys, vocab) + '\n'
+            f'<nav class="chapnav">{prev_link}{next_link}</nav>\n</main>\n'
+            '<div class="pop" id="pop" role="dialog"></div>\n'
+            f'<script>window.RB_CH={data};</script>\n'
+            '<script src="assets/dict.js"></script>\n<script src="assets/reader.js"></script>\n</body>\n</html>\n')
+
+
+def index_html(book: Book, slug: str) -> str:
+    items = ''.join(f'<li><a href="{c.id}.html"><span class="en-t" lang="en">{esc(c.title)}</span>'
+                    f'<span class="zh-t">{esc(c.title_zh)}</span></a></li>' for c in book.chapters)
+    return (_head(book.title, slug)
+            + '<body>\n<main class="index">\n'
+            f'<h1 lang="en">{esc(book.title)}</h1><div class="author" lang="en">{esc(book.author)}</div>\n'
+            '<a id="resume" href="#" hidden>▶ 继续阅读</a>\n'
+            f'<ol>{items}</ol>\n</main>\n<script src="assets/reader.js"></script>\n</body>\n</html>\n')
+
+
+def render_book(book: Book, out_dir, slug: str) -> Path:
+    out = Path(out_dir)
+    (out / 'assets').mkdir(parents=True, exist_ok=True)
+    for name in ('reader.css', 'reader.js'):
+        text = resources.files('readbuddy').joinpath('assets', name).read_text(encoding='utf-8')
+        (out / 'assets' / name).write_text(text, encoding='utf-8')
+    dict_json = json.dumps(book.dictionary, ensure_ascii=False, separators=(',', ':'))
+    (out / 'assets' / 'dict.js').write_text(f'window.RB_DICT={dict_json};\n', encoding='utf-8')
+    for i, ch in enumerate(book.chapters):
+        (out / f'{ch.id}.html').write_text(chapter_html(book, i, slug), encoding='utf-8')
+    (out / 'index.html').write_text(index_html(book, slug), encoding='utf-8')
+    return out
