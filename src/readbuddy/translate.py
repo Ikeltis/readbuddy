@@ -19,6 +19,8 @@ MAX_PARAS = 5
 MAX_CHARS = 1800
 CONTEXT_PARAS = 2
 MIN_NOTE_LEVEL = 2
+MAX_RARE = 12                                  # 每段最多几个熟词僻义候选
+RARE_UPOS = ('VERB', 'NOUN', 'ADJ', 'ADV')     # 熟词僻义候选只看实词，按这个顺序排（动词优先）
 MAX_TOKENS = 16000
 CJK = re.compile(r'[\u3400-\u9fff]')
 
@@ -30,12 +32,13 @@ SYSTEM = """你在把一本英文书翻译成中英对照的学习版，读者�
 - 术语表里的专有名词必须用给定译名。中文里的引号用弯引号“”‘’。
 - 「上文」只是帮你理解语境，不要翻译它。
 
-【词条 notes】每段的 notes 包括三部分：
+【词条 notes】每段的 notes 包括四部分：
 1. 程序列出的「候选难词」：每个都给出在本句中的语境释义。kind=word；text 照抄原文里的形式（如 acknowledged）；lemma 用原形；pos 用 n./v./adj./adv./prep./conj. 等缩写；gloss 简短（不超过 15 字，可用分号隔开两个近义）。候选难词就算是某个短语的一部分，也照样单独给出，程序会把它挂到短语下面。
 2. 程序列出的「候选短语」（写法：原文里的样子（原形））：逐个给出语境释义。kind=phrase；text 照抄原文里的样子；lemma 照抄括号里的原形，没有括号就照抄 text。如果某个候选在这里只是字面意思、不构成短语（例如 at last 只表示「在最后」），就不要收录。
-3. 你补充的（每段 0~3 条）：
+3. 程序列出的「熟词僻义候选」（写法：原文里的样子（常用：词典里的常用义））：逐个判断这个词在本句里用的是不是常用义。是常用义的，什么都不用输出；不是的（例如 addressed her 是「对她说话」，不是「发表演说」），作为熟词僻义词条输出：kind=word，rare=true，text 照抄原文，lemma 用原形，gloss 写语境释义，并按下面的标准给 level。
+4. 你补充的（每段 0~3 条）：
    - 候选里没有的短语、习语、固定搭配：kind=phrase，text 必须是原文里逐字出现的片段（如 putting down roots），lemma 写原形（put down roots）。文学化、有时代感的表达（如 chaise and four、I dare say）是补充的重点；
-   - 常见词在这里的生僻用法（如 let=出租、return=回答）：kind=word，rare=true。
+   - 熟词僻义候选以外、常见词在这里的生僻用法（如 let=出租、return=回答）：kind=word，rare=true。
 - 固定搭配优先：候选难词如果是某个固定搭配的一部分，就把整个搭配作为一条 kind=phrase 的词条（难词本身仍按第 1 条单独给出）。
 - 词条带历史或文化背景时，在 gloss 后面用括号补一句（如「四匹马拉的马车（当时有钱人的排场）」），括号不计入字数。
 - 短语和熟词僻义要给 level 表示难度，标准如下：
@@ -124,6 +127,34 @@ def candidate_words(p: Para, dic: Dictionary) -> list[tuple[str, str, int]]:
     return out
 
 
+def rare_candidates(p: Para, dic: Dictionary, phrases: list[PhraseCand] | None = None,
+                    limit: int = MAX_RARE) -> list[tuple[str, str, str]]:
+    """熟词僻义候选（原文形式, 词典词头, 常用义）：基础级（0~1）的实词（动词、名词、形容词、副词），在 ECDICT 里
+    有多个义项；专名、候选短语里的词不算（候选难词是四级及以上，和这里天然不重叠）。按词头去重，
+    动词、名词、形容词、副词依次排、同类按出现先后，最多 limit 个。没有词性信息（p.tokpos 为空）时返回空表。
+    phrases：本段的候选短语（select_phrases 的结果），不给就现算。"""
+    tokpos = dict(p.tokpos)
+    if not tokpos:
+        return []
+    lem = dict(p.lem)
+    phrases = select_phrases(p) if phrases is None else phrases
+    skip = [(r.start, r.start + len(r.text)) for r in p.names] + [(c.start, c.end) for c in phrases]
+    seen: set[str] = set()
+    found: list[tuple[int, int, str, str, str]] = []
+    for m in WORD_RE.finditer(p.en):
+        s, word = m.start(), m.group()
+        upos = tokpos.get(s, '')
+        if upos not in RARE_UPOS or len(word) == 1 or any(a <= s < b for a, b in skip):
+            continue
+        key = dic.resolve(word, lem.get(s))
+        if key is None or key in seen or dic.level(key) > 1 or not dic.polysemous(key):
+            continue
+        seen.add(key)
+        found.append((RARE_UPOS.index(upos), s, word, key, upos))
+    found.sort(key=lambda x: (x[0], x[1]))
+    return [(w, k, dic.common_def(k, u)) for _, _, w, k, u in found[:limit]]
+
+
 def phrase_label(en: str, c: PhraseCand) -> str:
     """提示词里的候选短语：原文和原形一样就只写原文，不一样写「原文（原形）」。"""
     text = en[c.start:c.end]
@@ -155,6 +186,9 @@ def build_prompt(batch: list[Para], context: list[Para], glossary: dict[str, Glo
         phrases = select_phrases(p)
         if phrases:
             lines.append('候选短语：' + '，'.join(phrase_label(p.en, c) for c in phrases))
+        rare = rare_candidates(p, dic, phrases)
+        if rare:
+            lines.append('熟词僻义候选：' + '，'.join(f'{w}（常用：{d}）' for w, _, d in rare))
         lines.append('')
     return '\n'.join(lines).strip()
 

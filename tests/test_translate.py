@@ -4,7 +4,8 @@ from helpers import IDS, FakeLLM
 from readbuddy.llm import ContentBlocked, LLMError
 from readbuddy.model import Book, Chapter, GlossEntry, NameRef, Para, PhraseCand
 from readbuddy.translate import (SYSTEM, BatchOut, NoteOut, ParaOut, Report, Translator, build_prompt,
-                                 candidate_words, is_suspect, make_batches, make_note, place_notes, translate_book)
+                                 candidate_words, is_suspect, make_batches, make_note, place_notes, rare_candidates,
+                                 translate_book)
 
 EN1 = ('It is a truth universally acknowledged, that a single man in possession of a good fortune, '
        'must be in want of a wife.')
@@ -362,3 +363,55 @@ def test_make_note_drops_single_letter_word(dic):
     p = para('c1-p1', 'We left at 7 a.m. and came back.')
     assert make_note(p, NoteOut(text='m', lemma='m', kind='word', gloss='上午', level=3), [], dic) is None
     assert make_note(p, NoteOut(text='m', lemma='m', kind='word', gloss='上午', rare=True, level=3), [], dic) is None
+
+
+RARE_EN = 'He addressed her quickly in the universal house, and said so.'
+
+
+def rare_para(**kw):
+    en = RARE_EN
+    pos = [('He', 'PRON'), ('addressed', 'VERB'), ('her', 'PRON'), ('quickly', 'ADV'), ('in', 'ADP'), ('the', 'DET'),
+           ('universal', 'ADJ'), ('house', 'NOUN'), ('and', 'CCONJ'), ('said', 'VERB'), ('so', 'ADV')]
+    return para('c1-p1', en, lem=[(en.index('addressed'), 'address'), (en.index('said'), 'say')],
+                tokpos=[(en.index(w), u) for w, u in pos], **kw)
+
+
+def test_rare_candidates_selection_and_order(dic):
+    got = rare_candidates(rare_para(), dic)
+    assert [(w, k) for w, k, _ in got] == [('addressed', 'address'), ('said', 'say'), ('house', 'house'),
+                                           ('universal', 'universal')]       # 动词 → 名词 → 形容词；quickly 只有一个义项
+    assert got[0][2] == 'vt. 发表(演说或讲话)，对付，写地址；n. 住址，演说，举止，灵巧'   # 词性对得上的那行在前
+    assert [w for w, _, _ in rare_candidates(rare_para(), dic, limit=2)] == ['addressed', 'said']
+    assert rare_candidates(para('c1-p1', RARE_EN), dic) == []                # 没有词性信息 → 不列
+
+
+def test_rare_candidates_exclusions(dic):
+    en = RARE_EN
+    p = rare_para(names=[NameRef(text='house', start=en.index('house'), ref='house')],
+                  phrases=[PhraseCand(start=en.index('said'), end=en.index('said') + 7, lemma='say so', src='ecdict')])
+    assert [w for w, _, _ in rare_candidates(p, dic)] == ['addressed', 'universal']   # 专名、候选短语里的词不算
+    en2 = 'The house and the house, a can.'
+    p2 = para('c1-p1', en2, tokpos=[(en2.index('house'), 'NOUN'), (en2.rindex('house'), 'NOUN'),
+                                    (en2.index('can'), 'NOUN')])
+    assert [w for w, _, _ in rare_candidates(p2, dic)] == ['house', 'can']        # 按词头去重
+
+
+def test_build_prompt_lists_rare_candidates(dic):
+    s = build_prompt([rare_para()], [], {}, dic)
+    assert ('熟词僻义候选：addressed（常用：vt. 发表(演说或讲话)，对付，写地址；n. 住址，演说，举止，灵巧），'
+            'said（常用：vt. 说，讲，念；vi. 说，讲），house（常用：n. 房子，住宅，家庭，议院；vt. 给…房子住），'
+            'universal（常用：a. 宇宙的，全世界的，普遍的，一般的）') in s
+    assert s == build_prompt([rare_para()], [], {}, dic)                         # 确定性：缓存键稳定
+    assert '熟词僻义候选' not in build_prompt([para('c1-p1', RARE_EN)], [], {}, dic)
+
+
+def test_system_prompt_explains_rare_candidates():
+    assert '熟词僻义候选' in SYSTEM and 'rare=true' in SYSTEM and '四部分' in SYSTEM
+    assert '是常用义的，什么都不用输出' in SYSTEM
+
+
+def test_rare_note_from_candidate_kept(dic):
+    p = rare_para()
+    n = make_note(p, NoteOut(text='addressed', lemma='address', kind='word', gloss='对…说话', rare=True, level=4),
+                  [], dic)
+    assert n.rare and n.level == 4 and n.lemma == 'address'
