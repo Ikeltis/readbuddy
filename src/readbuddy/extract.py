@@ -104,6 +104,16 @@ def _is_subtitle(b: dict) -> bool:
             and not all(c.isupper() for c in letters) and not end.endswith(('.', '?', '!', '…', ':', ';')))
 
 
+MAX_TITLE_PARA_WORDS = 10
+
+
+def _title_like(b: dict) -> bool:
+    """已去掉标题块时，和章名相同的首段是否也是章名：全在强调标签里，或不超过 10 个词且结尾没有标点（诗的首行常带标点）。"""
+    end = b['text'].rstrip(' "\'’”)]')
+    return b.get('styled', False) or (len(b['text'].split()) <= MAX_TITLE_PARA_WORDS
+                                      and not end.endswith((',', '.', ';', ':', '–', '—', '-', '…', '!', '?')))
+
+
 def _block_of(el):
     """el 所在的文字块（自己或最近的 p、li、div 等祖先）；都不是就返回 el 自己。"""
     for x in [el, *el.iterancestors()]:
@@ -164,7 +174,7 @@ class _Refs:
         self._ids: dict[str, dict] = {}
         self._pos: dict[str, dict] = {}
         self._blk_ids: dict = {}                  # 块元素 → 块里的 id 集合
-        self._blk_links: dict = {}                # 块元素 → 块里书内链接的索引（见 _links）
+        self._blk_links: dict = {}                # (块元素, 文档) → 块里书内链接的索引（见 _links）
 
     def find(self, path: str, frag: str):
         if not frag or path not in self.docs:
@@ -183,7 +193,7 @@ class _Refs:
     def _links(self, blk, path: str) -> dict:
         """块里的书内链接（按块缓存）：'to'：(目标路径, 片段) → [链接]；'own'：链接自己的 id → [(链接, 目标路径, 片段)]。
         path：块所在的文档。"""
-        if blk not in self._blk_links:
+        if (blk, path) not in self._blk_links:
             to: dict[tuple[str, str], list] = {}
             own: dict[str, list] = {}
             for x in blk.iter():
@@ -194,8 +204,8 @@ class _Refs:
                 to.setdefault((tp, f), []).append(x)
                 for i in _own_ids(x):
                     own.setdefault(i, []).append((x, tp, f))
-            self._blk_links[blk] = {'to': to, 'own': own, 'n': sum(map(len, to.values()))}
-        return self._blk_links[blk]
+            self._blk_links[blk, path] = {'to': to, 'own': own, 'n': sum(map(len, to.values()))}
+        return self._blk_links[blk, path]
 
     def points_back(self, a, path: str, tpath: str, tfrag: str) -> bool:
         """目标锚点所在的那一行里，有没有链接指回 a 这个引用：一对链接里至少有一头要落在链接自己身上——
@@ -269,6 +279,14 @@ class _Refs:
         if typed or mutual or back or _marked(el):
             return {'label': label, 'target': (tpath, tfrag), 'back': back}
         return None
+
+
+def _looks_like_ref(a) -> bool:
+    """链接看起来像脚注引用：标了 noteref（自己或外层），或 href 带片段且文字是脚注编号（1~3 个数字或 * † ‡ §）。"""
+    par = a.getparent()
+    if 'noteref' in _types(a) or (par is not None and 'noteref' in _types(par)):
+        return True
+    return '#' in a.get('href', '') and bool(LABEL_RE.fullmatch(''.join(''.join(a.itertext()).split())))
 
 
 def _finish(raw: str, found: list[dict]) -> tuple[str, list[tuple[int, dict]], dict | None]:
@@ -499,7 +517,7 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
     skipped_docs: list[tuple[str, str]] = []
     refs = _Refs(ep, {i.path for i in ep.spine() if i.media_type in XHTML_TYPES})
     bodies: dict[str, object] = {}
-    linked_from: dict[str, set[str]] = {}             # 文档 → 有书内链接指向它的其他文档
+    linked_from: dict[str, set[str]] = {}             # 文档 → 有脚注式链接指向它的其他文档（目录页的整文件链接不算）
     for item in ep.spine():
         if not item.linear or item.media_type not in XHTML_TYPES or 'nav' in item.properties:
             continue
@@ -510,7 +528,7 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         bodies[item.path] = body
         for e in body.iter():
             h = e.get('href') if _ln(e) == 'a' else None
-            if h and not SCHEME.match(h) and not h.startswith('#'):
+            if h and not SCHEME.match(h) and not h.startswith('#') and _looks_like_ref(e):
                 t = ep.resolve(item.path, h)
                 if t != item.path:
                     linked_from.setdefault(t, set()).add(item.path)
@@ -566,14 +584,16 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         sub_at = len(kept) if heads and chunk[lead - 1]['kind'] == 'heading' else None   # 紧跟章名的位置
         chunk = kept + [b for b in chunk[lead:] if not b.get('bare')]
         first = next((k for k, b in enumerate(chunk) if b['kind'] == 'text'), None)
-        if (not heads and first is not None and _compact(title)
-                and _compact(chunk[first]['text']) == _compact(title)):
-            chunk = chunk[:first] + chunk[first + 1:]           # 章名写成了普通段落（已有标题块时不删：诗的首行常作题）
+        if (first is not None and _compact(title) and _compact(chunk[first]['text']) == _compact(title)
+                and (not heads or _title_like(chunk[first]))):
+            chunk = chunk[:first] + chunk[first + 1:]           # 章名写成了普通段落（已有标题块时要像章名：诗的首行常作题）
             sub_at = first
         subtitle = ''
         if (sub_at is not None and sub_at < len(chunk) and chunk[sub_at]['kind'] == 'text'
-                and not chunk[sub_at].get('refs') and _is_subtitle(chunk[sub_at]) and any(b['kind'] == 'text' for b in chunk[sub_at + 1:])):
-            subtitle = chunk[sub_at]['text']                    # 副标题必须紧跟章名（中间不隔图片），后面还要有正文，不带脚注
+                and not chunk[sub_at].get('refs') and _is_subtitle(chunk[sub_at])
+                and any(b['kind'] == 'text' for b in chunk[sub_at + 1:])):
+            if _compact(chunk[sub_at]['text']) != _compact(title):  # 和章名相同的不当副标题，直接去掉
+                subtitle = chunk[sub_at]['text']                # 副标题必须紧跟章名（中间不隔图片），后面还要有正文，不带脚注
             chunk = chunk[:sub_at] + chunk[sub_at + 1:]
         if not had_text:
             continue

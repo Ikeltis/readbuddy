@@ -569,3 +569,27 @@ def test_subtitle_candidate_with_footnote_ref_stays_body(tmp_path):
     assert ch.subtitle == ''
     assert [(x.en, [(r.label, r.target) for r in x.refs]) for x in ch.paras] == [
         ('A dream', [('1', 'c2-p1')]), ('Body.', [])]
+
+
+def test_styled_title_paragraph_removed_after_heading(tmp_path):
+    doc = '<h2>Chapter 1</h2><p><b>The Beginning</b></p><p>Body text here.</p>'
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', {'c1.xhtml': doc}, [('The Beginning', 'c1.xhtml')]))
+    assert chs == [('The Beginning', ['Body text here.'])]
+    assert book.chapters[0].subtitle == ''
+
+
+def test_short_title_paragraph_removed_after_bare_heading(tmp_path):
+    doc = '<h2>1</h2><p>The Beginning</p><p>Body text here.</p>'
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', {'c1.xhtml': doc}, [('The Beginning', 'c1.xhtml')]))
+    assert chs == [('The Beginning', ['Body text here.'])]
+    assert book.chapters[0].subtitle == ''
+
+
+def test_whole_file_links_from_contents_do_not_protect_doc(tmp_path):
+    docs = {'cont.xhtml': '<h1>Contents</h1><p><a href="c1.xhtml">One</a></p><p><a href="info.xhtml">Info</a></p>',
+            'c1.xhtml': '<h2>One</h2><p>Body.</p>',
+            'info.xhtml': '<p>Copyright 2020 Jane Doe. All rights reserved. ISBN 978-1-0000-0000-0. '
+                          'Published by Foo Press.</p>'}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('One', 'c1.xhtml')]))
+    assert chs == [('One', ['Body.'])]
+    assert [n for n, _ in book.skipped_docs] == ['info.xhtml']
