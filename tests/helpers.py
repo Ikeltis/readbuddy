@@ -10,20 +10,27 @@ XHTML = ('<?xml version="1.0" encoding="utf-8"?>\n'
 
 
 def make_epub(path: Path, docs: dict[str, str], toc: list[tuple[str, str]], title: str = 'Test Book',
-              author: str = 'Jane Doe', images: dict[str, bytes] | None = None) -> Path:
-    """docs：文件名 → <body> 里的 HTML（按 spine 顺序）；toc：[(标签, href)]，href 相对 OEBPS/。"""
+              author: str = 'Jane Doe', images: dict[str, bytes] | None = None, cover: str = '',
+              cover_style: str = 'epub3') -> Path:
+    """docs：文件名 → <body> 里的 HTML（按 spine 顺序）；toc：[(标签, href)]，href 相对 OEBPS/。
+    cover：images 里哪张是封面；cover_style='epub3' 用 properties="cover-image"，'epub2' 用 <meta name="cover">。"""
     images = images or {}
     manifest = ['<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>']
     spine = []
     for i, name in enumerate(docs):
         manifest.append(f'<item id="d{i}" href="{name}" media-type="application/xhtml+xml"/>')
         spine.append(f'<itemref idref="d{i}"/>')
+    cover_meta = ''
     for i, name in enumerate(images):
-        manifest.append(f'<item id="i{i}" href="{name}" media-type="image/png"/>')
+        mt = 'image/jpeg' if name.endswith('.jpg') else 'image/svg+xml' if name.endswith('.svg') else 'image/png'
+        props = ' properties="cover-image"' if name == cover and cover_style == 'epub3' else ''
+        manifest.append(f'<item id="i{i}" href="{name}" media-type="{mt}"{props}/>')
+        if name == cover and cover_style == 'epub2':
+            cover_meta = f'<meta name="cover" content="i{i}"/>'
     opf = ('<?xml version="1.0" encoding="utf-8"?>\n'
            '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
            '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier>'
-           f'<dc:title>{title}</dc:title><dc:creator>{author}</dc:creator><dc:language>en</dc:language></metadata>'
+           f'<dc:title>{title}</dc:title><dc:creator>{author}</dc:creator><dc:language>en</dc:language>{cover_meta}</metadata>'
            f'<manifest>{"".join(manifest)}</manifest><spine>{"".join(spine)}</spine></package>')
     lis = ''.join(f'<li><a href="{h}">{lab}</a></li>' for lab, h in toc)
     nav = XHTML.format(body=f'<nav epub:type="toc"><ol>{lis}</ol></nav>')
