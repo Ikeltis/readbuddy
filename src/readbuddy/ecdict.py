@@ -15,7 +15,11 @@ ECDICT_URL = 'https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict
 LEVEL_TAGS = {'zk': 0, 'gk': 1, 'cet4': 2, 'cet6': 3, 'ky': 4, 'toefl': 5, 'ielts': 5, 'gre': 6}
 LEVEL_NAMES = {0: '基础', 1: '高考', 2: '四级', 3: '六级', 4: '考研', 5: '雅思/托福', 6: 'GRE', 7: '超纲'}
 BEYOND = 7
-COMMON_RANK = 20000      # 不在任何词表里、但词频排名在此之内的词算「基础」，否则算「超纲」
+# 无考试标签的词按词频（frq/bnc 取较小的非零排名）定级：(排名上限, 等级)，超出最后一档或无排名 → 超纲
+FREQ_BANDS = [(3000, 0), (6000, 3), (10000, 4), (15000, 5), (25000, 6)]
+_POS_RE = re.compile(r'^([a-z]+\.(?:/[a-z]+\.)*)\s*')
+_DOMAIN_RE = re.compile(r'^\[[^\]]*\]\s*')
+_SENSE_SEP = re.compile(r'(,\s*|，|；)')
 
 
 @dataclass(frozen=True)
@@ -132,7 +136,12 @@ class Dictionary:
         if lv:
             return min(lv)
         ranks = [r for r in (e.frq, e.bnc) if r > 0]
-        return 0 if ranks and min(ranks) <= COMMON_RANK else BEYOND
+        if ranks:
+            r = min(ranks)
+            for limit, level in FREQ_BANDS:
+                if r <= limit:
+                    return level
+        return BEYOND
 
     def short_def(self, key: str, max_len: int = 60) -> str:
         e = self.entry(key)
@@ -140,8 +149,24 @@ class Dictionary:
             return ''
         lines = [x.strip() for x in re.split(r'\\n|\n', e.translation)]
         lines = [x for x in lines if x and not x.startswith('[网络]')]
-        s = '；'.join(lines[:2])
+        plain = [x for x in lines if not _DOMAIN_RE.match(x)]    # 专业领域行（[医] …）优先丢掉
+        out = [self._compact(x) for x in (plain or lines)[:2]]
+        s = '；'.join(x for x in out if x)
         return s if len(s) <= max_len else s[:max_len - 1] + '…'
+
+    @staticmethod
+    def _compact(line: str) -> str:
+        line = _DOMAIN_RE.sub('', line)
+        m = _POS_RE.match(line)
+        pos, rest = (m.group(1) + ' ', line[m.end():]) if m else ('', line)
+        parts = _SENSE_SEP.split(rest)    # [义, 分隔符, 义, …]
+        kept = []
+        for i in range(0, min(len(parts), 7), 2):
+            if parts[i].strip():
+                kept.append((parts[i - 1] if i else '', parts[i].strip()))
+        # 保留原分隔符（；表示义项组分界），逗号统一成全角
+        body = ''.join((('，' if sep.startswith(',') else sep) if j else '') + t for j, (sep, t) in enumerate(kept))
+        return pos + body
 
     def phonetic(self, key: str) -> str:
         e = self.entry(key)

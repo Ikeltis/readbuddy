@@ -10,6 +10,8 @@ def test_levels(dic):
     assert dic.level('universally') == 4    # 考研
     assert dic.level('chaise') == BEYOND    # 没有词表标签、词频低
     assert dic.level('okay') == 0           # 没有词表标签、但很常用
+    assert dic.level('aback') == 5          # 无标签、词频 11826 → 5 档
+    assert dic.level('universal') == 0      # 无标签、词频 900 → 基础
     assert dic.level('zzzz') == BEYOND
 
 
@@ -27,6 +29,7 @@ def test_resolve(dic):
 
 def test_short_def_and_phonetic(dic):
     assert dic.short_def('fortune') == 'n. 财富；运气'     # [网络] 行被去掉
+    assert dic.short_def('universal') == 'a. 宇宙的，全世界的，普遍的，一般的'
     assert dic.phonetic('truth') == '/tru:θ/'
     assert dic.phonetic('okay') == ''
     assert dic.short_def('zzzz') == ''
