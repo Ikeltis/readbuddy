@@ -2,7 +2,8 @@
 
 - 先把所有 spine 文档展平成一串「块」（文字段落、标题、图片），同时记下每个 id 落在第几块；
 - 目录（nav/NCX）的每一项指向某个块，就是一章的起点；第一章之前的块（封面、扉页）丢弃；
-- 每章开头的标题块不进正文（用作章名的后备）；没有目录时退回「一个文档一章」。
+- 每章开头的标题块不进正文（用作章名的后备）；没有目录时退回「一个文档一章」；
+- 版权页、出版社广告这类书末杂项在切章之前按文档整个跳过（标记 / 名称 / 内容特征，见 doc_skip_reason）。
 """
 from __future__ import annotations
 
@@ -43,13 +44,17 @@ def _ln(el) -> str:
     return etree.QName(el).localname.lower() if isinstance(el.tag, str) else ''
 
 
+def _types(el) -> set[str]:
+    """epub:type 和 role（去掉 doc- 前缀）合在一起。"""
+    return set((el.get(EPUB_TYPE) or '').split()) | {r.removeprefix('doc-') for r in (el.get('role') or '').split()}
+
+
 def _skipped(el) -> bool:
     if not isinstance(el.tag, str):
         return False
     if _ln(el) in SKIP_TAGS:
         return True
-    types = set((el.get(EPUB_TYPE) or '').split()) | {r.removeprefix('doc-') for r in (el.get('role') or '').split()}
-    if types & SKIP_TYPES:
+    if _types(el) & SKIP_TYPES:
         return True
     return el.get('id') in SKIP_IDS or 'pg-boilerplate' in (el.get('class') or '')
 
@@ -74,6 +79,73 @@ def _text(el) -> str:
 
     rec(el, top=True)
     return re.sub(r'\s+', ' ', ''.join(out)).strip()
+
+
+DOC_SKIP_TYPES = SKIP_TYPES | {'seriespage'}
+NAME_KEYWORDS = ('copyright', 'imprint', 'colophon', 'alsoby', 'aboutthepublisher', 'otherbooks', 'newsletter')
+NAME_EXACT = {'ad', 'ads', 'bm'}
+MAX_BOILERPLATE_WORDS = 400
+
+
+def _compact(name: str) -> str:
+    """名称规范化：转小写，只留字母和数字（also by → alsoby）。"""
+    return re.sub(r'[\W_]+', '', name.lower())
+
+
+def _name_hit(name: str) -> str:
+    """名称里含杂项关键词时返回该关键词。ad/ads/bm 只在去掉首尾序号后整段相等时才算（66_BM → bm）。"""
+    c = _compact(name)
+    hit = next((k for k in NAME_KEYWORDS if k in c), '')
+    if not hit and c.strip('0123456789') in NAME_EXACT:
+        hit = c.strip('0123456789')
+    return hit
+
+
+def _content_signals(text: str) -> list[str]:
+    sig = []
+    if re.search(r'all rights reserved', text, re.I):
+        sig.append('All rights reserved')
+    if re.search(r'\bISBN\b', text):
+        sig.append('ISBN')
+    if text.count('©') >= 2:
+        sig.append(f'©×{text.count("©")}')
+    if re.search(r'www\.|https?:', text, re.I):
+        sig.append('网址')
+    if re.search(r'\b(Publishing|Press)\b|\bBooks\s+(Ltd|Plc)\b', text):
+        sig.append('出版社')
+    return sig
+
+
+def _visible_text(body) -> str:
+    """文档里看得见的文字（不含 script/style 等），空白规范化。"""
+    out: list[str] = []
+    for e in body.iter():
+        if isinstance(e.tag, str) and _ln(e) not in SKIP_TAGS:
+            out.append(e.text or '')
+        out.append(e.tail or '')
+    return ' '.join(' '.join(out).split())
+
+
+def doc_skip_reason(path: str, body, labels: list[str]) -> str:
+    """整个文档是版权页、广告、出版社信息这类杂项时返回原因（「标记（…）」「名称（…）」「内容特征（…）」），否则返回空串。
+    labels：目录里指向这个文档的标签。"""
+    tops = [body]
+    kids = [c for c in body if isinstance(c.tag, str)]
+    if len(kids) == 1 and _ln(kids[0]) == 'section':          # 最外层 section
+        tops.append(kids[0])
+    marks = set().union(*(_types(t) for t in tops)) & DOC_SKIP_TYPES
+    if marks:
+        return f'标记（{"、".join(sorted(marks))}）'
+    stem = posixpath.splitext(posixpath.basename(path))[0]
+    for name in [stem] + labels:
+        hit = _name_hit(name)
+        if hit:
+            return f'名称（{hit}）'
+    text = _visible_text(body)
+    sig = _content_signals(text)
+    if len(text.split()) <= MAX_BOILERPLATE_WORDS and len(sig) >= 2:
+        return f'内容特征（{"、".join(sig)}）'
+    return ''
 
 
 def _image_src(el) -> str | None:
@@ -139,6 +211,11 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
     skipped_anchors: set[tuple[str, str]] = set()
     doc_start: dict[str, int] = {}
     empty_docs: set[str] = set()
+    toc = ep.toc()
+    labels: dict[str, list[str]] = {}
+    for label, path, _ in toc:
+        labels.setdefault(path, []).append(label)
+    skipped_docs: list[tuple[str, str]] = []
     for item in ep.spine():
         if not item.linear or item.media_type not in XHTML_TYPES or 'nav' in item.properties:
             continue
@@ -146,13 +223,17 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         body = next((e for e in root.iter() if _ln(e) == 'body'), None)
         if body is None:
             continue
+        reason = doc_skip_reason(item.path, body, labels.get(item.path, []))
+        if reason:
+            skipped_docs.append((posixpath.basename(item.path), reason))
+            continue
         doc_start[item.path] = len(blocks)
         _walk(body, item.path, ep, blocks, anchors, skipped_anchors)
         if len(blocks) == doc_start[item.path]:
             empty_docs.add(item.path)
 
     starts: dict[int, str] = {}
-    for label, path, frag in ep.toc():
+    for label, path, frag in toc:
         if (path, frag) in skipped_anchors or (not frag and path in empty_docs):
             continue
         if frag and (path, frag) not in anchors and path in empty_docs:
@@ -166,7 +247,7 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
             if idx < len(blocks):
                 starts.setdefault(idx, '')
 
-    book = Book(title=ep.title or '未命名', author=ep.author)
+    book = Book(title=ep.title or '未命名', author=ep.author, skipped_docs=skipped_docs)
     images: dict[str, bytes] = {}
     names: dict[str, str] = {}               # 包内路径 → 输出相对路径
     bounds = sorted(starts)

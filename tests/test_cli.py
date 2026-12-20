@@ -258,3 +258,12 @@ def test_translate_without_phrase_list_hints(env, monkeypatch, capsys):
     assert cli.main(['translate', str(epub), '-o', str(tmp_path / 'o'), '--yes']) == 0
     err = capsys.readouterr().err
     assert '没有短语表' in err and 'fetch-dict' in err
+
+
+
+def test_dry_run_reports_skipped_docs(env, capsys):
+    tmp_path, _ = env
+    epub = make_epub(tmp_path / 'x.epub', {'text.xhtml': BODY, '66_BM.xhtml': '<p>Buy our other books.</p>'},
+                     [('Chapter I', 'text.xhtml#ch1'), ('Chapter II', 'text.xhtml#ch2')])
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    assert '  跳过 66_BM.xhtml：名称（bm）' in capsys.readouterr().err

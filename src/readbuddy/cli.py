@@ -90,6 +90,8 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     settings = LLMSettings.from_env()
     print_estimate(estimate(book.model_copy(update={'chapters': chosen}), settings))
     if a.dry_run:
+        for name, reason in book.skipped_docs:
+            print(f'  跳过 {name}：{reason}', file=sys.stderr)
         for n, ch in enumerate(book.chapters, 1):
             para1 = next((p.en for p in ch.paras if p.kind == 'text'), '')
             print(f'  {n}. {ch.title}　{para1[:50]}', file=sys.stderr)

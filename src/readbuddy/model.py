@@ -90,6 +90,7 @@ class Book(BaseModel):
     glossary: dict[str, GlossEntry] = {}
     chapters: list[Chapter] = []
     dictionary: dict[str, tuple[str, str]] = {}   # 本书小词典：词头 → (音标, 短释义)
+    skipped_docs: list[tuple[str, str]] = Field(default_factory=list, exclude=True)   # extract 跳过的文档：(文件名, 原因)
 
     def save(self, path: str | Path) -> None:
         Path(path).write_text(self.model_dump_json(indent=1), encoding='utf-8')

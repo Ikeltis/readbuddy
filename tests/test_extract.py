@@ -146,3 +146,55 @@ def test_spine_item_missing_from_zip_is_epuberror(tmp_path):
                 zo.writestr(info, zi.read(info))
     with pytest.raises(EpubError, match='b.xhtml'):
         extract(Epub.load(dst))
+
+
+
+def _chapters(p):
+    book, _ = extract(Epub.load(p))
+    return book, [(c.title, [x.en for x in c.paras]) for c in book.chapters]
+
+
+def test_skip_doc_by_mark(tmp_path):
+    docs = {'c1.xhtml': '<p>Body one.</p>',
+            'legal.xhtml': '<section epub:type="copyright-page"><p>Some legal words here.</p></section>'}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('One', 'c1.xhtml'), ('Legal', 'legal.xhtml')]))
+    assert chs == [('One', ['Body one.'])]
+    assert book.skipped_docs == [('legal.xhtml', '标记（copyright-page）')]
+
+
+def test_skip_doc_by_file_name_and_toc_label(tmp_path):
+    docs = {'c1.xhtml': '<p>Body one.</p>',
+            '02_eCopyright.xhtml': '<p>Bloomsbury Children’s Books.</p>',
+            'extra.xhtml': '<p>More from this author.</p>',
+            '66_BM.xhtml': '<p>If you’d like to help, Bloomsbury invites readers to support the work.</p>'}
+    toc = [('One', 'c1.xhtml'), ('eCopyright', '02_eCopyright.xhtml'), ('Also by Jane Doe', 'extra.xhtml')]
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, toc))
+    assert chs == [('One', ['Body one.'])]                       # 广告不再混进前一章
+    assert book.skipped_docs == [('02_eCopyright.xhtml', '名称（copyright）'), ('extra.xhtml', '名称（alsoby）'),
+                                 ('66_BM.xhtml', '名称（bm）')]
+
+
+def test_short_names_only_match_whole(tmp_path):
+    docs = {'c1.xhtml': '<p>Body one.</p>', 'bmw_road.xhtml': '<p>Road trip.</p>', 'c03_ad.xhtml': '<p>Advent.</p>'}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('One', 'c1.xhtml'), ('Road', 'bmw_road.xhtml'),
+                                                                ('Advent', 'c03_ad.xhtml')]))
+    assert [t for t, _ in chs] == ['One', 'Road', 'Advent'] and book.skipped_docs == []
+
+
+def test_skip_doc_by_content_signals(tmp_path):
+    imprint = ('<p>First published 2022 by Example Publishing Plc</p><p>Text © 2022 A. Author</p>'
+               '<p>Cover © 2022 B. Artist</p><p>ISBN: 978-1-0000-0000-0</p>')
+    docs = {'c1.xhtml': '<p>Body one.</p>', 'x9.xhtml': imprint}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('One', 'c1.xhtml'), ('Info', 'x9.xhtml')]))
+    assert chs == [('One', ['Body one.'])]
+    assert book.skipped_docs == [('x9.xhtml', '内容特征（ISBN、©×2、出版社）')]
+
+
+def test_content_signals_need_two_and_short_doc(tmp_path):
+    thanks = ('<p>Thanks to everyone at Example Press for their help.</p>'
+              '<p>And to my family, always.</p>')
+    long_doc = '<p>' + 'word ' * 420 + 'ISBN 1 © ©</p>'
+    docs = {'ack.xhtml': thanks, 'long.xhtml': long_doc}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('Acknowledgments', 'ack.xhtml'),
+                                                                ('Long', 'long.xhtml')]))
+    assert [t for t, _ in chs] == ['Acknowledgments', 'Long'] and book.skipped_docs == []
