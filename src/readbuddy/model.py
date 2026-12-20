@@ -75,6 +75,8 @@ class Chapter(BaseModel):
     id: str                        # c{n}
     title: str
     title_zh: str = ''
+    subtitle: str = ''             # 章名下面的副标题（照常翻译，不算正文段落）
+    subtitle_zh: str = ''
     paras: list[Para] = []
 
 

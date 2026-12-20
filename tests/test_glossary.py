@@ -57,3 +57,31 @@ def test_locate_names_skips_cross_sentence_matches():
     locate_names(book)
     assert [(r.start, r.ref) for r in p.names] == [(en.index('Hill'), 'Hill'), (en.index('Hill. S'), 'Hill')]
     assert [r.ref for r in q.names] == ['Hill. Street']
+
+
+def test_translate_titles_with_subtitles():
+    book = Book(title='P', chapters=[Chapter(id='c1', title='Day 6', subtitle='A Beautiful Dream • Our Flat is Gone'),
+                                     Chapter(id='c2', title='Day 7')])
+    seen = []
+
+    def resp(tier, content, schema, use_cache):
+        seen.append(content)
+        return TitlesOut(items=[TitleOut(id='c1', zh='第六天'), TitleOut(id='c1-sub', zh='美梦 • 我们的家没了'),
+                                TitleOut(id='c2', zh='第七天')])
+    llm = FakeLLM(resp)
+    translate_titles(book, llm)
+    assert 'c1 ｜ Day 6\nc1-sub ｜ A Beautiful Dream • Our Flat is Gone\nc2 ｜ Day 7' in seen[0]
+    assert [(c.title_zh, c.subtitle_zh) for c in book.chapters] == [('第六天', '美梦 • 我们的家没了'), ('第七天', '')]
+
+
+def test_translate_titles_prompt_unchanged_without_subtitles():
+    from readbuddy.glossary import SYSTEM_TITLES
+    systems = []
+
+    class Spy(FakeLLM):
+        def ask(self, tier, system, content, schema, **kw):
+            systems.append(system)
+            return super().ask(tier, system, content, schema, **kw)
+    book = Book(title='P', chapters=[Chapter(id='c1', title='Chapter I')])
+    translate_titles(book, Spy(lambda *a: TitlesOut(items=[TitleOut(id='c1', zh='第一章')])))
+    assert systems == [SYSTEM_TITLES]                                   # 没有副标题的书，标题翻译的缓存照常命中

@@ -47,3 +47,11 @@ def test_old_book_json_without_parts(tmp_path):
     (tmp_path / 'book.json').write_text(old, encoding='utf-8')
     n = Book.load(tmp_path / 'book.json').chapters[0].paras[0].notes[0]
     assert n.parts == [] and n.max_level() == 2
+
+
+def test_old_book_json_without_new_fields_loads(tmp_path):
+    p = tmp_path / 'book.json'
+    p.write_text('{"title": "T", "chapters": [{"id": "c1", "title": "I", "paras": [{"id": "c1-p1", "en": "Hi."}]}]}',
+                 encoding='utf-8')
+    b = Book.load(p)
+    assert b.chapters[0].subtitle == '' and b.chapters[0].subtitle_zh == ''

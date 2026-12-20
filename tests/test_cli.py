@@ -266,3 +266,11 @@ def test_dry_run_reports_skipped_docs(env, capsys):
                      [('Chapter I', 'text.xhtml#ch1'), ('Chapter II', 'text.xhtml#ch2')])
     assert cli.main(['translate', str(epub), '--dry-run']) == 0
     assert '  跳过 66_BM.xhtml：名称（bm）' in capsys.readouterr().err
+
+
+def test_dry_run_shows_subtitle(env, capsys):
+    tmp_path, _ = env
+    body = '<p>Day 6</p><p><em>A Beautiful Dream • Our Flat is Gone</em></p><p>I had a wonderful dream.</p>'
+    epub = make_epub(tmp_path / 'x.epub', {'d6.xhtml': body}, [('Day 6', 'd6.xhtml')])
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    assert '  1. Day 6（副标题：A Beautiful Dream • Our Flat is Gone）　I had a wonderful dream.' in capsys.readouterr().err

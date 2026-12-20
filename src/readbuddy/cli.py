@@ -94,7 +94,8 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
             print(f'  跳过 {name}：{reason}', file=sys.stderr)
         for n, ch in enumerate(book.chapters, 1):
             para1 = next((p.en for p in ch.paras if p.kind == 'text'), '')
-            print(f'  {n}. {ch.title}　{para1[:50]}', file=sys.stderr)
+            sub = f'（副标题：{ch.subtitle[:40]}）' if ch.subtitle else ''
+            print(f'  {n}. {ch.title}{sub}　{para1[:50]}', file=sys.stderr)
         return 0
     if not a.yes:
         try:

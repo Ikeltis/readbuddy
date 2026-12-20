@@ -150,3 +150,15 @@ def test_reader_assets_handle_parts():
     css = resources.files('readbuddy').joinpath('assets', 'reader.css').read_text('utf-8')
     assert '.part[data-lv]' in js and 'n.parts' in js and "0: '基础'" in js
     assert '.part.off { display: none; }' in css
+
+
+def test_chapter_subtitle_rendered(tmp_path):
+    book = sample_book()
+    book.chapters[0].subtitle = 'A Dream • <News>'
+    book.chapters[0].subtitle_zh = '美梦 • 消息'
+    render_book(book, tmp_path, 'pride')
+    c1 = (tmp_path / 'c1.html').read_text('utf-8')
+    assert ('<div class="chap-head"><h1 lang="en">Chapter I</h1><p class="subtitle" lang="en">A Dream • &lt;News&gt;</p>'
+            '<div class="zh-title">第一章</div><div class="zh-subtitle">美梦 • 消息</div></div>') in c1
+    c2 = (tmp_path / 'c2.html').read_text('utf-8')
+    assert 'class="subtitle"' not in c2 and 'zh-subtitle' not in c2

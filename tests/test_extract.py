@@ -227,3 +227,58 @@ def test_content_signals_need_a_strong_one(tmp_path):
                                                                 ('R', 'r.xhtml'), ('M', 'm.xhtml')]))
     assert [t for t, _ in chs] == ['Acknowledgments']
     assert [f for f, _ in book.skipped_docs] == ['r.xhtml', 'm.xhtml']
+
+
+def test_title_paragraph_removed_and_subtitle(tmp_path):
+    day6 = ('<p class="C271"><span id="page_79"/>Day 6</p>'
+            '<p class="C278"><em>A Beautiful Dream • A Terrible Bit of News • Our Flat is Gone</em></p>'
+            '<p>I had a wonderful dream last night.</p>')
+    bday = '<p><em><span id="page_21"/>My Birthday • My Life</em></p><p>I wake up early.</p>'
+    docs = {'22_Day_6.xhtml': day6, '09_b.xhtml': bday}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('Day 6', '22_Day_6.xhtml'),
+                                                                ('My Birthday • My Life', '09_b.xhtml')]))
+    assert chs == [('Day 6', ['I had a wonderful dream last night.']), ('My Birthday • My Life', ['I wake up early.'])]
+    assert book.chapters[0].subtitle == 'A Beautiful Dream • A Terrible Bit of News • Our Flat is Gone'
+    assert book.chapters[1].subtitle == ''
+
+
+def test_title_paragraph_different_from_toc_kept(tmp_path):
+    docs = {'c1.xhtml': '<p>Day Six</p><p><em>A dream</em></p><p>Body.</p>'}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('Day 6', 'c1.xhtml')]))
+    assert chs == [('Day 6', ['Day Six', 'A dream', 'Body.'])]          # 章名没认出来 → 也不找副标题
+    assert book.chapters[0].subtitle == ''
+
+
+def test_subtitle_conditions(tmp_path):
+    cases = {
+        'long': '<p><em>' + 'word ' * 26 + '</em></p>',                 # 超过 25 个词
+        'plain': '<p>A Beautiful Dream</p>',                              # 不在强调标签里
+        'mixed': '<p><em>A Beautiful</em> Dream</p>',                     # 只有一部分在强调标签里
+        'period': '<p><em>It was a dream.</em></p>',                      # 句号结尾
+        'ellipsis': '<p><em>It was a dream…</em></p>',                    # 省略号结尾
+        'colon': '<p><em>General note on the diary:</em></p>',            # 冒号结尾（引出下文）
+        'caps': '<p><strong><small>COUNTDOWN TO WAR</small></strong></p>',  # 全大写（新闻标题）
+    }
+    docs = {f'{k}.xhtml': f'<p>{k}</p>{v}<p>Body.</p>' for k, v in cases.items()}
+    docs['ok.xhtml'] = '<h2>ok</h2><p><b>Horror • <i>War</i></b></p><p>Body.</p>'      # h 标签章名后也认副标题
+    docs['last.xhtml'] = '<p>last</p><p><em>For Granny</em></p>'                       # 后面没有正文：不当副标题
+    book, _ = extract(Epub.load(make_epub(tmp_path / 'b.epub', docs, [(k[:-6], k) for k in docs])))
+    subs = {c.title: c.subtitle for c in book.chapters}
+    assert subs == {**{k: '' for k in cases}, 'ok': 'Horror • War', 'last': ''}
+    assert [x.en for x in book.chapters[-1].paras] == ['For Granny']
+
+
+def test_title_only_section_page_kept(tmp_path):
+    docs = {'07_BEFORE.xhtml': '<p><span>BEFORE</span></p>', 'c1.xhtml': '<p>Day 1</p><p>Body.</p>'}
+    _, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('BEFORE', '07_BEFORE.xhtml'), ('Day 1', 'c1.xhtml')]))
+    assert chs == [('BEFORE', []), ('Day 1', ['Body.'])]                  # 分部页保持一章一页，只是没有正文段落
+
+
+def test_subtitle_must_follow_title_directly(tmp_path):
+    body = ('<p>IRELAND</p><div><p><img src="img/map.png"/></p><p><strong>Key</strong></p>'
+            '<p><img src="img/car.png"/> <strong>Car</strong></p></div><p>Body.</p>')
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('IRELAND', 'c1.xhtml')],
+                  images={'img/map.png': b'PNG', 'img/car.png': b'PNG2'})
+    book, _ = extract(Epub.load(p))
+    ch = book.chapters[0]
+    assert ch.subtitle == '' and [x.en for x in ch.paras if x.kind == 'text'] == ['Key', 'Car', 'Body.']

@@ -3,6 +3,7 @@
 - 先把所有 spine 文档展平成一串「块」（文字段落、标题、图片），同时记下每个 id 落在第几块；
 - 目录（nav/NCX）的每一项指向某个块，就是一章的起点；第一章之前的块（封面、扉页）丢弃；
 - 每章开头的标题块不进正文（用作章名的后备）；没有目录时退回「一个文档一章」；
+- 章名写成普通段落（和目录标签相同）的也不进正文，紧跟的强调短行作为副标题；
 - 版权页、出版社广告这类书末杂项在切章之前按文档整个跳过（标记 / 名称 / 内容特征，见 doc_skip_reason）。
 """
 from __future__ import annotations
@@ -40,6 +41,11 @@ XLINK_HREF = '{http://www.w3.org/1999/xlink}href'
 HAS_LETTER = re.compile(r'[A-Za-z]')
 
 
+def _compact(name: str) -> str:
+    """名称规范化：转小写，只留字母和数字。"""
+    return re.sub(r'[\W_]+', '', name.lower())
+
+
 def _ln(el) -> str:
     return etree.QName(el).localname.lower() if isinstance(el.tag, str) else ''
 
@@ -57,6 +63,38 @@ def _skipped(el) -> bool:
     if _types(el) & SKIP_TYPES:
         return True
     return el.get('id') in SKIP_IDS or 'pg-boilerplate' in (el.get('class') or '')
+
+
+STYLE_TAGS = {'em', 'i', 'strong', 'b'}
+MAX_SUBTITLE_WORDS = 25
+
+
+def _all_styled(el) -> bool:
+    """块里所有文字都在 em/i/strong/b 里。"""
+    def styled(e) -> bool:
+        while e is not None and e is not el:
+            if _ln(e) in STYLE_TAGS:
+                return True
+            e = e.getparent()
+        return False
+
+    if (el.text or '').strip():
+        return False
+    for d in el.iterdescendants():
+        if isinstance(d.tag, str) and (d.text or '').strip() and not styled(d):
+            return False
+        if (d.tail or '').strip() and not styled(d.getparent()):
+            return False
+    return True
+
+
+def _is_subtitle(b: dict) -> bool:
+    """副标题：不超过 25 个词、全在强调标签里、不是全大写、结尾不是句号/问号/叹号/省略号/冒号/分号。"""
+    t = b['text']
+    letters = [c for c in t if c.isalpha()]
+    end = t.rstrip(' "\'’”)]')
+    return (b.get('styled', False) and len(t.split()) <= MAX_SUBTITLE_WORDS and bool(letters)
+            and not all(c.isupper() for c in letters) and not end.endswith(('.', '?', '!', '…', ':', ';')))
 
 
 def _is_leaf(el) -> bool:
@@ -191,7 +229,7 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_an
                 blocks.append({'kind': 'image', 'path': ep.resolve(path, _image_src(d))})
         text = _text(el)
         if text and HAS_LETTER.search(text):
-            blocks.append({'kind': 'heading' if tag in HEADINGS else 'text', 'text': text})
+            blocks.append({'kind': 'heading' if tag in HEADINGS else 'text', 'text': text, 'styled': _all_styled(el)})
         return
     buf = [el.text or '']
 
@@ -269,17 +307,29 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         e = bounds[i + 1] if i + 1 < len(bounds) else len(blocks)
         chunk = blocks[s:e]
         title = starts[s]
+        had_text = any(b['kind'] != 'image' for b in chunk)     # 只剩章名的分部页（BEFORE）也保留，一章一页
         lead = 0                                            # 章首的图片/标题串：标题不进正文，图片保留
         while lead < len(chunk) and chunk[lead]['kind'] != 'text':
             lead += 1
         heads = [b for b in chunk[:lead] if b['kind'] == 'heading']
         if heads:
             title = title or heads[0]['text']
-        chunk = [b for b in chunk[:lead] if b['kind'] != 'heading'] + chunk[lead:]
-        if not any(b['kind'] != 'image' for b in chunk):
+        kept = [b for b in chunk[:lead] if b['kind'] != 'heading']
+        sub_at = len(kept) if heads and chunk[lead - 1]['kind'] == 'heading' else None   # 紧跟章名的位置
+        chunk = kept + chunk[lead:]
+        first = next((k for k, b in enumerate(chunk) if b['kind'] == 'text'), None)
+        if first is not None and _compact(title) and _compact(chunk[first]['text']) == _compact(title):
+            chunk = chunk[:first] + chunk[first + 1:]           # 章名写成了普通段落
+            sub_at = first
+        subtitle = ''
+        if (sub_at is not None and sub_at < len(chunk) and chunk[sub_at]['kind'] == 'text'
+                and _is_subtitle(chunk[sub_at]) and any(b['kind'] == 'text' for b in chunk[sub_at + 1:])):
+            subtitle = chunk[sub_at]['text']                    # 副标题必须紧跟章名（中间不隔图片），后面还要有正文
+            chunk = chunk[:sub_at] + chunk[sub_at + 1:]
+        if not had_text:
             continue
         n = len(book.chapters) + 1
-        ch = Chapter(id=f'c{n}', title=title or f'Part {n}')
+        ch = Chapter(id=f'c{n}', title=title or f'Part {n}', subtitle=subtitle)
         for b in chunk:
             pid = f'c{n}-p{len(ch.paras) + 1}'
             if b['kind'] == 'image':

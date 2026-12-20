@@ -115,6 +115,17 @@ def review_html(keys: list[tuple[str, Note]], vocab: dict[str, tuple[str, Note]]
     return h
 
 
+def chap_head(ch) -> str:
+    """章首：英文章名、英文副标题、中文章名、中文副标题。"""
+    h = f'<div class="chap-head"><h1 lang="en">{esc(ch.title)}</h1>'
+    if ch.subtitle:
+        h += f'<p class="subtitle" lang="en">{esc(ch.subtitle)}</p>'
+    h += f'<div class="zh-title">{esc(ch.title_zh)}</div>'
+    if ch.subtitle_zh:
+        h += f'<div class="zh-subtitle">{esc(ch.subtitle_zh)}</div>'
+    return h + '</div>'
+
+
 def _head(title: str, slug: str) -> str:
     return ('<!DOCTYPE html>\n'
             f'<html lang="zh-CN" data-theme="paper" data-zh="on" data-book="{esc(slug)}">\n<head>\n<meta charset="utf-8">\n'
@@ -187,8 +198,7 @@ def chapter_html(book: Book, i: int, slug: str) -> str:
             '  <div class="ctl"><span class="seg" role="group" aria-label="字号"><button id="fsDown" aria-label="缩小字号">A−</button>'
             '<button id="fsUp" aria-label="放大字号">A+</button></span></div>\n'
             '</header>\n<main>\n'
-            f'<div class="chap-head"><h1 lang="en">{esc(ch.title)}</h1>'
-            f'<div class="zh-title">{esc(ch.title_zh)}</div></div>\n'
+            + chap_head(ch) + '\n'
             + '\n'.join(rows) + '\n'
             + review_html(keys, vocab) + '\n'
             f'<nav class="chapnav">{prev_link}{next_link}</nav>\n</main>\n'

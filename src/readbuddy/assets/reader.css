@@ -49,6 +49,9 @@ main { max-width: calc(33em + 3em + 15em); margin: 0 auto; padding: 3.5rem 1.5re
 .chap-head { margin-bottom: 3rem; }
 .chap-head h1 { font-family: var(--font-en); font-weight: 400; font-size: 2.1rem; margin: .3rem 0 .2rem; text-wrap: balance; }
 .chap-head .zh-title { color: var(--zh); font-size: 1rem; }
+/* 副标题：英文斜体小一号，中文跟在中文章名下面 */
+.chap-head .subtitle { font-family: var(--font-en); font-style: italic; color: var(--muted); font-size: 1.05rem; margin: 0 0 .6rem; text-wrap: balance; }
+.chap-head .zh-subtitle { color: var(--muted); font-size: .9rem; margin-top: .2rem; }
 
 .row { display: grid; grid-template-columns: minmax(0, 33em) 15em; column-gap: 3em; margin-bottom: 2.1rem; scroll-margin-top: 4.5rem; }
 .row.img { display: block; max-width: 33em; }

@@ -22,6 +22,7 @@ SYSTEM_NAMES = """你在为一本英文书的中英对照版统一专有名词�
 
 SYSTEM_TITLES = """把英文书的章节标题翻译成简洁的中文标题。每行格式：id ｜ 标题。
 纯编号（Chapter I、IV、Part Two）译成「第一章」「第四章」「第二部」这类形式；有内容的标题意译。每个 id 输出一项。"""
+SUBTITLE_HINT = '\nid 以 -sub 结尾的是这一章的副标题，按意思译成简洁的中文，原文里的分隔符号（如 •）照样保留。'
 
 
 class NameOut(BaseModel):
@@ -68,9 +69,16 @@ def build_glossary(book: Book, cands: dict[str, Candidate], llm) -> dict[str, Gl
 def translate_titles(book: Book, llm) -> None:
     if not book.chapters:
         return
-    content = f'书名：{book.title}\n\n' + '\n'.join(f'{ch.id} ｜ {ch.title}' for ch in book.chapters)
+    lines = []
+    for ch in book.chapters:
+        lines.append(f'{ch.id} ｜ {ch.title}')
+        if ch.subtitle:
+            lines.append(f'{ch.id}-sub ｜ {ch.subtitle}')
+    content = f'书名：{book.title}\n\n' + '\n'.join(lines)
+    # 没有副标题的书提示词不变，标题翻译的缓存照常命中
+    system = SYSTEM_TITLES + (SUBTITLE_HINT if any(ch.subtitle for ch in book.chapters) else '')
     try:
-        out = llm.ask('light', SYSTEM_TITLES, content, TitlesOut, max_tokens=8000)
+        out = llm.ask('light', system, content, TitlesOut, max_tokens=8000)
     except ContentBlocked:
         out = None
     if out is None:
@@ -78,6 +86,8 @@ def translate_titles(book: Book, llm) -> None:
     by_id = {t.id: t.zh.strip() for t in out.items if t.zh.strip()}
     for ch in book.chapters:
         ch.title_zh = by_id.get(ch.id, ch.title_zh)
+        if ch.subtitle:
+            ch.subtitle_zh = by_id.get(f'{ch.id}-sub', ch.subtitle_zh)
 
 
 def find_names(en: str, terms: list[str], sents: list[tuple[int, int]] | None = None) -> list[NameRef]:
