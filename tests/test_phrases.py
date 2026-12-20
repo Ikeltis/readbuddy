@@ -2,10 +2,10 @@ import pytest
 from helpers import make_phrase_doc
 
 import readbuddy.phrases as phrases
-from readbuddy.model import Book, Chapter, NameRef, Para, PhraseCand
+from readbuddy.model import Book, Chapter, NameRef, Note, Para, PhraseCand
 from readbuddy.nlp import analyze, get_nlp
 from readbuddy.phrases import (PhraseIndex, build_list, find_phrases, load_list, normalize, parse_doc, save_list,
-                               select_phrases, split_words)
+                               select_phrases, split_words, unify_phrase_levels)
 
 ROWS = [('107', 'HAVE TO', '83092'), ('165', 'THERE IS/ARE', '59833'), ('892', 'USED TO (PAST)', '14411'),
         ('1920', "A GOOD/GREAT DEAL ('MUCH')", '5126'), ('2752', 'USED TO (ACCUSTOMED)', '2831'),
@@ -239,3 +239,29 @@ def test_matching_independent_of_hash_seed(dic_path):
     outs = [subprocess.run([sys.executable, '-c', code, str(dic_path)], capture_output=True, text=True, check=True,
                            env={**os.environ, 'PYTHONHASHSEED': seed}).stdout for seed in ('1', '2')]
     assert outs[0] == outs[1] and 'be fond of' in outs[0]
+
+
+def _phrase(en, text, lemma, level):
+    return Note(text=text, start=en.index(text), lemma=lemma, kind='phrase', level=level, gloss='释义')
+
+
+def test_unify_phrase_levels():
+    en1 = 'At last he was in want of a wife, and took part in it.'
+    en2 = 'At last she was in want of money.'
+    en3 = 'He did so at once.'
+    p1 = Para(id='c1-p1', en=en1, notes=[_phrase(en1, 'At last', 'at last', 5),
+                                         _phrase(en1, 'in want of', 'in want of', 4),
+                                         _phrase(en1, 'took part in', 'took part in', 6)],   # AI 原形写错，靠位置认出
+              phrases=[PhraseCand(start=en1.index('took'), end=en1.index('took') + 12, lemma='take part in',
+                                  src='list', rank=3044)])
+    p2 = Para(id='c2-p1', en=en2, notes=[_phrase(en2, 'At last', 'At  last', 2),
+                                         _phrase(en2, 'in want of', 'in want of', 6)])
+    p3 = Para(id='c2-p2', en=en3, notes=[Note(text='once', start=en3.index('once'), lemma='once', kind='word',
+                                              level=2, gloss='一次')])
+    book = Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[p1]), Chapter(id='c2', title='II', paras=[p2, p3])])
+    unify_phrase_levels(book, PhraseIndex({'at last': 2173, 'take part in': 3044}))
+    assert [n.level for n in p1.notes] == [0, 4, 3]       # 词表：2173 → 基础；不在词表：AI 的 4；靠位置查到 3044 → 六级
+    assert [n.level for n in p2.notes] == [0, 4]          # 同一原形全书沿用第一次的级别
+    assert p3.notes[0].level == 2                         # 单词不动
+    unify_phrase_levels(book, None)                       # 没有词表时只做全书统一
+    assert [n.level for n in p2.notes] == [0, 4]

@@ -1,4 +1,4 @@
-"""短语：PHRASE List（Martinez & Schmitt 2012）的下载与解析；候选短语的匹配与筛选。"""
+"""短语：PHRASE List（Martinez & Schmitt 2012）的下载与解析；候选短语的匹配与筛选；全书统一定级。"""
 from __future__ import annotations
 
 import itertools
@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 
 from .ecdict import Dictionary, freq_level
-from .model import Para, PhraseCand
+from .model import Book, Para, PhraseCand
 
 PHRASE_LIST_URL = ('https://www.norbertschmitt.co.uk/_files/ugd/5f2482_63c555de9e3f4c09af4170ba051b3bbe.doc'
                    '?dn=AL%20Martinez%20and%20Schmitt%20-%20PHRASE%20List.doc')
@@ -256,3 +256,26 @@ def select_phrases(p: Para, limit: int = MAX_PHRASES) -> list[PhraseCand]:
             kept.append(c)
     kept.sort(key=lambda c: (SOURCE_ORDER[c.src], c.start))
     return sorted(kept[:limit], key=lambda c: c.start)
+
+
+# ---------- 全书统一定级 ----------
+
+def unify_phrase_levels(book: Book, idx: PhraseIndex | None) -> None:
+    """短语定级「词表优先、AI 兜底、全书统一」，在全书翻译完成后调用：
+    - PHRASE List 收录的（按原形查；查不到时看同一位置的候选短语）：按名次套单词的分档，不看 AI 给的级别；
+    - 其他短语：沿用全书第一次出现（按章节、段落顺序）时的级别。
+    并行翻译时各章完成先后不定，按段落顺序走一遍，结果是确定的。"""
+    first: dict[tuple[str, ...], int] = {}
+    for ch in book.chapters:
+        for p in ch.paras:
+            for n in p.notes:
+                if n.kind != 'phrase':
+                    continue
+                key = split_words(n.lemma)
+                rank = idx.rank(n.lemma) if idx is not None else 0
+                if not rank:
+                    end = n.start + len(n.text)
+                    rank = next((c.rank for c in p.phrases if c.rank and c.start == n.start and c.end == end), 0)
+                level = freq_level(rank) if rank else first.get(key, n.level)
+                first.setdefault(key, level)
+                n.level = level

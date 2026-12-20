@@ -247,6 +247,8 @@ def place_notes(p: Para, outs: list[NoteOut], dic: Dictionary) -> list[Note]:
             if all(x.start != w.start for x in host.parts):
                 host.parts.append(Part(text=w.text, start=w.start, lemma=w.lemma, level=w.level, gloss=w.gloss,
                                        pos=w.pos))
+                if w.key and not host.key:                  # 子条目没有这些字段：重点表达的信息挪给短语
+                    host.key, host.usage, host.example_en, host.example_zh = True, w.usage, w.example_en, w.example_zh
         elif not any(_overlap(w, k) for k in kept + singles):
             singles.append(w)
     for k in kept:

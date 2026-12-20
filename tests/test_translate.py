@@ -333,3 +333,20 @@ def test_translate_attaches_parts(dic):
     Translator(FakeLLM(lambda t, c, s, u: batch_out(IDS.findall(c), outs)), dic, {}, Report()).translate_chapter(ch)
     n, = ch.paras[0].notes
     assert n.kind == 'phrase' and [x.lemma for x in n.parts] == ['possession']
+
+
+def test_place_notes_word_key_moves_to_host_phrase(dic):
+    kw = dict(key=True, usage='用法', example_en='An example.', example_zh='例句。')
+    notes = place_notes(para('c1-p1', EN1), [note_out('possession', gloss='拥有', **kw),
+                                            note_out('in possession of', 'phrase', level=3)], dic)
+    ph, = notes
+    assert (ph.key, ph.usage, ph.example_en, ph.example_zh) == (True, '用法', 'An example.', '例句。')
+    assert [x.lemma for x in ph.parts] == ['possession']
+
+
+def test_place_notes_host_key_kept_over_word_key(dic):
+    kw = dict(key=True, usage='用法', example_en='An example.', example_zh='例句。')
+    notes = place_notes(para('c1-p1', EN1), [note_out('possession', gloss='拥有', **kw),
+                                            note_out('in possession of', 'phrase', level=3, key=True, usage='短语用法',
+                                                     example_en='Phrase ex.', example_zh='短语例。')], dic)
+    assert (notes[0].usage, notes[0].example_en) == ('短语用法', 'Phrase ex.')
