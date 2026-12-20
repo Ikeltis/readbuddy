@@ -1,0 +1,37 @@
+import pytest
+
+from readbuddy.ecdict import BEYOND, Dictionary
+
+
+def test_levels(dic):
+    assert dic.level('truth') == 0          # 中考词
+    assert dic.level('fortune') == 1        # 高考
+    assert dic.level('impatiently') == 2    # 四级
+    assert dic.level('universally') == 4    # 考研
+    assert dic.level('chaise') == BEYOND    # 没有词表标签、词频低
+    assert dic.level('okay') == 0           # 没有词表标签、但很常用
+    assert dic.level('zzzz') == BEYOND
+
+
+def test_lowercase_entry_wins(dic):
+    assert dic.entry('Truth').translation == 'n. 真理；事实'
+
+
+def test_resolve(dic):
+    assert dic.resolve('acknowledged') == 'acknowledge'    # 只是变形记录 → 原形
+    assert dic.resolve('Putting') == 'put'
+    assert dic.resolve('putting', 'put') == 'put'
+    assert dic.resolve('roots', 'root') == 'root'
+    assert dic.resolve('zzzz') is None
+
+
+def test_short_def_and_phonetic(dic):
+    assert dic.short_def('fortune') == 'n. 财富；运气'     # [网络] 行被去掉
+    assert dic.phonetic('truth') == '/tru:θ/'
+    assert dic.phonetic('okay') == ''
+    assert dic.short_def('zzzz') == ''
+
+
+def test_missing_db(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        Dictionary(tmp_path / 'none.db')

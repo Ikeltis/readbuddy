@@ -39,3 +39,37 @@ def make_epub(path: Path, docs: dict[str, str], toc: list[tuple[str, str]], titl
         for name, data in images.items():
             z.writestr(f'OEBPS/{name}', data)
     return path
+
+
+import csv
+
+# word, phonetic, translation, tag, bnc, frq, exchange（和真 ECDICT 一样，释义里的换行是字面的 \n）
+ECDICT_ROWS = [
+    ('truth', 'tru:θ', 'n. 真理；事实', 'zk gk cet4', 1000, 900, 's:truths'),
+    ('Truth', '', 'n. 真理（大写）', '', 0, 0, ''),
+    ('fortune', 'fɔ:tʃən', 'n. 财富；运气\\n[网络] 福气', 'gk cet4 cet6 ky', 2000, 2100, 's:fortunes'),
+    ('acknowledge', "ək'nɒlidʒ", 'vt. 承认；致谢', 'cet4 cet6 ky ielts', 3000, 3100,
+     'd:acknowledged/p:acknowledged/3:acknowledges/i:acknowledging'),
+    ('acknowledged', '', '', '', 0, 0, '0:acknowledge/1:p'),
+    ('universally', "ju:ni'və:səli", 'adv. 普遍地；全体地', 'ky toefl gre', 9000, 9500, ''),
+    ('rightful', "'raitful", 'adj. 合法的；正当的', 'ky', 15000, 16000, ''),
+    ('chaise', 'ʃeiz', 'n. 轻便马车', '', 40000, 45000, 's:chaises'),
+    ('put', 'put', 'vt. 放；安置', 'zk gk cet4', 100, 120, 'd:put/p:put/3:puts/i:putting'),
+    ('putting', '', '', '', 0, 0, '0:put/1:i'),
+    ('root', 'ru:t', 'n. 根', 'zk gk cet4', 800, 900, 's:roots'),
+    ('down', 'daun', 'adv. 向下', 'zk gk', 50, 60, ''),
+    ('the', 'ðə', 'art. 这；那', 'zk gk', 1, 1, ''),
+    ('okay', '', 'int. 好', '', 3000, 3000, ''),
+    ('impatiently', "im'peiʃəntli", 'adv. 不耐烦地', 'cet4', 9000, 9000, ''),
+    ('let', 'let', 'vt. 让；出租', 'zk gk cet4', 100, 100, ''),
+    ('good', 'gud', 'adj. 好的', 'zk gk', 80, 90, ''),
+]
+
+
+def write_ecdict_csv(path) -> None:
+    with open(path, 'w', encoding='utf-8', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['word', 'phonetic', 'definition', 'translation', 'pos', 'collins', 'oxford', 'tag',
+                    'bnc', 'frq', 'exchange', 'detail', 'audio'])
+        for word, ph, tr, tag, bnc, frq, ex in ECDICT_ROWS:
+            w.writerow([word, ph, '', tr, '', '', '', tag, bnc, frq, ex, '', ''])
