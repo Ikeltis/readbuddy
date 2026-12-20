@@ -1,0 +1,21 @@
+# 书搭子网页界面（常驻）。启动：docker compose up -d --build，然后用 SSH 端口转发访问 http://127.0.0.1:8781
+# 只映射到宿主机的 127.0.0.1；大模型凭据放在 .env（不进仓库），词库、缓存、书都在 ./data
+name: readbuddy
+services:
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: readbuddy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8781:8781"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data:/data
+    environment:
+      - ANTHROPIC_BASE_URL
+      - ANTHROPIC_AUTH_TOKEN
+      - ANTHROPIC_API_KEY
