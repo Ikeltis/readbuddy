@@ -297,3 +297,13 @@ def test_legacy_dictionary_hint(env, capsys):
     assert cli.main(['translate', str(epub), '--dry-run']) == 0           # 旧库照样能跑
     err = capsys.readouterr().err
     assert '提示：词库是旧版' in err and 'python -m readbuddy fetch-dict' in err and '预估：' in err
+
+
+def test_dry_run_estimate_shows_range_and_light_model(env, monkeypatch, capsys):
+    tmp_path, epub = env
+    for k in ('READBUDDY_LLM_PROVIDER', 'READBUDDY_LLM_MODEL_HEAVY', 'READBUDDY_LLM_MODEL_LIGHT'):
+        monkeypatch.delenv(k, raising=False)
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    line = next(x for x in capsys.readouterr().err.splitlines() if x.startswith('预估：'))
+    assert re.search(r'约 \$\d+\.\d\d~\$\d+\.\d\d$', line)
+    assert '术语表和章节标题用 claude-haiku-5-5，2 次' in line          # 1 批专名候选 + 1 次标题

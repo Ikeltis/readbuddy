@@ -59,9 +59,11 @@ def parse_chapters(spec: str, n: int) -> list[int]:
 
 
 def print_estimate(e: dict) -> None:
-    cost = f'约 ${e["cost_usd"]}' if e['cost_usd'] is not None else '（这个模型没有价目，无法估算费用）'
+    cost = (f'约 ${e["cost_low"]:.2f}~${e["cost_high"]:.2f}' if e['cost_usd'] is not None
+            else '（这个模型没有价目，无法估算费用）')
     print(f'预估：{e["chapters"]} 章 / {e["paragraphs"]} 段 / {e["chars"]:,} 字符 / {e["batches"]} 批；'
-          f'输入约 {e["input_tokens"]:,}、输出约 {e["output_tokens"]:,} tokens；模型 {e["model"]}，{cost}',
+          f'输入约 {e["input_tokens"]:,}、输出约 {e["output_tokens"]:,} tokens；'
+          f'模型 {e["model"]}（术语表和章节标题用 {e["model_light"]}，{e["light_calls"]} 次），{cost}',
           file=sys.stderr)
 
 
@@ -91,7 +93,8 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     print(f'《{book.title}》共 {len(book.chapters)} 章（本次翻译 {len(chosen)} 章），正在分析英文…', file=sys.stderr)
     cands = analyze(book, phrases)          # 专名预扫看全书：试译几章和整本跑出来的术语表（也就是缓存键）一致
     settings = LLMSettings.from_env()
-    print_estimate(estimate(book.model_copy(update={'chapters': chosen}), settings))
+    titles = sum(1 + bool(ch.subtitle) for ch in book.chapters)       # 术语表、标题都按全书翻
+    print_estimate(estimate(book.model_copy(update={'chapters': chosen}), settings, names=len(cands), titles=titles))
     if a.dry_run:
         for name, reason in book.skipped_docs:
             print(f'  跳过 {name}：{reason}', file=sys.stderr)
