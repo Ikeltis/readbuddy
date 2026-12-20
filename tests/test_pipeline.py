@@ -167,3 +167,51 @@ def test_ping():
     assert ok and msg.startswith('连接正常：m1 @ ')
     ok, msg = ping(LLMSettings(), lambda s, cache: FakeLLM(lambda *a: None))
     assert not ok and '没有给出有效回答' in msg
+
+
+def test_stop_during_glossary_skips_translation(setup):
+    tmp_path, *_ = setup
+    stop = threading.Event()
+    calls = []
+
+    def resp(tier, content, schema, use_cache):
+        calls.append(schema)
+        if schema is TitlesOut:
+            stop.set()                                                  # 术语表/标题阶段按了「暂停」
+        return responder(tier, content, schema, use_cache)
+    r = _run(setup, ['c1'], FakeLLM(resp), stop=stop)
+    assert BatchOut not in calls and r.stopped and r.done == [] and r.book is None
+    assert not (tmp_path / 'bk' / 'book.json').exists()
+
+
+def test_stop_set_during_last_batch_is_not_stopped(setup):
+    stop = threading.Event()
+
+    def resp(tier, content, schema, use_cache):
+        if schema is BatchOut:
+            stop.set()
+        return responder(tier, content, schema, use_cache)
+    r = _run(setup, ['c1'], FakeLLM(resp), stop=stop)
+    assert r.done == ['c1'] and not r.stopped
+
+
+def test_progress_done_is_delivered_in_order(setup):
+    events = []
+    _run(setup, ['c1', 'c2', 'c3'], FakeLLM(responder), progress=events.append)
+    tr = [e['done'] for e in events if e['stage'] == 'translate']
+    assert tr == sorted(tr) == [1, 2, 3]
+
+
+def test_changed_en_in_stored_chapter_stays_new(setup):
+    tmp_path, *_ = setup
+    _run(setup, ['c1'], FakeLLM(responder))
+    bj = tmp_path / 'bk' / 'book.json'
+    b = Book.load(bj)
+    p = next(p for p in b.chapters[0].paras if p.kind == 'text')
+    p.en += ' (edited)'
+    b.save(bj)
+    _run(setup, ['c2'], FakeLLM(responder))                             # c1 不重翻
+    b2 = Book.load(bj)
+    c1 = next(c for c in b2.chapters if c.id == 'c1')
+    texts = [q for q in c1.paras if q.kind == 'text']
+    assert texts[0].status == 'new' and texts[1].status != 'new'

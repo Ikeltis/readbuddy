@@ -153,6 +153,8 @@ def run(prep: Prepared, site_dir, book_json, chapter_ids: list[str], llm, dic: D
         stop: threading.Event | None = None, log: Callable[[str], None] | None = None) -> RunResult:
     """翻译 chapter_ids 里的章节，写 book.json 和阅读页。
 
+    Prepared 只能用一次：一次 prepare 对应一次 run（run 会改动 prep.book），也不要在多个线程间共享。
+
     merge=True：先读已有的 book.json——第一次翻译时建好的术语表、已翻章节的标题译名直接复用，已翻章节保留，
     这次翻的章节按 id 替换。merge=False（命令行）：只写这次翻的章节。
     stop 置位后当前这一批翻完就停下：翻完的章节写入，没翻完的不写（原来有旧版本的保留旧版本）。
@@ -192,17 +194,19 @@ def run(prep: Prepared, site_dir, book_json, chapter_ids: list[str], llm, dic: D
     def on_batch(ch: Chapter, i: int, n: int) -> None:
         with lock:
             count[0] += 1
-            done = count[0]
-        emit({'stage': 'translate', 'chapter': ch.id, 'title': ch.title, 'batch': i, 'batches': n,
-              'done': done, 'total': total, 'usage': llm.usage.to_dict()})
+            emit({'stage': 'translate', 'chapter': ch.id, 'title': ch.title, 'batch': i, 'batches': n,
+                  'done': count[0], 'total': total, 'usage': llm.usage.to_dict()})   # 锁内发，done 才按序送达
 
     say('翻译正文…')
-    report = translate_book(book.model_copy(update={'chapters': chosen}), llm, dic, workers,
-                            stop=stop, progress=on_batch)
+    if stop is not None and stop.is_set():      # 术语表/标题期间按了暂停：不开始翻译
+        report = Report()
+    else:
+        report = translate_book(book.model_copy(update={'chapters': chosen}), llm, dic, workers,
+                                stop=stop, progress=on_batch)
     done = [ch.id for ch in chosen if _complete(ch)]
     book.chapters = [backup.get(ch.id, ch) if ch.id in ids and ch.id not in done else ch for ch in book.chapters]
     keep = set(stored_titles) | set(done)
-    result = RunResult(report=report, done=done, stopped=bool(stop is not None and stop.is_set()))
+    result = RunResult(report=report, done=done, stopped=stop is not None and stop.is_set() and set(done) != {ch.id for ch in chosen})
     site = book.model_copy(update={'chapters': [ch for ch in book.chapters if ch.id in keep]})
     if site.chapters:
         emit({'stage': 'render', 'usage': llm.usage.to_dict()})
