@@ -216,6 +216,10 @@ class AnthropicLLM(BaseLLM):
         return r.parsed_output, False
 
 
+def _tokens(v) -> int:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
 class OpenAICompatLLM(BaseLLM):
     def __init__(self, settings: LLMSettings, cache_dir=None, transport=None):
         super().__init__(settings, cache_dir)
@@ -260,11 +264,18 @@ class OpenAICompatLLM(BaseLLM):
                 raise TypeError
         except (ValueError, KeyError, IndexError, TypeError):
             raise LLMError(f'接口返回了无法识别的内容：{r.text[:200]}') from None
-        u = data.get('usage') or {}
-        self._account(model, u.get('prompt_tokens', 0), u.get('completion_tokens', 0))
+        u = data.get('usage') if isinstance(data, dict) else None
+        u = u if isinstance(u, dict) else {}
+        self._account(model, _tokens(u.get('prompt_tokens')), _tokens(u.get('completion_tokens')))
         if choice.get('finish_reason') == 'content_filter':
             raise ContentBlocked('接口方的内容审核拦下了这条请求')
-        msg = (choice.get('message') or {}).get('content') or ''
+        message = choice.get('message')
+        msg = message.get('content') if isinstance(message, dict) else None
+        if isinstance(msg, list):                           # 有的接口把 content 拆成 [{type: text, text: …}, …]
+            msg = ''.join(it.get('text') or '' for it in msg
+                          if isinstance(it, dict) and it.get('type') == 'text' and isinstance(it.get('text'), str))
+        if not isinstance(msg, str):
+            msg = ''
         msg = re.sub(r'^```(?:json)?\s*|\s*```$', '', msg.strip())
         try:
             return schema.model_validate_json(msg), False

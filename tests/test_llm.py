@@ -317,3 +317,23 @@ def test_ask_meta_reports_cache_hit(tmp_path):
     llm.ask('heavy', 's', 'r', Out, meta=m)                        # 拒答（新问）
     assert m == {'cached': False}
     assert llm.ask('heavy', 's', 'r', Out, meta=m) is None and m == {'cached': True}
+
+
+@pytest.mark.parametrize('usage', [None, [], 'n/a', 5])
+def test_openai_non_dict_usage_tolerated(tmp_path, usage):
+    llm = _oa(tmp_path, lambda req: httpx.Response(200, json={
+        'choices': [{'message': {'content': '{"x": 4}'}, 'finish_reason': 'stop'}], 'usage': usage}))
+    assert llm.ask('heavy', 's', 'c', Out).x == 4
+    assert llm.usage.calls == 1 and llm.usage.input_tokens == 0
+
+
+def test_openai_list_content_joined(tmp_path):
+    llm = _oa(tmp_path, lambda req: httpx.Response(200, json={
+        'choices': [{'message': {'content': [{'type': 'text', 'text': '```json\n{"x": '},
+                                             {'type': 'image_url', 'image_url': {'url': 'x'}},
+                                             'junk',
+                                             {'type': 'text', 'text': '7}\n```'}]},
+                     'finish_reason': 'stop'}],
+        'usage': {'prompt_tokens': 3, 'completion_tokens': 2}}))
+    assert llm.ask('heavy', 's', 'c', Out).x == 7
+    assert llm.usage.input_tokens == 3
