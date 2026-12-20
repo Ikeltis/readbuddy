@@ -92,3 +92,21 @@ def test_inline_json_fully_escaped(tmp_path):
     assert 'data-p="A &quot;q&quot; &lt;!--&lt;script&gt;"' in c1
     d = (out / 'assets' / 'dict.js').read_text(encoding='utf-8')
     assert '<' not in d and json.loads(d[len('window.RB_DICT='):].rstrip(';\n'))['a</script>']
+
+
+def test_possessive_s_after_mark_not_clickable():
+    for apos in ('’', "'"):
+        en = f'Mr. Bennet{apos}s fortune{apos}s end.'
+        p = Para(id='x', en=en, sents=[(0, len(en))], names=[NameRef(text='Mr. Bennet', start=0, ref='Mr. Bennet')],
+                 notes=[Note(text='fortune', start=en.index('fortune'), lemma='fortune', kind='word', level=2,
+                             gloss='财产')])
+        h = render_en(p)
+        assert '<span class="w">s</span>' not in h
+        assert f'Mr. Bennet</span>{apos}s ' in h.replace('&#x27;', "'")
+        assert '<span class="w">end</span>' in h
+
+
+def test_no_positional_chapter_badge(tmp_path):
+    render_book(sample_book(), tmp_path, 'pride')
+    h = (tmp_path / 'c2.html').read_text('utf-8')
+    assert 'class="no"' not in h and '>02<' not in h

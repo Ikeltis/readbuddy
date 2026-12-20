@@ -28,9 +28,12 @@ def _js_json(obj, **kw) -> str:
     return s
 
 
-def _words(en: str, a: int, b: int, lem: dict[int, str]) -> str:
+def _words(en: str, a: int, b: int, lem: dict[int, str], after_mark: bool = False) -> str:
+    """把 [a, b) 里的词包成可点的 .w。after_mark：紧跟在专名/词条后面，开头的 ’s 是所有格，不单独成词。"""
     out, pos = [], a
     for m in WORD_RE.finditer(en, a, b):
+        if after_mark and m.start() == a + 1 and en[a] in "'’" and m.group() == 's':
+            continue
         out.append(esc(en[pos:m.start()]))
         k = lem.get(m.start())
         dl = f' data-l="{esc(k)}"' if k else ''
@@ -55,14 +58,14 @@ def render_en(p: Para) -> str:
         for s, e, kind, i, obj in marks:
             if s < cur or e > se:
                 continue
-            out.append(_words(en, cur, s, lem))
+            out.append(_words(en, cur, s, lem, after_mark=cur != ss))
             if kind == 'n':
                 cls = 'v key' if obj.key else 'v'
                 out.append(f'<span class="{cls}" data-n="{p.id}-n{i}" data-lv="{obj.level}">{esc(en[s:e])}</span>')
             else:
                 out.append(f'<span class="pn" data-p="{esc(obj.ref)}">{esc(en[s:e])}</span>')
             cur = e
-        out.append(_words(en, cur, se, lem))
+        out.append(_words(en, cur, se, lem, after_mark=cur != ss))
         out.append('</span>')
         pos = max(pos, se)
     out.append(esc(en[pos:]))
@@ -173,7 +176,7 @@ def chapter_html(book: Book, i: int, slug: str) -> str:
             '  <div class="ctl"><span class="seg" role="group" aria-label="字号"><button id="fsDown" aria-label="缩小字号">A−</button>'
             '<button id="fsUp" aria-label="放大字号">A+</button></span></div>\n'
             '</header>\n<main>\n'
-            f'<div class="chap-head"><div class="no">{i + 1:02d}</div><h1 lang="en">{esc(ch.title)}</h1>'
+            f'<div class="chap-head"><h1 lang="en">{esc(ch.title)}</h1>'
             f'<div class="zh-title">{esc(ch.title_zh)}</div></div>\n'
             + '\n'.join(rows) + '\n'
             + review_html(keys, vocab) + '\n'

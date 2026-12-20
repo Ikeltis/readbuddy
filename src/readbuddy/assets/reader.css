@@ -47,7 +47,6 @@ select { background: var(--bg); border: 1px solid var(--rule); border-radius: 6p
 /* ---------- 正文 + 边注 ---------- */
 main { max-width: calc(33em + 3em + 15em); margin: 0 auto; padding: 3.5rem 1.5rem 6rem; }
 .chap-head { margin-bottom: 3rem; }
-.chap-head .no { font-family: var(--font-en); color: var(--accent); letter-spacing: .2em; font-size: .7rem; }
 .chap-head h1 { font-family: var(--font-en); font-weight: 400; font-size: 2.1rem; margin: .3rem 0 .2rem; text-wrap: balance; }
 .chap-head .zh-title { color: var(--zh); font-size: 1rem; }
 
