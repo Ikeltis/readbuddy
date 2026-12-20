@@ -112,13 +112,13 @@ def _block_of(el):
 
 
 def _own_ids(a) -> set[str]:
-    """一个链接「自己的」id：它和里面元素的 id，加上外层直到所在文字块（含）的 id。"""
+    """一个链接「自己的」id：它和里面元素的 id，加上外层行内元素（如 sup、span）的 id，到所在文字块为止（不含文字块）。"""
     ids = {d.get('id') for d in a.iter() if isinstance(d.tag, str) and d.get('id')}
     for x in a.iterancestors():
-        if x.get('id'):
-            ids.add(x.get('id'))
         if _ln(x) in TEXT_BLOCKS:
             break
+        if x.get('id'):
+            ids.add(x.get('id'))
     return ids
 
 
@@ -139,15 +139,20 @@ class _Refs:
         return self._ids[path].get(frag)
 
     def points_back(self, a, path: str, tpath: str, tfrag: str) -> bool:
-        """目标锚点所在的那一行里，有没有链接指回 a。"""
+        """目标锚点所在的那一行里，有没有链接指回 a 这个引用：一对链接里至少有一头要落在链接自己身上——
+        要么 x 指向 a 自己的 id（正文引用一侧），要么 a 指向 x 自己的 id、x 指向 a 所在的这一行（注释开头的回链一侧）。
+        两头都只落在整段的 id 上（段落互相引用、目录和章名互链）不算。"""
         t = self.find(tpath, tfrag)
         if t is None:
             return False
         own = _own_ids(a)
+        line = own | {d.get('id') for d in _block_of(a).iter() if isinstance(d.tag, str) and d.get('id')}
         for x in _block_of(t).iter():
             h = x.get('href') if _ln(x) == 'a' and x is not a else None
-            if (h and '#' in h and not SCHEME.match(h) and self.ep.resolve(tpath, h) == path
-                    and unquote(h.split('#', 1)[1]) in own):
+            if not (h and '#' in h and not SCHEME.match(h) and self.ep.resolve(tpath, h) == path):
+                continue
+            frag = unquote(h.split('#', 1)[1])
+            if frag in own or (frag in line and tfrag in _own_ids(x)):
                 return True
         return False
 
@@ -175,13 +180,13 @@ class _Refs:
         mutual = self.points_back(el, path, tpath, tfrag)
         in_sup = any(_ln(x) == 'sup' for x in el.iterancestors()) or any(_ln(x) == 'sup' for x in el.iterdescendants())
         if typed or in_sup or mutual:
-            return {'label': label, 'target': (tpath, tfrag), 'mutual': mutual}
+            return {'label': label, 'target': (tpath, tfrag), 'mutual': mutual, 'sup': in_sup}
         return None
 
 
 def _finish(raw: str, found: list[dict]) -> tuple[str, list[tuple[int, dict]], dict | None]:
     """去掉占位符得到正文，算出每个脚注引用在正文里的位置（偏移按最终的 en 算）。
-    段首的脚注链接如果目标那一行链回来，就是注释开头的「编号 + 回链」：连同后面的「.」一起去掉，单独返回。"""
+    段首的脚注链接如果目标那一行链回来、且不在 sup 里，就是注释开头的「编号 + 回链」：连同后面的「.」一起去掉，单独返回。"""
     s = re.sub(r'\s+', ' ', raw)
     pieces = s.split(SENT)
     if len(pieces) != len(found) + 1:                   # 原文里本来就有这个私用区字符：这段不记脚注
@@ -196,7 +201,7 @@ def _finish(raw: str, found: list[dict]) -> tuple[str, list[tuple[int, dict]], d
     text = text.strip()
     marks = [(min(max(p - lead, 0), len(text)), r) for p, r in marks]
     back = None
-    if marks and marks[0][0] == 0 and marks[0][1]['mutual']:
+    if marks and marks[0][0] == 0 and marks[0][1]['mutual'] and not marks[0][1].get('sup'):
         back = marks.pop(0)[1]
         cut = BACK_PUNCT.match(text).end()
         text = text[cut:]
@@ -359,7 +364,8 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_an
         if not isinstance(c.tag, str):
             buf.append(c.tail or '')
             continue
-        if (_ln(c) in CONTAINERS or _ln(c) in ('img', 'image') or (_skipped(c) and refs.check(c, path) is None)
+        r = refs.check(c, path) if _skipped(c) else None
+        if (_ln(c) in CONTAINERS or _ln(c) in ('img', 'image') or (_skipped(c) and r is None)
                 or any(_ln(d) in CONTAINERS or _ln(d) in ('img', 'image') for d in c.iterdescendants())):
             flush()
             _walk(c, path, ep, blocks, anchors, skipped_anchors, refs)
@@ -368,7 +374,11 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_an
             for d in c.iter():
                 if isinstance(d.tag, str) and d.get('id'):
                     anchors.setdefault((path, d.get('id')), len(blocks))
-            buf.append(_text(c, refs, path, found) + (c.tail or ''))
+            if r is not None:                               # 带 noteref 标记的子元素：已经查过，不再查一遍
+                found.append(r)
+                buf.append(SENT + (c.tail or ''))
+            else:
+                buf.append(_text(c, refs, path, found) + (c.tail or ''))
     flush()
 
 
@@ -377,6 +387,7 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
     anchors: dict[tuple[str, str], int] = {}
     skipped_anchors: set[tuple[str, str]] = set()
     doc_start: dict[str, int] = {}
+    doc_end: dict[str, int] = {}                      # 文档的块范围 [doc_start, doc_end)
     empty_docs: set[str] = set()
     toc = ep.toc()
     labels: dict[str, list[str]] = {}
@@ -398,6 +409,7 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
             continue
         doc_start[item.path] = len(blocks)
         _walk(body, item.path, ep, blocks, anchors, skipped_anchors, refs)
+        doc_end[item.path] = len(blocks)
         if len(blocks) == doc_start[item.path]:
             empty_docs.add(item.path)
 
@@ -473,8 +485,11 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         book.chapters.append(ch)
 
     def target_pid(t: tuple[str, str]) -> str:
+        """锚点所在段落的 id；锚点落在丢掉的块上（指向本文档之后）时不越到下一个文档，留空。"""
         idx = anchors.get(t) if t not in skipped_anchors else None
-        return para_of.get(idx, '') if idx is not None else ''
+        if idx is None or not doc_start.get(t[0], 0) <= idx < doc_end.get(t[0], 0):
+            return ''
+        return para_of.get(idx, '')
 
     for para, b in linked:
         para.refs = [NoteRef(start=s, label=r['label'], target=target_pid(r['target'])) for s, r in b.get('refs', [])]

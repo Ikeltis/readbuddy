@@ -364,3 +364,53 @@ def test_noteref_typed_recorded_and_mixed_container(tmp_path):
         ('Text here.', [(4, '1', '')]),                     # 脚注本身被跳过 → 找不到目标
         ('Mixed words', [(5, '2', 'c1-p3')]),
         ('Target para.', [])]
+
+
+def _no_refs(paras):
+    return [(x.en, x.refs, x.backref) for x in paras]
+
+
+def test_cross_referenced_paragraphs_are_not_footnotes(tmp_path):
+    body = ('<h1>Rules</h1><p id="p5">Rule five, see para <a href="#p12">12</a> below.</p>'
+            '<p id="p12">Rule twelve, as in para <a href="#p5">5</a> above.</p>')
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('Rules', 'c1.xhtml')])
+    assert _no_refs(extract(Epub.load(p))[0].chapters[0].paras) == [
+        ('Rule five, see para 12 below.', [], ''), ('Rule twelve, as in para 5 above.', [], '')]
+
+
+def test_cross_referenced_list_items_are_not_footnotes(tmp_path):
+    body = ('<h1>Steps</h1><ol><li id="s1">Step one, then go to <a href="#s3">3</a>.</li>'
+            '<li id="s2">Step two.</li><li id="s3">Step three, back to <a href="#s1">1</a>.</li></ol>')
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('Steps', 'c1.xhtml')])
+    assert _no_refs(extract(Epub.load(p))[0].chapters[0].paras) == [
+        ('Step one, then go to 3.', [], ''), ('Step two.', [], ''), ('Step three, back to 1.', [], '')]
+
+
+def test_contents_page_linked_both_ways_is_not_footnotes(tmp_path):
+    contents = '<p>Contents</p><p id="t1"><a href="c1.xhtml#c1">1</a> The Storm begins</p>'
+    c1 = '<p id="c1"><a href="contents.xhtml#t1">1</a> The Storm begins</p><p>It rained.</p>'
+    p = make_epub(tmp_path / 'b.epub', {'contents.xhtml': contents, 'c1.xhtml': c1},
+                  [('Contents', 'contents.xhtml'), ('Chapter 1', 'c1.xhtml')])
+    book = extract(Epub.load(p))[0]
+    assert _no_refs(book.chapters[0].paras) == [('1 The Storm begins', [], '')]
+    assert _no_refs(book.chapters[1].paras) == [('1 The Storm begins', [], ''), ('It rained.', [], '')]
+
+
+def test_paragraph_starting_with_footnote_ref_keeps_it(tmp_path):
+    diary = '<p>Day 1</p><p><sup><a id="r1" href="notes.xhtml#n1">1</a></sup> Starting line here.</p>'
+    notes = '<p>Notes</p><p id="n1"><a href="d1.xhtml#r1">1</a>. A note.</p>'
+    book = _diary_book(tmp_path, diary, notes)
+    p = book.chapters[0].paras[0]
+    assert (p.en, [(r.start, r.label, r.target) for r in p.refs], p.backref) == (
+        'Starting line here.', [(0, '1', 'c2-p1')], '')
+    assert [(x.en, x.backref) for x in book.chapters[1].paras] == [('A note.', 'c1-p1')]
+
+
+def test_target_in_dropped_block_at_document_end_not_next_document(tmp_path):
+    diary = '<p>Day 1</p><p>Text<sup><a href="notes.xhtml#n1">1</a></sup> here.</p>'
+    p = make_epub(tmp_path / 'b.epub', {'d1.xhtml': diary, 'notes.xhtml': '<p>Notes</p><p id="n1">1.</p>',
+                                        'd2.xhtml': '<p>Other text.</p>'},
+                  [('Day 1', 'd1.xhtml'), ('Notes', 'notes.xhtml')])
+    book = extract(Epub.load(p))[0]
+    assert [x.en for x in book.chapters[1].paras] == ['Other text.']
+    assert [(r.label, r.target) for r in book.chapters[0].paras[0].refs] == [('1', '')]
