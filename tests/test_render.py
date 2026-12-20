@@ -234,3 +234,9 @@ def test_reader_assets_handle_footnotes():
     assert "closest('.fn[data-f]')" in js and 'has(D.fns, fn.dataset.f)' in js and '跳到注释' in js
     assert 'esc(f.en)' in js and 'esc(f.zh)' in js and 'esc(f.href)' in js
     assert 'sup.fn {' in css and 'sup.fn.dead' in css and '.fnback' in css
+
+
+def test_render_en_abbreviation_one_word():
+    en = 'We left at 7 a.m. It ended at 6 a.m.'
+    h = render_en(Para(id='c1-p1', en=en, sents=[(0, 17), (18, len(en))]))
+    assert h.count('<span class="w">a.m.</span>') == 2 and '>m<' not in h

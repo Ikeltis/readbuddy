@@ -109,6 +109,8 @@ def candidate_words(p: Para, dic: Dictionary) -> list[tuple[str, str, int]]:
         if any(a <= s < b for a, b in name_spans):
             continue
         word = m.group()
+        if len(word) == 1:
+            continue                       # 单个字母（I、a、缩写拆剩的 m）不作候选
         key = dic.resolve(word, lem.get(s))
         if key is None or key in seen:
             continue
@@ -199,6 +201,8 @@ def make_note(p: Para, n: NoteOut, taken: list[tuple[int, int]], dic: Dictionary
     text = p.en[s:e]
     if not _in_one_sentence(p.sents, s, e):
         return None
+    if n.kind == 'word' and len(text) == 1:
+        return None                        # 单字母词条（AI 把 a.m. 的 m 当生词）丢掉
     if n.kind == 'word' and not n.rare:
         key = dic.resolve(text, dict(p.lem).get(s))
         if key is None:

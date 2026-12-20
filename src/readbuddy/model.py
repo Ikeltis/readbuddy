@@ -8,7 +8,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 # 英文单词：字母开头，可带撇号（don't、Bennet's）。连字符、数字处断开。
-WORD_RE = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
+# 缩写（a.m.、e.g.、U.S.）算一个词：单个字母 +（点 + 单个字母）若干次 + 可选的点，后面不能紧跟字母。
+WORD_RE = re.compile(r"[A-Za-z](?:\.[A-Za-z])+\.?(?![A-Za-z])|[A-Za-z]+(?:['’][A-Za-z]+)*")
 
 
 class Part(BaseModel):

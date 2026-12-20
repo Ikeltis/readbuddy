@@ -68,3 +68,12 @@ def test_refs_and_backref_default_and_roundtrip(tmp_path):
     assert again.chapters[0].paras[0].refs == p.refs and again.chapters[0].paras[0].backref == 'c2-p4'
     assert again.chapters[0].subtitle == 'A • B'
     assert 'skipped_docs' not in (tmp_path / 'b.json').read_text('utf-8')     # 只在 dry-run 用，不写进 book.json
+
+
+def test_word_re_abbreviations():
+    en = 'At 7 a.m., e.g. the U.S. army left; back by 5 p.m.'
+    assert [m.group() for m in WORD_RE.finditer(en)] == ['At', 'a.m.', 'e.g.', 'the', 'U.S.', 'army', 'left',
+                                                          'back', 'by', 'p.m.']
+    assert [m.group() for m in WORD_RE.finditer('It ended at 6 a.m.')][-1] == 'a.m.'     # 句末的点也算进去
+    assert [m.group() for m in WORD_RE.finditer('Mr. Bennet, Mr.Bennet, him.She, Ph.D., a.The')] == [
+        'Mr', 'Bennet', 'Mr', 'Bennet', 'him', 'She', 'Ph', 'D', 'a', 'The']              # 只认单字母分段的缩写

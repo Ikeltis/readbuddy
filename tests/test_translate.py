@@ -350,3 +350,15 @@ def test_place_notes_host_key_kept_over_word_key(dic):
                                             note_out('in possession of', 'phrase', level=3, key=True, usage='短语用法',
                                                      example_en='Phrase ex.', example_zh='短语例。')], dic)
     assert (notes[0].usage, notes[0].example_en) == ('短语用法', 'Phrase ex.')
+
+
+def test_candidate_words_skip_single_letters(dic):
+    en = 'At 7 a.m. the m was gone.'
+    assert [w for w, _, _ in candidate_words(para('c1-p1', en), dic)] == []      # m 的词频档是六级，但单字母不算
+    assert '候选难词' not in build_prompt([para('c1-p1', en)], [], {}, dic)       # a.m. 是基础词（柯林斯 2 星）
+
+
+def test_make_note_drops_single_letter_word(dic):
+    p = para('c1-p1', 'We left at 7 a.m. and came back.')
+    assert make_note(p, NoteOut(text='m', lemma='m', kind='word', gloss='上午', level=3), [], dic) is None
+    assert make_note(p, NoteOut(text='m', lemma='m', kind='word', gloss='上午', rare=True, level=3), [], dic) is None
