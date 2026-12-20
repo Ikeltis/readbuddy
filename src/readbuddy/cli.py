@@ -67,6 +67,13 @@ def print_estimate(e: dict) -> None:
 
 def cmd_translate(a, data: Path) -> int:
     dic = Dictionary(data / 'ecdict.db')
+    try:
+        return _translate(a, data, dic)
+    finally:
+        dic.close()
+
+
+def _translate(a, data: Path, dic: Dictionary) -> int:
     book, images = extract(Epub.load(a.epub))
     chosen = book.chapters
     if a.chapters:
