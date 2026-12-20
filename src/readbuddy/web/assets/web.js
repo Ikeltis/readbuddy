@@ -125,8 +125,13 @@
       const ids = chosen().map(r => r.dataset.id);
       if (!ids.length) return;
       start.disabled = true;
-      try { render(await api('POST', `${base}/translate`, {chapters: ids})); schedule(); }
-      catch (e) { toast(e.message); updateSum(); }
+      try {
+        render(await api('POST', `${base}/translate`, {chapters: ids}));
+        schedule();
+        // 按钮在页面底部的汇总条里，进度面板在章节表上方：滚过去让人看到任务已经开始
+        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (panel && !panel.hidden) panel.scrollIntoView({behavior: still ? 'auto' : 'smooth', block: 'start'});
+      } catch (e) { toast(e.message); updateSum(); }
     });
 
     // 删除（二次确认）

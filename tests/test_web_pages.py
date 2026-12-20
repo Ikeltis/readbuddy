@@ -122,3 +122,17 @@ def test_book_page_unreadable_preview_is_not_404(web, monkeypatch):
     monkeypatch.setattr(web.app.state.store, 'read_preview', boom)
     r = web.get(f'/book/{web.bid}')
     assert r.status_code == 200 and '分析失败' in r.text
+
+
+def test_empty_chapter_not_checked_and_no_cost():
+    from readbuddy.web.pages import book_page
+    ch = [{'id': 'c1', 'n': 1, 'title': 'BEFORE', 'subtitle': '', 'paras': 0, 'cost': 0.0, 'state': 'new', 'pending': 0},
+          {'id': 'c2', 'n': 2, 'title': 'Day 1', 'subtitle': '', 'paras': 5, 'cost': 0.1, 'state': 'new', 'pending': 0}]
+    d = {'meta': {'id': 'b', 'title': 'T', 'author': 'A', 'status': 'ready'},
+         'preview': {'spread': 0.3, 'chapters': ch, 'model': 'm'},
+         'status': {'status': 'ready', 'readable': False, 'done': 0, 'total': 2}, 'chapters': ch}
+    html = book_page(d)
+    row1 = re.search(r'<tr data-id="c1".*?</tr>', html).group(0)
+    assert ' checked>' not in row1 and '$0.00' not in row1 and '无正文' in row1   # 没有正文的章节：不勾、费用显示「—」
+    assert 'data-cost="0.000000"' in row1                                       # 手动勾上也照常汇总
+    assert html.count(' checked>') == 1

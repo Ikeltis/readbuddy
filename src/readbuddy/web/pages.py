@@ -30,11 +30,13 @@ def layout(title: str, page: str, body: str, data: dict | None = None) -> str:
     init = f'<script>window.RB_WEB={_js_json(data or {})};</script>\n'
     return ('<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-            '<meta name="color-scheme" content="light">\n'
+            '<meta name="color-scheme" content="light dark">\n'
+            '<meta name="theme-color" content="#F7F3EA" media="(prefers-color-scheme: light)">\n'
+            '<meta name="theme-color" content="#1A1917" media="(prefers-color-scheme: dark)">\n'
             f'<title>{esc(title)}</title>\n<link rel="stylesheet" href="/static/web.css">\n</head>\n'
             f'<body data-page="{esc(page)}">\n'
             '<a class="skip" href="#main">跳到正文</a>\n'
-            '<header class="top"><a class="brand" href="/">书搭子</a><span class="tagline">英文书 · 中英对照</span>'
+            '<header class="top"><a class="brand" href="/" translate="no">书搭子</a><span class="tagline">英文书 · 中英对照</span>'
             '<nav aria-label="主导航"><a href="/"' + (' aria-current="page"' if page == 'shelf' else '') + '>书架</a>'
             '<a href="/settings"' + (' aria-current="page"' if page == 'settings' else '') + '>设置</a></nav></header>\n'
             f'<main id="main">\n{body}\n</main>\n'
@@ -70,6 +72,8 @@ def shelf_page(books: list[dict]) -> str:
 
 
 def chapter_state(c: dict) -> str:
+    if c['state'] == 'new' and not c['paras']:
+        return '<span class="st new">无正文</span>'
     if c['state'] == 'new':
         return '<span class="st new">未译</span>'
     if c['pending']:
@@ -117,14 +121,16 @@ def book_page(d: dict) -> str:
     rows = []
     for c in d['chapters']:
         sub = f'<small lang="en">{esc(c["subtitle"])}</small>' if c['subtitle'] else ''
-        checked = ' checked' if c['state'] == 'new' else ''
+        empty = not c['paras']                    # 没有正文的分节页（如「BEFORE」）：默认不勾，费用显示「—」
+        checked = ' checked' if c['state'] == 'new' and not empty else ''
         cost = '' if c['cost'] is None else f'{c["cost"]:.6f}'
-        rows.append(f'<tr data-id="{esc(c["id"])}" data-cost="{cost}">'
-                    f'<td class="sel"><input type="checkbox" id="ck-{esc(c["id"])}"{checked}></td>'
+        cls = ' class="is-done"' if c['state'] != 'new' else (' class="is-empty"' if empty else '')
+        rows.append(f'<tr data-id="{esc(c["id"])}" data-cost="{cost}"{cls}>'
+                    f'<td class="sel"><label class="hit"><input type="checkbox" id="ck-{esc(c["id"])}"{checked}></label></td>'
                     f'<td class="num">{c["n"]}</td>'
                     f'<td class="name"><label for="ck-{esc(c["id"])}" lang="en">{esc(c["title"])}</label>{sub}</td>'
-                    f'<td class="num">{c["paras"]}</td>'
-                    f'<td class="num">{cost_range(c["cost"], spread) or "—"}</td>'
+                    f'<td class="num paras">{c["paras"]}</td>'
+                    f'<td class="num">{"—" if empty else (cost_range(c["cost"], spread) or "—")}</td>'
                     f'<td>{chapter_state(c)}</td></tr>')
     first = not meta.get('done')
     light = (pv.get('light_cost') or 0) if first else 0
@@ -133,7 +139,7 @@ def book_page(d: dict) -> str:
              '<button type="button" class="btn small" id="selAll">全选</button>'
              '<button type="button" class="btn small" id="selNone">全不选</button></div></div>'
              '<div class="tablewrap"><table><thead><tr><th scope="col"><span class="sr">选择</span></th>'
-             '<th scope="col" class="num">#</th><th scope="col">章名</th><th scope="col" class="num">段落</th>'
+             '<th scope="col" class="num">#</th><th scope="col">章名</th><th scope="col" class="num paras">段落</th>'
              '<th scope="col" class="num">预估费用</th><th scope="col">状态</th></tr></thead>'
              f'<tbody id="rows">{"".join(rows)}</tbody></table></div>'
              '<div class="sum"><p id="selSum" aria-live="polite"></p>'
@@ -158,9 +164,9 @@ def settings_page(s: dict) -> str:
         model = f'<p class="msg err">{esc(s["error"])}</p>'
     else:
         model = ('<dl class="kv">'
-                 f'<dt>翻译模型</dt><dd><code>{esc(s["model_heavy"])}</code></dd>'
-                 f'<dt>轻量模型</dt><dd><code>{esc(s["model_light"])}</code>（专名译名、章节标题）</dd>'
-                 f'<dt>接口</dt><dd>{esc(s["provider"])} · <code>{esc(s["host"])}</code></dd>'
+                 f'<dt>翻译模型</dt><dd><code translate="no">{esc(s["model_heavy"])}</code></dd>'
+                 f'<dt>轻量模型</dt><dd><code translate="no">{esc(s["model_light"])}</code>（专名译名、章节标题）</dd>'
+                 f'<dt>接口</dt><dd>{esc(s["provider"])} · <code translate="no">{esc(s["host"])}</code></dd>'
                  f'<dt>凭据</dt><dd>{"已配置" if s["has_credentials"] else "<b>没有配置</b>"}</dd></dl>')
     if not d['ecdict']:
         dict_state = '<b>需要重建</b>：没有词库或词库文件已损坏，翻译前必须先建'
