@@ -1,0 +1,231 @@
+// 书搭子网页界面：上传、章节勾选和费用汇总、开始翻译、进度轮询、暂停和继续、删除、设置页。
+// 初始数据：window.RB_WEB（页面由 Python 生成，见 web/pages.py）。页面文字一律用 textContent 写入，不拼 HTML。
+(() => {
+  'use strict';
+  const W = window.RB_WEB || {};
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+  const has = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
+  const page = document.body.dataset.page;
+  const HDR = {'X-Requested-With': 'readbuddy'};
+
+  function toast(text) {
+    const t = $('#toast');
+    if (!t) return;
+    t.textContent = text;
+    t.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove('show'), 4000);
+  }
+  // 发请求：返回 JSON（204 时返回 null）；出错时抛出带中文原因的 Error
+  async function api(method, url, body) {
+    const opt = {method, headers: {...HDR}};
+    if (body instanceof FormData) opt.body = body;
+    else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    const r = await fetch(url, opt);
+    if (r.status === 204) return null;
+    let data = null;
+    try { data = await r.json(); } catch { /* 不是 JSON */ }
+    if (!r.ok) throw new Error((data && typeof data.detail === 'string') ? data.detail : `请求失败（${r.status}）`);
+    return data;
+  }
+  const label = s => (has(W.labels, s) ? W.labels[s] : s);
+  const isBusy = s => (W.busy || []).includes(s);
+  const money = x => (typeof x === 'number' ? `$${x.toFixed(2)}` : '—');
+  const fmtInt = n => (typeof n === 'number' ? n.toLocaleString('zh-CN') : '0');
+  function setBadge(el, status) {
+    if (!el) return;
+    el.textContent = '';
+    const b = document.createElement('span');
+    b.className = `badge s-${status}`;
+    b.textContent = label(status);
+    el.append(b);
+  }
+
+  // ---------- 书架 ----------
+  function initShelf() {
+    const drop = $('#drop'), input = $('#file'), msg = $('#uploadMsg');
+    async function upload(file) {
+      if (!file) return;
+      if (!/\.epub$/i.test(file.name)) { msg.textContent = '只接受 .epub 文件'; return; }
+      if (file.size > 200 * 1024 * 1024) { msg.textContent = '文件超过 200 MB'; return; }
+      const fd = new FormData();
+      fd.append('file', file);
+      msg.textContent = `正在上传《${file.name}》…`;
+      drop.classList.add('busy');
+      try {
+        const r = await api('POST', '/api/books', fd);
+        location.href = `/book/${encodeURIComponent(r.id)}`;
+      } catch (e) {
+        msg.textContent = `上传失败：${e.message}`;
+        drop.classList.remove('busy');
+      }
+    }
+    $('#pick').addEventListener('click', () => input.click());
+    input.addEventListener('change', () => upload(input.files[0]));
+    ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => upload(e.dataTransfer.files[0]));
+
+    // 有书在分析或翻译时，每 3 秒刷新卡片上的状态和进度
+    let timer = 0;
+    async function poll() {
+      let books;
+      try { books = await api('GET', '/api/books'); } catch { books = null; }
+      if (books) {
+        for (const b of books) {
+          const card = $$('.card').find(c => c.dataset.id === b.id);
+          if (!card) continue;
+          setBadge(card.querySelector('.js-badge'), b.status);
+          card.querySelector('.js-done').textContent = `已译 ${b.done} / ${b.total} 章`;
+          card.querySelector('.js-cost').textContent = money(b.cost);
+        }
+        if (!books.some(b => isBusy(b.status))) return;
+      }
+      timer = setTimeout(poll, 3000);
+    }
+    if ($$('.card .badge').some(b => isBusy(b.className.replace(/.*s-/, '')))) timer = setTimeout(poll, 3000);
+  }
+
+  // ---------- 书的详情 ----------
+  function initBook() {
+    const id = W.id;
+    const base = `/api/books/${encodeURIComponent(id)}`;
+    const spread = typeof W.spread === 'number' ? W.spread : 0.3;
+    let status = W.status || {};
+    const range = c => `$${(c * (1 - spread)).toFixed(2)}～$${(c * (1 + spread)).toFixed(2)}`;
+
+    // 勾选与费用汇总
+    const rows = $$('#rows tr');
+    const start = $('#start');
+    function chosen() { return rows.filter(r => r.querySelector('input').checked); }
+    function updateSum() {
+      if (!start) return;
+      const sel = chosen();
+      const costs = sel.map(r => r.dataset.cost);
+      const priced = costs.every(c => c !== '');
+      const sum = costs.reduce((a, c) => a + (c === '' ? 0 : +c), 0) + (sel.length ? (+W.light || 0) : 0);
+      const sumEl = $('#selSum');
+      if (!sel.length) {
+        sumEl.textContent = '还没有选章节';
+        start.textContent = '开始翻译';
+      } else if (priced) {
+        sumEl.textContent = `已选 ${sel.length} 章，预估约 ${range(sum)}`;
+        start.textContent = `开始翻译（约 ${range(sum)}）`;
+      } else {
+        sumEl.textContent = `已选 ${sel.length} 章（这个模型没有价目，无法估算费用）`;
+        start.textContent = '开始翻译';
+      }
+      start.disabled = !sel.length || isBusy(status.status);
+    }
+    rows.forEach(r => r.querySelector('input').addEventListener('change', updateSum));
+    $('#selAll')?.addEventListener('click', () => { rows.forEach(r => { r.querySelector('input').checked = true; }); updateSum(); });
+    $('#selNone')?.addEventListener('click', () => { rows.forEach(r => { r.querySelector('input').checked = false; }); updateSum(); });
+    start?.addEventListener('click', async () => {
+      const ids = chosen().map(r => r.dataset.id);
+      if (!ids.length) return;
+      start.disabled = true;
+      try { render(await api('POST', `${base}/translate`, {chapters: ids})); schedule(); }
+      catch (e) { toast(e.message); updateSum(); }
+    });
+
+    // 删除（二次确认）
+    $('#del')?.addEventListener('click', async () => {
+      if (isBusy(status.status)) { toast('这本书正在翻译或排队，请先暂停再删除'); return; }
+      if (!confirm('删除这本书？原书、译文和阅读页都会删掉，不能恢复。')) return;
+      try { await api('DELETE', base); location.href = '/'; } catch (e) { toast(e.message); }
+    });
+
+    // 进度面板
+    const panel = $('#progress'), pauseBtn = $('#pauseBtn'), resumeBtn = $('#resumeBtn');
+    function render(st) {
+      status = st;
+      setBadge($('#statusBadge'), st.status);
+      const done = $('#doneCount');
+      if (done) done.textContent = String(st.done);
+      const p = st.progress || {};
+      const active = isBusy(st.status);
+      const resumable = ['paused', 'interrupted', 'error'].includes(st.status);
+      if (!panel) return;
+      panel.hidden = !(active || resumable) || (st.kind === 'analyze' && st.status === 'preparing');
+      let text = '';
+      if (st.status === 'queued') text = st.position > 1 ? `排队中（前面还有 ${st.position - 1} 个任务）` : '排队中…';
+      else if (st.status === 'preparing') text = '正在重新分析全书（约 20 秒）…';
+      else if (p.stage === 'glossary') text = '统一专名译名、翻译章节标题…';
+      else if (p.stage === 'render') text = st.status === 'running' ? '生成阅读页…' : label(st.status);
+      else if (p.stage === 'translate') {
+        const n = (p.chapter || '').replace(/^c/, '');
+        text = `第 ${n} 章 · 第 ${p.batch} / ${p.batches} 批`;
+        if (!active) text = `${label(st.status)} · 停在${text}`;
+      } else text = label(st.status);
+      if (st.stopping) text += '（正在暂停：等这一批翻完）';
+      $('#pText').textContent = text;
+      const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+      const bar = $('#pBar');
+      bar.setAttribute('aria-valuenow', String(pct));
+      bar.firstElementChild.style.width = `${pct}%`;
+      const u = p.usage || {};
+      $('#pMeta').textContent = p.total
+        ? `${p.done} / ${p.total} 批 · 本次已用 ${fmtInt(u.input_tokens)} + ${fmtInt(u.output_tokens)} tokens · ${money(u.cost)}`
+        : '';
+      $('#pMsg').textContent = st.status === 'error' || st.status === 'interrupted' ? (st.message || '') : '';
+      pauseBtn.hidden = !active || st.stopping;
+      resumeBtn.hidden = !resumable;
+      if (start) start.disabled = !chosen().length || active;
+    }
+    pauseBtn?.addEventListener('click', async () => {
+      pauseBtn.disabled = true;
+      try { render(await api('POST', `${base}/pause`)); } catch (e) { toast(e.message); }
+      pauseBtn.disabled = false;
+    });
+    resumeBtn?.addEventListener('click', async () => {
+      resumeBtn.disabled = true;
+      try { render(await api('POST', `${base}/resume`)); schedule(); } catch (e) { toast(e.message); }
+      resumeBtn.disabled = false;
+    });
+
+    // 每 2 秒查一次状态；任务结束（从忙变成不忙）时刷新整页，章节表和按钮跟着更新
+    let timer = 0;
+    function schedule() { clearTimeout(timer); timer = setTimeout(poll, 2000); }
+    async function poll() {
+      let st;
+      try { st = await api('GET', `${base}/status`); } catch { schedule(); return; }
+      const was = isBusy(status.status) || status.stopping;
+      render(st);
+      if (isBusy(st.status) || st.stopping) schedule();
+      else if (was) location.reload();
+    }
+    render(status);
+    updateSum();
+    if (isBusy(status.status) || status.stopping) schedule();
+  }
+
+  // ---------- 设置 ----------
+  function initSettings() {
+    const testBtn = $('#testBtn'), testMsg = $('#testMsg');
+    testBtn.addEventListener('click', async () => {
+      testBtn.disabled = true;
+      testMsg.textContent = '正在测试…';
+      try { const r = await api('POST', '/api/settings/test'); testMsg.textContent = r.message; testMsg.className = `msg ${r.ok ? 'ok' : 'err'}`; }
+      catch (e) { testMsg.textContent = e.message; testMsg.className = 'msg err'; }
+      testBtn.disabled = false;
+    });
+    const dictBtn = $('#dictBtn'), dictMsg = $('#dictMsg');
+    const STATES = {idle: '', queued: '已排队，等前面的任务做完…', running: '正在下载和建库…', done: '词库已重建', error: '重建失败：'};
+    function showDict(r) {
+      dictMsg.textContent = (has(STATES, r.state) ? STATES[r.state] : '') + (r.state === 'error' ? r.message : '');
+      dictBtn.disabled = r.state === 'queued' || r.state === 'running';
+      if (dictBtn.disabled) setTimeout(async () => {
+        try { showDict((await api('GET', '/api/settings')).rebuild); } catch { /* 下次再试 */ }
+      }, 3000);
+    }
+    dictBtn.addEventListener('click', async () => {
+      try { showDict(await api('POST', '/api/settings/rebuild-dict')); } catch (e) { toast(e.message); }
+    });
+    showDict(W.rebuild || {state: 'idle'});
+  }
+
+  if (page === 'shelf') initShelf();
+  else if (page === 'book') initBook();
+  else if (page === 'settings') initSettings();
+})();

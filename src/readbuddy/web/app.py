@@ -10,11 +10,12 @@ import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
+from importlib import resources
 from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from ..ecdict import Dictionary
@@ -22,6 +23,7 @@ from ..epub import Epub, EpubError
 from ..extract import extract
 from ..llm import LLMError, LLMSettings, make_llm
 from ..pipeline import ping
+from . import pages
 from .jobs import JobQueue
 from .store import BUSY, Store
 
@@ -31,6 +33,7 @@ CHUNK = 1024 * 1024
 CSRF_HEADER = 'x-requested-with'
 CSRF_VALUE = 'readbuddy'
 LOCAL_HOSTS = {'127.0.0.1', 'localhost', '::1', '[::1]'}
+STATIC = {'web.js': 'text/javascript; charset=utf-8', 'web.css': 'text/css; charset=utf-8'}
 PAGE_SUFFIXES = {'.html', '.css', '.js'}         # 阅读页自己的文件；其余（图片、svg 等）按沙箱发
 log = logging.getLogger(__name__)
 
@@ -297,6 +300,30 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         if target.suffix.lower() not in PAGE_SUFFIXES:       # 书里带的图片、svg 等：不让它当网页跑脚本
             headers = {'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff'}
         return FileResponse(target, headers=headers)
+
+    # ---------- 页面 ----------
+
+    @app.get('/', response_class=HTMLResponse)
+    def shelf_page():
+        return pages.shelf_page(list_books())
+
+    @app.get('/book/{bid}', response_class=HTMLResponse)
+    def book_page(bid: str):
+        try:
+            return pages.book_page(book_detail(bid))
+        except HTTPException:
+            return HTMLResponse(pages.not_found_page(), status_code=404)
+
+    @app.get('/settings', response_class=HTMLResponse)
+    def settings_page():
+        return pages.settings_page(get_settings())
+
+    @app.get('/static/{name}')
+    def static(name: str):
+        if name not in STATIC:
+            raise HTTPException(404, '没有这个文件')
+        text = resources.files('readbuddy').joinpath('web', 'assets', name).read_text(encoding='utf-8')
+        return Response(text, media_type=STATIC[name], headers={'Cache-Control': 'no-cache'})
 
     # ---------- 设置 ----------
 

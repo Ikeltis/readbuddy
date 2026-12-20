@@ -1,0 +1,181 @@
+"""网页界面的 HTML（书架、书的详情、设置），由 Python 生成；交互在 assets/web.js。
+
+所有来自 EPUB 的文字（书名、作者、章名、文件名）都用 esc() 转义；给 web.js 的初始数据用 _js_json() 内联。
+"""
+from __future__ import annotations
+
+from ..render import _js_json, esc
+
+STATUS_LABELS = {'preparing': '分析中', 'ready': '未开始', 'queued': '排队中', 'running': '翻译中', 'paused': '已暂停',
+                 'done': '已完成', 'error': '出错', 'interrupted': '已中断'}
+BUSY = ('preparing', 'queued', 'running')
+
+
+def money(x) -> str:
+    return '—' if x is None else f'${x:.2f}'
+
+
+def cost_range(cost, spread: float) -> str:
+    """单个中间值 → 「$a～$b」；没有价目时返回空串。"""
+    if cost is None:
+        return ''
+    return f'${cost * (1 - spread):.2f}～${cost * (1 + spread):.2f}'
+
+
+def badge(status: str) -> str:
+    return f'<span class="badge s-{esc(status)}">{esc(STATUS_LABELS.get(status, status))}</span>'
+
+
+def layout(title: str, page: str, body: str, data: dict | None = None) -> str:
+    init = f'<script>window.RB_WEB={_js_json(data or {})};</script>\n'
+    return ('<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            '<meta name="color-scheme" content="light">\n'
+            f'<title>{esc(title)}</title>\n<link rel="stylesheet" href="/static/web.css">\n</head>\n'
+            f'<body data-page="{esc(page)}">\n'
+            '<a class="skip" href="#main">跳到正文</a>\n'
+            '<header class="top"><a class="brand" href="/">书搭子</a><span class="tagline">英文书 · 中英对照</span>'
+            '<nav aria-label="主导航"><a href="/"' + (' aria-current="page"' if page == 'shelf' else '') + '>书架</a>'
+            '<a href="/settings"' + (' aria-current="page"' if page == 'settings' else '') + '>设置</a></nav></header>\n'
+            f'<main id="main">\n{body}\n</main>\n'
+            '<p class="toast" id="toast" role="status" aria-live="polite"></p>\n'
+            f'{init}<script src="/static/web.js" defer></script>\n</body>\n</html>\n')
+
+
+def cover_html(b: dict, cls: str = 'cover') -> str:
+    if b.get('cover'):
+        return f'<div class="{cls}"><img src="{esc(b["cover"])}" alt="" loading="lazy" width="160" height="240"></div>'
+    return (f'<div class="{cls} titlecard" aria-hidden="true"><span lang="en">{esc(b["title"])}</span>'
+            f'<small lang="en">{esc(b.get("author", ""))}</small></div>')
+
+
+def shelf_page(books: list[dict]) -> str:
+    cards = ''.join(
+        f'<li class="card" data-id="{esc(b["id"])}"><a href="/book/{esc(b["id"])}">{cover_html(b)}'
+        f'<div class="info"><h2 lang="en">{esc(b["title"])}</h2><p class="author" lang="en">{esc(b["author"])}</p>'
+        f'<p class="stat"><span class="js-done">已译 {b["done"]} / {b["total"]} 章</span> · '
+        f'<span class="js-cost">{money(b["cost"])}</span></p>'
+        f'<p class="js-badge">{badge(b["status"])}</p></div></a></li>'
+        for b in books)
+    shelf = (f'<ul class="books" id="books">{cards}</ul>' if books
+             else '<p class="empty">书架还是空的。上传一本英文 EPUB，就能开始翻译。</p>')
+    body = ('<section class="drop" id="drop" aria-labelledby="dropTitle">'
+            '<h1 id="dropTitle" class="drop-title">上传英文书</h1>'
+            '<p>把 EPUB 文件拖到这里，或者 <button type="button" class="btn primary" id="pick">选择文件…</button></p>'
+            '<input type="file" id="file" accept=".epub,application/epub+zip" hidden>'
+            '<p class="hint">只接受 .epub，最大 200 MB。上传后自动分析章节和费用，不会马上花钱。</p>'
+            '<p class="msg" id="uploadMsg" role="status" aria-live="polite"></p></section>\n'
+            f'<section aria-label="书架">{shelf}</section>')
+    return layout('书搭子 · 书架', 'shelf', body, {'labels': STATUS_LABELS, 'busy': list(BUSY)})
+
+
+def chapter_state(c: dict) -> str:
+    if c['state'] == 'new':
+        return '<span class="st new">未译</span>'
+    if c['pending']:
+        return f'<span class="st warn">已译 · 有 {c["pending"]} 段待补</span>'
+    return '<span class="st ok">已译</span>'
+
+
+def book_page(d: dict) -> str:
+    meta, pv, st = d['meta'], d['preview'], d['status']
+    bid = meta['id']
+    spread = (pv or {}).get('spread', 0.3)
+    readable = st['readable']
+    read_btn = (f'<a class="btn primary" href="/book/{esc(bid)}/read/">阅读</a>' if readable
+                else '<a class="btn primary" aria-disabled="true" title="至少翻译一章后才能阅读">阅读</a>')
+    zip_btn = (f'<a class="btn" href="/api/books/{esc(bid)}/download" download>下载阅读页 zip</a>' if readable
+               else '<a class="btn" aria-disabled="true" title="至少翻译一章后才能下载">下载阅读页 zip</a>')
+    usage = meta.get('usage', {})
+    cover = {**meta, 'cover': f'/api/books/{bid}/cover' if meta.get('cover') else ''}
+    head = (f'<section class="head">{cover_html(cover, "cover big")}'
+            f'<div class="meta"><h1 lang="en">{esc(meta["title"])}</h1><p class="author" lang="en">{esc(meta["author"])}</p>'
+            f'<p class="facts"><span id="statusBadge">{badge(meta["status"])}</span>'
+            f' 已译 <b id="doneCount">{st["done"]}</b> / {st["total"]} 章 · 累计花费 {money(usage.get("cost", 0.0))}'
+            f'（调用 {usage.get("calls", 0)} 次）</p>'
+            f'<div class="actions">{read_btn}{zip_btn}'
+            '<button type="button" class="btn danger" id="del">删除…</button></div></div></section>')
+    progress = ('<section class="panel" id="progress" hidden aria-labelledby="pTitle">'
+                '<h2 id="pTitle" class="sr">翻译进度</h2>'
+                '<p class="ptext" id="pText"></p>'
+                '<div class="pbar" role="progressbar" aria-labelledby="pTitle" aria-valuemin="0" aria-valuemax="100" '
+                'aria-valuenow="0" id="pBar"><span></span></div>'
+                '<p class="pmeta" id="pMeta"></p>'
+                '<p class="pmsg" id="pMsg" role="status" aria-live="polite"></p>'
+                '<div class="actions"><button type="button" class="btn" id="pauseBtn" hidden>暂停</button>'
+                '<button type="button" class="btn primary" id="resumeBtn" hidden>继续</button></div></section>')
+    if pv is None:
+        body = head + progress + ('<section class="analyzing" id="analyzing"><p>正在分析……（解析全书、断句、找专名，'
+                                  '一般 20 秒左右）。页面会自动刷新。</p></section>')
+        return layout(f'{meta["title"]} · 书搭子', 'book', body, {'id': bid, 'status': st, 'labels': STATUS_LABELS,
+                                                                 'busy': list(BUSY), 'spread': spread, 'light': 0})
+    rows = []
+    for c in d['chapters']:
+        sub = f'<small lang="en">{esc(c["subtitle"])}</small>' if c['subtitle'] else ''
+        checked = ' checked' if c['state'] == 'new' else ''
+        cost = '' if c['cost'] is None else f'{c["cost"]:.6f}'
+        rows.append(f'<tr data-id="{esc(c["id"])}" data-cost="{cost}">'
+                    f'<td class="sel"><input type="checkbox" id="ck-{esc(c["id"])}"{checked}></td>'
+                    f'<td class="num">{c["n"]}</td>'
+                    f'<td class="name"><label for="ck-{esc(c["id"])}" lang="en">{esc(c["title"])}</label>{sub}</td>'
+                    f'<td class="num">{c["paras"]}</td>'
+                    f'<td class="num">{esc(cost_range(c["cost"], spread)) or "—"}</td>'
+                    f'<td>{chapter_state(c)}</td></tr>')
+    first = not meta.get('done')
+    light = (pv.get('light_cost') or 0) if first else 0
+    table = ('<section class="chapters" aria-labelledby="chTitle"><div class="tablehead">'
+             '<h2 id="chTitle">章节</h2><div class="tools">'
+             '<button type="button" class="btn small" id="selAll">全选</button>'
+             '<button type="button" class="btn small" id="selNone">全不选</button></div></div>'
+             '<div class="tablewrap"><table><thead><tr><th scope="col"><span class="sr">选择</span></th>'
+             '<th scope="col" class="num">#</th><th scope="col">章名</th><th scope="col" class="num">段落</th>'
+             '<th scope="col" class="num">预估费用</th><th scope="col">状态</th></tr></thead>'
+             f'<tbody id="rows">{"".join(rows)}</tbody></table></div>'
+             '<div class="sum"><p id="selSum" aria-live="polite"></p>'
+             '<button type="button" class="btn primary" id="start">开始翻译</button></div>'
+             + ('<p class="hint">第一次翻译会先统一全书的专名译名、翻译章节标题（已算进上面的费用）。</p>' if first else '')
+             + f'<p class="hint">费用是粗估（±{round(spread * 100)}%），模型 {esc(pv.get("model", ""))}；走中转时以中转计费为准。</p>'
+             '</section>')
+    skipped = ''.join(f'<li><code>{esc(name)}</code>：{esc(reason)}</li>' for name, reason in pv.get('skipped', []))
+    parse = ('<details class="parse"><summary>解析信息</summary>'
+             f'<p>全书 {len(pv["chapters"])} 章；专名候选 {pv.get("names", 0)} 个；'
+             f'脚注引用 {pv.get("refs", 0)} 处（其中 {pv.get("dead_refs", 0)} 处找不到注释）、注释 {pv.get("notes", 0)} 条。</p>'
+             + (f'<p>跳过的文档：</p><ul>{skipped}</ul>' if skipped else '<p>没有跳过任何文档。</p>')
+             + ('' if pv.get('has_phrase_list') else '<p>没有短语表：候选短语只用 ECDICT 和句法分析。可在「设置」里重建词库。</p>')
+             + '</details>')
+    data = {'id': bid, 'status': st, 'labels': STATUS_LABELS, 'busy': list(BUSY), 'spread': spread, 'light': light}
+    return layout(f'{meta["title"]} · 书搭子', 'book', head + progress + table + parse, data)
+
+
+def settings_page(s: dict) -> str:
+    d = s['dict']
+    if 'error' in s:
+        model = f'<p class="msg err">{esc(s["error"])}</p>'
+    else:
+        model = ('<dl class="kv">'
+                 f'<dt>翻译模型</dt><dd><code>{esc(s["model_heavy"])}</code></dd>'
+                 f'<dt>轻量模型</dt><dd><code>{esc(s["model_light"])}</code>（专名译名、章节标题）</dd>'
+                 f'<dt>接口</dt><dd>{esc(s["provider"])} · <code>{esc(s["host"])}</code></dd>'
+                 f'<dt>凭据</dt><dd>{"已配置" if s["has_credentials"] else "<b>没有配置</b>"}</dd></dl>')
+    if not d['ecdict']:
+        dict_state = '<b>需要重建</b>：没有词库或词库文件已损坏，翻译前必须先建'
+    elif d['legacy']:
+        dict_state = '<b>需要重建</b>：旧版（缺牛津 3000 和柯林斯星级）'
+    else:
+        dict_state = '正常'
+    body = ('<h1>设置</h1>'
+            '<section class="panel"><h2>大模型</h2>' + model +
+            '<p class="hint">模型和凭据从环境变量和 <code>.env</code> 读取，网页上不能修改；改了要重启服务。</p>'
+            '<div class="actions"><button type="button" class="btn" id="testBtn">测试连接</button></div>'
+            '<p class="msg" id="testMsg" role="status" aria-live="polite"></p></section>'
+            '<section class="panel"><h2>词库</h2><dl class="kv">'
+            f'<dt>ECDICT</dt><dd>{dict_state}</dd>'
+            f'<dt>短语表</dt><dd>{"有" if d["phrase_list"] else "没有"}</dd></dl>'
+            '<p class="hint">重建会下载 ECDICT（约 63 MB）和 PHRASE List（已下载的不会重新下载），排在翻译任务后面做。</p>'
+            '<div class="actions"><button type="button" class="btn' + (' primary' if d.get('needs_rebuild') else '') + '" id="dictBtn">重建词库</button></div>'
+            '<p class="msg" id="dictMsg" role="status" aria-live="polite"></p></section>')
+    return layout('设置 · 书搭子', 'settings', body, {'rebuild': s['rebuild']})
+
+
+def not_found_page() -> str:
+    return layout('找不到 · 书搭子', 'missing', '<h1>找不到这本书</h1><p><a href="/">回到书架</a></p>')
