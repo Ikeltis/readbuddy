@@ -45,3 +45,21 @@ def test_missing_db(tmp_path):
 def test_short_def_truncates(dic):
     s = dic.short_def('wordy', max_len=20)
     assert len(s) == 20 and s.endswith('…')
+
+
+def test_fetch_network_error_is_friendly(tmp_path, monkeypatch, capsys):
+    import urllib.error
+
+    import readbuddy.cli as cli
+    import readbuddy.ecdict as ecdict
+
+    def boom(url, path):
+        raise urllib.error.URLError('no route')
+    monkeypatch.setattr(ecdict.urllib.request, 'urlretrieve', boom)
+    with pytest.raises(RuntimeError, match='下载 ECDICT 失败'):
+        ecdict.fetch(tmp_path / 'd1')
+    monkeypatch.setenv('READBUDDY_DATA', str(tmp_path / 'd2'))
+    assert cli.main(['fetch-dict']) == 1
+    err = capsys.readouterr().err
+    assert '错误：下载 ECDICT 失败' in err and '请检查网络后重试' in err and 'Traceback' not in err
+    assert not list((tmp_path / 'd2').glob('ecdict.*'))

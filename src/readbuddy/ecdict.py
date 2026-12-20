@@ -77,8 +77,15 @@ def fetch(data_dir) -> Path:
     if not csv_path.exists():
         print('下载 ECDICT（约 63 MB）…', file=sys.stderr)
         part = csv_path.with_suffix('.part')
-        urllib.request.urlretrieve(ECDICT_URL, part)
-        os.replace(part, csv_path)
+        try:
+            urllib.request.urlretrieve(ECDICT_URL, part)
+            os.replace(part, csv_path)
+        except OSError as e:                     # 含 URLError / HTTPError / 磁盘写入错误
+            try:
+                part.unlink()
+            except OSError:
+                pass
+            raise RuntimeError(f'下载 ECDICT 失败：{e}。请检查网络后重试') from None
     n = build_db(csv_path, db)
     print(f'词库已建好：{n} 条 → {db}', file=sys.stderr)
     return db
