@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .model import Book
+from .phrases import PhraseIndex, find_phrases
 
 MODEL = 'en_core_web_sm'
 TITLES = {'mr', 'mrs', 'miss', 'ms', 'dr', 'sir', 'lady', 'lord', 'captain', 'colonel', 'major', 'general',
@@ -30,13 +31,15 @@ class Candidate:
     example: str = ''
 
 
-def analyze(book: Book) -> dict[str, Candidate]:
-    """给每个文字段写入 sents、lem，并返回专名候选（带称谓，如 Mr. Bennet）。"""
+def analyze(book: Book, phrases: PhraseIndex | None = None) -> dict[str, Candidate]:
+    """给每个文字段写入 sents、lem（给了 phrases 时还写入候选短语 p.phrases），并返回专名候选（带称谓，如 Mr. Bennet）。"""
     paras = [p for ch in book.chapters for p in ch.paras if p.kind == 'text']
     cands: dict[str, Candidate] = {}
     for p, doc in zip(paras, get_nlp().pipe((p.en for p in paras), batch_size=64)):
         p.sents = [(s.start_char, s.end_char) for s in doc.sents]
         p.lem = [(t.idx, t.lemma_.lower()) for t in doc if t.is_alpha and t.lemma_.lower() != t.lower_]
+        if phrases is not None:
+            p.phrases = [c for s in doc.sents for c in find_phrases(s, phrases)]
         for ent in doc.ents:
             if ent.label_ not in NAME_LABELS:
                 continue

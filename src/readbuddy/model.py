@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # 英文单词：字母开头，可带撇号（don't、Bennet's）。连字符、数字处断开。
 WORD_RE = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
@@ -33,6 +33,15 @@ class NameRef(BaseModel):
     ref: str                       # Book.glossary 的键
 
 
+class PhraseCand(BaseModel):
+    """程序找出的候选短语（只在翻译时用，不写进 book.json）。start/end 是在段落 en 里的字符偏移。"""
+    start: int
+    end: int
+    lemma: str                     # 词表里的原形（take possession of）
+    src: Literal['list', 'ecdict', 'prt']   # PHRASE List / ECDICT 多词词条 / 依存分析的动词+小品词
+    rank: int = 0                  # PHRASE List 名次，其他来源为 0
+
+
 class Para(BaseModel):
     id: str                        # c{n}-p{m}
     kind: Literal['text', 'image'] = 'text'
@@ -44,6 +53,7 @@ class Para(BaseModel):
     sents: list[tuple[int, int]] = []   # 句子起止偏移（spaCy 断句），留给第二版长难句解析
     lem: list[tuple[int, str]] = []     # [单词起始偏移, 词典词头]，只记和原文小写不同的
     status: Literal['new', 'ok', 'pending', 'suspect'] = 'new'
+    phrases: list[PhraseCand] = Field(default_factory=list, exclude=True)   # 候选短语，nlp.analyze 填
 
 
 class Chapter(BaseModel):

@@ -20,6 +20,8 @@ FREQ_BANDS = [(3000, 0), (6000, 3), (10000, 4), (15000, 5), (25000, 6)]
 _POS_RE = re.compile(r'^([a-z]+\.(?:/[a-z]+\.)*)\s*')
 _DOMAIN_RE = re.compile(r'^\[[^\]]*\]\s*')
 _SENSE_SEP = re.compile(r'(,\s*|，|；)')
+# 候选短语只用 2~5 个词、全小写、只有字母（可带撇号）的多词词条：数字、连字符、sb./sth. 之类的都不要
+_MULTIWORD_RE = re.compile(r"^[a-z]+(?:'[a-z]+)*(?: [a-z]+(?:'[a-z]+)*){1,4}$")
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,7 @@ class Dictionary:
             raise FileNotFoundError(f'找不到词库 {db_path}，请先运行：python -m readbuddy fetch-dict')
         self.con = sqlite3.connect(Path(db_path).resolve().as_uri() + '?mode=ro', uri=True, check_same_thread=False)
         self._cache: dict[str, Entry | None] = {}
+        self._multi: dict[str, tuple[str, ...]] = {}
         self._lock = threading.Lock()
 
     def entry(self, word: str) -> Entry | None:
@@ -120,6 +123,23 @@ class Dictionary:
         e = None if row is None else Entry(row[0], row[1], row[2], tuple(row[3].split()), row[4], row[5], row[6])
         self._cache[k] = e
         return e
+
+    def multiword(self, first: str) -> tuple[str, ...]:
+        """以 first 开头的多词词条（小写词头，按字母序）。只要 2~5 个词、全小写、不含数字的；
+        第一条释义以领域标签（[医]、[法]、[计]……）开头的是专业术语，不要。"""
+        first = first.lower()
+        if first in self._multi:
+            return self._multi[first]
+        with self._lock:
+            rows = self.con.execute('SELECT word, translation FROM d WHERE k >= ? AND k < ? ORDER BY k',
+                                    (first + ' ', first + '!')).fetchall()
+        out = []
+        for word, tr in rows:
+            lines = [x.strip() for x in re.split(r'\\n|\n', tr or '') if x.strip()]
+            if word == word.lower() and _MULTIWORD_RE.match(word) and lines and not _DOMAIN_RE.match(lines[0]):
+                out.append(word)
+        self._multi[first] = tuple(out)
+        return self._multi[first]
 
     def base_form(self, word: str) -> str | None:
         e = self.entry(word)
