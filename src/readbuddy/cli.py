@@ -57,14 +57,15 @@ def print_estimate(e: dict) -> None:
 def cmd_translate(a, data: Path) -> int:
     dic = Dictionary(data / 'ecdict.db')
     book, images = extract(Epub.load(a.epub))
+    chosen = book.chapters
     if a.chapters:
-        book.chapters = [book.chapters[i] for i in parse_chapters(a.chapters, len(book.chapters))]
-    if not book.chapters:
+        chosen = [book.chapters[i] for i in parse_chapters(a.chapters, len(book.chapters))]
+    if not chosen:
         raise EpubError('没有找到要翻译的正文章节')
-    print(f'《{book.title}》共 {len(book.chapters)} 章，正在分析英文…', file=sys.stderr)
-    cands = analyze(book)
+    print(f'《{book.title}》共 {len(book.chapters)} 章（本次翻译 {len(chosen)} 章），正在分析英文…', file=sys.stderr)
+    cands = analyze(book)                   # 专名预扫看全书：试译几章和整本跑出来的术语表（也就是缓存键）一致
     settings = LLMSettings.from_env()
-    print_estimate(estimate(book, settings))
+    print_estimate(estimate(book.model_copy(update={'chapters': chosen}), settings))
     if a.dry_run:
         return 0
     if not a.yes:
@@ -81,6 +82,7 @@ def cmd_translate(a, data: Path) -> int:
     print('统一专名译名、翻译章节标题…', file=sys.stderr)
     book.glossary = build_glossary(book, cands, llm)
     translate_titles(book, llm)
+    book.chapters = chosen
     locate_names(book)
     print('翻译正文…', file=sys.stderr)
     report = translate_book(book, llm, dic, settings.max_workers)

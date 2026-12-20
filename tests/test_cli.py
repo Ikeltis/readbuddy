@@ -156,3 +156,17 @@ def test_parse_chapters_invalid():
     for bad in ('abc', '1-'):
         with pytest.raises(cli.EpubError, match='--chapters 格式不对'):
             cli.parse_chapters(bad, 5)
+
+
+def test_chapters_option_prescans_whole_book(env, monkeypatch, capsys):
+    tmp_path, epub = env
+    llm = FakeLLM(responder)
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: llm)
+    out = tmp_path / 'out'
+    assert cli.main(['translate', str(epub), '-o', str(out), '--yes', '--chapters', '2']) == 0
+    names = [c[1] for c in llm.calls if c[2] == 'NamesOut']
+    assert names and 'London' in names[0]                       # 第 1 章才出现的专名也进了预扫
+    book = Book.load(out / 'book.json')
+    assert [c.id for c in book.chapters] == ['c2']
+    assert 'London' in book.glossary
+    assert '预估：1 章 / 1 段' in capsys.readouterr().err
