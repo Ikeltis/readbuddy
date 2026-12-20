@@ -430,3 +430,36 @@ def test_rare_note_from_candidate_kept(dic):
     n = make_note(p, NoteOut(text='addressed', lemma='address', kind='word', gloss='对…说话', rare=True, level=4),
                   [], dic)
     assert n.rare and n.level == 4 and n.lemma == 'address'
+
+
+def _verb_para(en, word, lemma):
+    return para('c1-p1', en, lem=[(en.index(word), lemma)], tokpos=[(en.index(word), 'VERB')])
+
+
+def test_rare_common_def_verb_gives_vt_and_vi_lines(dic):
+    got = rare_candidates(_verb_para('The town grew fast.', 'grew', 'grow'), dic)
+    assert got == [('grew', 'grow', 'vt. 种植，使生长，发展；vi. 生长，成长，增长')]   # 及物、不及物各一行
+    d = rare_candidates(_verb_para('She considered it.', 'considered', 'consider'), dic)[0][2]
+    assert d.startswith('vt. 考虑，认为，照顾，体谅；vi. 考虑') and len(d) == 28 and d.endswith('…')   # 两行合计 ≤28
+    assert rare_candidates(_verb_para('They sailed away.', 'sailed', 'sail'), dic)[0][2] == 'v. 航行，启航，驾驶'  # v. 一行就够
+    en = 'A grow light.'
+    p = para('c1-p1', en, tokpos=[(en.index('grow'), 'NOUN')])
+    assert rare_candidates(p, dic)[0][2] == 'n. 生长期'                                   # 其他词性仍只给一行
+
+
+def test_system_prompt_says_dictionary_lines_incomplete():
+    assert '括号里只是词典的一两行，不全；请按一般英语常识判断，常见用法即使括号里没列出，也不算熟词僻义。' in SYSTEM
+
+
+def test_candidate_words_skip_abbreviations(dic):
+    en = 'U.S. troops landed at 7 p.m. quickly.'
+    assert [w for w, _, _ in candidate_words(para('c1-p1', en), dic)] == []
+    assert '候选难词' not in build_prompt([para('c1-p1', en)], [], {}, dic)
+
+
+def test_make_note_drops_word_notes_with_dots(dic):
+    p = para('c1-p1', 'U.S. troops landed at 7 p.m. that day.')
+    for text, rare in (('U.S.', False), ('U.S.', True), ('p.m.', True)):
+        assert make_note(p, NoteOut(text=text, lemma=text, kind='word', gloss='美国', rare=rare, level=3), [], dic) is None
+    n = make_note(p, NoteOut(text='at 7 p.m.', lemma='at 7 p.m.', kind='phrase', gloss='晚上七点', level=2), [], dic)
+    assert n is not None and n.kind == 'phrase'

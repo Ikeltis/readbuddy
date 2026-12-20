@@ -38,7 +38,9 @@ def estimate(book: Book, settings: LLMSettings, names: int = 0, titles: int = 0)
     light_out = names * NAME_OUT + titles * TITLE_OUT
     anthropic = settings.provider == 'anthropic'
     hp = price_of(settings.model_heavy) if anthropic else None
-    lp = (price_of(settings.model_light) if anthropic else None) or (0.0, 0.0)
+    lp = price_of(settings.model_light) if anthropic else None
+    light_priced = lp is not None
+    lp = lp or (0.0, 0.0)
     cost = None
     if hp is not None:
         cost = ((heavy_in + sys_write * 1.25 + sys_read * 0.1) * hp[0] + heavy_out * hp[1]
@@ -46,7 +48,7 @@ def estimate(book: Book, settings: LLMSettings, names: int = 0, titles: int = 0)
     return {'chapters': len(book.chapters), 'paragraphs': len(paras), 'chars': chars, 'batches': batches,
             'light_calls': light_calls, 'input_tokens': int(heavy_in + sys_write + sys_read + light_in),
             'output_tokens': int(heavy_out + light_out), 'model': settings.model_heavy,
-            'model_light': settings.model_light,
+            'model_light': settings.model_light, 'light_priced': light_priced,
             'cost_usd': None if cost is None else round(cost, 2),
             'cost_low': None if cost is None else round(cost * (1 - SPREAD), 2),
             'cost_high': None if cost is None else round(cost * (1 + SPREAD), 2)}

@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .ecdict import BEYOND, LEVEL_NAMES, Dictionary
+from .ecdict import BEYOND, LEVEL_NAMES, Dictionary, _cut, line_tags
 from .llm import ContentBlocked
 from .model import WORD_RE, Chapter, GlossEntry, Note, Para, Part, PhraseCand
 from .phrases import select_phrases
@@ -22,6 +22,7 @@ MIN_NOTE_LEVEL = 2
 MAX_RARE = 12                                  # 每段最多几个熟词僻义候选
 RARE_UPOS = ('VERB', 'NOUN', 'ADJ', 'ADV')     # 熟词僻义候选只看实词，按这个顺序排（动词优先）
 RARE_COMMON_LEN = 20                           # 提示词里每个熟词僻义候选的常用义最多几个字（只给一行）
+RARE_VERB_LEN = 28                             # 动词给及物、不及物两行时，两行合计最多几个字
 RARE_STOP = frozenset('be have do go get make say take come see know give put let seem become tell think look want '
                       'use find keep'.split())     # 超高频动词不列为候选（按词头比）；let=出租 之类靠模型自己补
 MAX_TOKENS = 16000
@@ -38,7 +39,7 @@ SYSTEM = """你在把一本英文书翻译成中英对照的学习版，读者�
 【词条 notes】每段的 notes 包括四部分：
 1. 程序列出的「候选难词」：每个都给出在本句中的语境释义。kind=word；text 照抄原文里的形式（如 acknowledged）；lemma 用原形；pos 用 n./v./adj./adv./prep./conj. 等缩写；gloss 简短（不超过 15 字，可用分号隔开两个近义）。候选难词就算是某个短语的一部分，也照样单独给出，程序会把它挂到短语下面。
 2. 程序列出的「候选短语」（写法：原文里的样子（原形））：逐个给出语境释义。kind=phrase；text 照抄原文里的样子；lemma 照抄括号里的原形，没有括号就照抄 text。如果某个候选在这里只是字面意思、不构成短语（例如 at last 只表示「在最后」），就不要收录。
-3. 程序列出的「熟词僻义候选」（写法：原文里的样子（常用：词典里的常用义））：逐个判断这个词在本句里用的是不是常用义。是常用义的，什么都不用输出；不是的（例如 addressed her 是「对她说话」，不是「发表演说」），作为熟词僻义词条输出：kind=word，rare=true，text 照抄原文，lemma 用原形，gloss 写语境释义，pos 同第 1 条，并按下面的标准给 level。
+3. 程序列出的「熟词僻义候选」（写法：原文里的样子（常用：词典里的常用义））：逐个判断这个词在本句里用的是不是常用义。括号里只是词典的一两行，不全；请按一般英语常识判断，常见用法即使括号里没列出，也不算熟词僻义。是常用义的，什么都不用输出；不是的（例如 addressed her 是「对她说话」，不是「发表演说」），作为熟词僻义词条输出：kind=word，rare=true，text 照抄原文，lemma 用原形，gloss 写语境释义，pos 同第 1 条，并按下面的标准给 level。
 4. 你补充的（每段 0~3 条）：
    - 候选里没有的短语、习语、固定搭配：kind=phrase，text 必须是原文里逐字出现的片段（如 putting down roots），lemma 写原形（put down roots）。文学化、有时代感的表达（如 chaise and four、I dare say）是补充的重点；
    - 熟词僻义候选以外、常见词在这里的生僻用法（如 let=出租、return=回答）：kind=word，rare=true。
@@ -115,8 +116,8 @@ def candidate_words(p: Para, dic: Dictionary) -> list[tuple[str, str, int]]:
         if any(a <= s < b for a, b in name_spans):
             continue
         word = m.group()
-        if len(word) == 1:
-            continue                       # 单个字母（I、a、缩写拆剩的 m）不作候选
+        if len(word) == 1 or '.' in word:
+            continue                       # 单个字母（I、a、缩写拆剩的 m）、缩写（U.S.、p.m.）不作候选
         key = dic.resolve(word, lem.get(s))
         if key is None or key in seen:
             continue
@@ -155,7 +156,19 @@ def rare_candidates(p: Para, dic: Dictionary, phrases: list[PhraseCand] | None =
         seen.add(key)
         found.append((RARE_UPOS.index(upos), s, word, key, upos))
     found.sort(key=lambda x: (x[0], x[1]))
-    return [(w, k, dic.common_def(k, u, RARE_COMMON_LEN, one_line=True)) for _, _, w, k, u in found[:limit]]
+    return [(w, k, rare_common_def(dic, k, u)) for _, _, w, k, u in found[:limit]]
+
+
+def rare_common_def(dic: Dictionary, key: str, upos: str) -> str:
+    """熟词僻义候选后面附的常用义：动词给及物、不及物各一行（v. 两边都算；两行用；连接，合计 ≤RARE_VERB_LEN 字），
+    其他词性只给词性对得上的那一行（≤RARE_COMMON_LEN 字）。"""
+    if upos == 'VERB':
+        lines = dic.senses(key)
+        vt = next((x for x in lines if line_tags(x) & {'vt.', 'v.'}), None)
+        vi = next((x for x in lines if x is not vt and line_tags(x) & {'vi.', 'v.'}), None)
+        if vt and vi:
+            return _cut(vt + '；' + vi, RARE_VERB_LEN)
+    return dic.common_def(key, upos, RARE_COMMON_LEN, one_line=True)
 
 
 def phrase_label(en: str, c: PhraseCand) -> str:
@@ -238,8 +251,8 @@ def make_note(p: Para, n: NoteOut, taken: list[tuple[int, int]], dic: Dictionary
     text = p.en[s:e]
     if not _in_one_sentence(p.sents, s, e):
         return None
-    if n.kind == 'word' and len(text) == 1:
-        return None                        # 单字母词条（AI 把 a.m. 的 m 当生词）丢掉
+    if n.kind == 'word' and (len(text) == 1 or '.' in text):
+        return None                        # 单字母词条（AI 把 a.m. 的 m 当生词）、缩写（U.S.、p.m.）丢掉
     if n.kind == 'word' and not n.rare:
         key = dic.resolve(text, dict(p.lem).get(s))
         if key is None:

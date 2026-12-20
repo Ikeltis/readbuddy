@@ -12,6 +12,8 @@ docker compose -f compose.dev.yml build     # 第一次
 ./dev python -m readbuddy ping               # 测试大模型连接
 ```
 
+从 v1.3 之前的版本升级后，要重新运行一次 `./dev python -m readbuddy fetch-dict`：v1.3 的词库多了牛津 3000 和柯林斯星级两列（oxford、collins），旧词库能用，但没有名次的常见词（如 cannot）会被当成超纲。已下载的文件不会重新下载。
+
 大模型凭据从环境变量读取，**不要写进仓库**：
 
 - 默认用 Claude：宿主机已有的 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY`）会自动传进容器；

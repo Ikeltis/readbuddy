@@ -61,6 +61,8 @@ def parse_chapters(spec: str, n: int) -> list[int]:
 def print_estimate(e: dict) -> None:
     cost = (f'约 ${e["cost_low"]:.2f}~${e["cost_high"]:.2f}' if e['cost_usd'] is not None
             else '（这个模型没有价目，无法估算费用）')
+    if e['cost_usd'] is not None and not e.get('light_priced', True):
+        cost += '（不含轻量模型）'
     print(f'预估：{e["chapters"]} 章 / {e["paragraphs"]} 段 / {e["chars"]:,} 字符 / {e["batches"]} 批；'
           f'输入约 {e["input_tokens"]:,}、输出约 {e["output_tokens"]:,} tokens；'
           f'模型 {e["model"]}（术语表和章节标题用 {e["model_light"]}，{e["light_calls"]} 次），{cost}',

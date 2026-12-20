@@ -31,3 +31,8 @@ def test_estimate_cache_reads_and_unknown_prices():
     assert e['cost_usd'] is not None                                             # 轻量模型没价目：按 0 计
     none = estimate(book, LLMSettings(provider='openai', model_heavy='deepseek-x'))
     assert none['cost_usd'] is None and none['cost_low'] is None and none['cost_high'] is None
+
+
+def test_estimate_flags_unpriced_light_model():
+    assert estimate(_book(), LLMSettings(model_heavy='claude-sonnet-5-5', model_light='no-such-model'))['light_priced'] is False
+    assert estimate(_book(), LLMSettings(model_heavy='claude-sonnet-5-5', model_light='claude-haiku-5-5'))['light_priced']

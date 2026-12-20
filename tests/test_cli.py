@@ -307,3 +307,14 @@ def test_dry_run_estimate_shows_range_and_light_model(env, monkeypatch, capsys):
     line = next(x for x in capsys.readouterr().err.splitlines() if x.startswith('预估：'))
     assert re.search(r'约 \$\d+\.\d\d~\$\d+\.\d\d$', line)
     assert '术语表和章节标题用 claude-haiku-5-5，2 次' in line          # 1 批专名候选 + 1 次标题
+
+
+def test_print_estimate_notes_unpriced_light_model(capsys):
+    from readbuddy.cost import estimate
+    from readbuddy.llm import LLMSettings
+    from readbuddy.model import Chapter, Para
+    book = Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[Para(id='c1-p1', en='a' * 4000)])])
+    cli.print_estimate(estimate(book, LLMSettings(model_heavy='claude-sonnet-5-5', model_light='no-such-model')))
+    assert capsys.readouterr().err.rstrip().endswith('（不含轻量模型）')
+    cli.print_estimate(estimate(book, LLMSettings(model_heavy='claude-sonnet-5-5', model_light='claude-haiku-5-5')))
+    assert '不含轻量模型' not in capsys.readouterr().err
