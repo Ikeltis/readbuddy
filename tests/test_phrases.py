@@ -265,3 +265,27 @@ def test_unify_phrase_levels():
     assert p3.notes[0].level == 2                         # 单词不动
     unify_phrase_levels(book, None)                       # 没有词表时只做全书统一
     assert [n.level for n in p2.notes] == [0, 4]
+
+
+def test_unify_two_pass_rank_from_later_occurrence():
+    en1 = 'He took part in it.'
+    en2 = 'She took part in it too.'
+    p1 = Para(id='c1-p1', en=en1, notes=[_phrase(en1, 'took part in', 'took part in', 5)])      # 原形查不到、也没候选
+    p2 = Para(id='c1-p2', en=en2, notes=[_phrase(en2, 'took part in', 'took part in', 6)],
+              phrases=[PhraseCand(start=en2.index('took'), end=en2.index('took') + 12, lemma='take part in',
+                                  src='list', rank=3044)])
+    book = Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[p1, p2])])
+    unify_phrase_levels(book, PhraseIndex({}))
+    assert [n.level for n in p1.notes + p2.notes] == [3, 3]
+
+
+def test_unify_clears_key_of_hidden_phrase():
+    en = 'At last he came.'
+    n = _phrase(en, 'At last', 'at last', 5)
+    n.key, n.usage, n.example_en, n.example_zh = True, '用法', 'At last.', '终于。'
+    keep = _phrase(en, 'he came', 'he came', 4)
+    keep.key, keep.usage, keep.example_en, keep.example_zh = True, '用法', 'He came.', '他来了。'
+    book = Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[Para(id='p', en=en, notes=[n, keep])])])
+    unify_phrase_levels(book, PhraseIndex({'at last': 2173}))
+    assert (n.level, n.key, n.usage, n.example_en, n.example_zh) == (0, False, '', '', '')
+    assert keep.key and keep.usage == '用法'

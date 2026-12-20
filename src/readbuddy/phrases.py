@@ -261,21 +261,27 @@ def select_phrases(p: Para, limit: int = MAX_PHRASES) -> list[PhraseCand]:
 # ---------- 全书统一定级 ----------
 
 def unify_phrase_levels(book: Book, idx: PhraseIndex | None) -> None:
-    """短语定级「词表优先、AI 兜底、全书统一」，在全书翻译完成后调用：
-    - PHRASE List 收录的（按原形查；查不到时看同一位置的候选短语）：按名次套单词的分档，不看 AI 给的级别；
-    - 其他短语：沿用全书第一次出现（按章节、段落顺序）时的级别。
-    并行翻译时各章完成先后不定，按段落顺序走一遍，结果是确定的。"""
+    """短语定级「词表优先、AI 兜底、全书统一」，在全书翻译完成后调用，分两遍：
+    - 第一遍按段落顺序走全书，每个短语（按原形）收集 PHRASE List 名次（按原形查；查不到时看同一位置的候选短语，
+      任何一处查到都算）和第一次出现时 AI 给的级别；
+    - 第二遍：查到名次的按名次套单词的分档，不看 AI 给的级别；没查到的沿用 AI 第一次给的级别。
+    这样同一短语全书级别一致，且与各章并行翻译的完成先后无关。
+    定级后级别低于 MIN_NOTE_LEVEL（整条短语连子词都不显示）的短语不再算重点表达。"""
+    from .translate import MIN_NOTE_LEVEL      # translate 也引用本模块，放函数内避免循环导入
+    rank_of: dict[tuple[str, ...], int] = {}
     first: dict[tuple[str, ...], int] = {}
-    for ch in book.chapters:
-        for p in ch.paras:
-            for n in p.notes:
-                if n.kind != 'phrase':
-                    continue
-                key = split_words(n.lemma)
-                rank = idx.rank(n.lemma) if idx is not None else 0
-                if not rank:
-                    end = n.start + len(n.text)
-                    rank = next((c.rank for c in p.phrases if c.rank and c.start == n.start and c.end == end), 0)
-                level = freq_level(rank) if rank else first.get(key, n.level)
-                first.setdefault(key, level)
-                n.level = level
+    notes = [(p, n) for ch in book.chapters for p in ch.paras for n in p.notes if n.kind == 'phrase']
+    for p, n in notes:
+        key = split_words(n.lemma)
+        rank = idx.rank(n.lemma) if idx is not None else 0
+        if not rank:
+            end = n.start + len(n.text)
+            rank = next((c.rank for c in p.phrases if c.rank and c.start == n.start and c.end == end), 0)
+        if rank and key not in rank_of:
+            rank_of[key] = rank
+        first.setdefault(key, n.level)
+    for _, n in notes:
+        key = split_words(n.lemma)
+        n.level = freq_level(rank_of[key]) if key in rank_of else first[key]
+        if n.max_level() < MIN_NOTE_LEVEL:
+            n.key, n.usage, n.example_en, n.example_zh = False, '', '', ''

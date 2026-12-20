@@ -44,8 +44,6 @@ def freq_level(rank: int) -> int:
     return BEYOND
 
 
-
-
 def _int(v) -> int:
     v = (v or '').strip()
     return int(v) if v.isdigit() else 0
