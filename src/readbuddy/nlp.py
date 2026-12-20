@@ -32,12 +32,13 @@ class Candidate:
 
 
 def analyze(book: Book, phrases: PhraseIndex | None = None) -> dict[str, Candidate]:
-    """给每个文字段写入 sents、lem（给了 phrases 时还写入候选短语 p.phrases），并返回专名候选（带称谓，如 Mr. Bennet）。"""
+    """给每个文字段写入 sents、lem、tokpos（给了 phrases 时还写入候选短语 p.phrases），并返回专名候选（带称谓，如 Mr. Bennet）。"""
     paras = [p for ch in book.chapters for p in ch.paras if p.kind == 'text']
     cands: dict[str, Candidate] = {}
     for p, doc in zip(paras, get_nlp().pipe((p.en for p in paras), batch_size=64)):
         p.sents = [(s.start_char, s.end_char) for s in doc.sents]
         p.lem = [(t.idx, t.lemma_.lower()) for t in doc if t.is_alpha and t.lemma_.lower() != t.lower_]
+        p.tokpos = [(t.idx, t.pos_) for t in doc if t.text[:1].isalpha()]     # 含 a.m. 这类整体成词的缩写
         if phrases is not None:
             p.phrases = [c for s in doc.sents for c in find_phrases(s, phrases)]
         for ent in doc.ents:

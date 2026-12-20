@@ -111,9 +111,13 @@
     const bare = low.replace(/['’]s$/, '');
     const key = w.dataset.l || (has(DICT, low) ? low : bare);
     const d = has(DICT, key) ? DICT[key] : null;
-    return d
-      ? `<div class="hw" lang="en">${esc(key)}<span class="ph">${esc(d[0])}</span></div><div>${esc(d[1])}</div><div class="src">词典 · ECDICT</div>`
-      : `<div class="hw" lang="en">${esc(raw)}</div><div class="src">词典里没有这个词</div>`;
+    if (!d) return `<div class="hw" lang="en">${esc(raw)}</div><div class="src">词典里没有这个词</div>`;
+    // 释义一行一个词性；data-s = 和这个词在句中词性对得上的那一行，放到最前面，最多显示 3 行
+    let lines = String(d[1] ?? '').split('\n');
+    const s = +(w.dataset.s || 0);
+    if (s > 0 && s < lines.length) lines = [lines[s], ...lines.slice(0, s), ...lines.slice(s + 1)];
+    return `<div class="hw" lang="en">${esc(key)}<span class="ph">${esc(d[0])}</span></div>`
+      + lines.slice(0, 3).map(x => `<div>${esc(x)}</div>`).join('') + '<div class="src">词典 · ECDICT</div>';
   }
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // 查词：鼠标和键盘共用；返回 true 表示点中了可查的词

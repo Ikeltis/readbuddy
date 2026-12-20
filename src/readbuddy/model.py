@@ -75,10 +75,12 @@ class Para(BaseModel):
     names: list[NameRef] = []
     sents: list[tuple[int, int]] = []   # 句子起止偏移（spaCy 断句），留给第二版长难句解析
     lem: list[tuple[int, str]] = []     # [单词起始偏移, 词典词头]，只记和原文小写不同的
+    wpos: list[tuple[int, str]] = []    # [单词起始偏移, spaCy 词性]，只记词性能让弹窗换一行释义打头的（can 作 AUX）
     status: Literal['new', 'ok', 'pending', 'suspect'] = 'new'
     refs: list[NoteRef] = []       # 段落里的脚注引用，按 start 排序
     backref: str = ''              # 注释段落：引用它的正文段落 id（网页在段首显示 ↩）
     phrases: list[PhraseCand] = Field(default_factory=list, exclude=True)   # 候选短语，nlp.analyze 填
+    tokpos: list[tuple[int, str]] = Field(default_factory=list, exclude=True)   # [词起始偏移, spaCy 词性]，nlp.analyze 填
 
 
 class Chapter(BaseModel):

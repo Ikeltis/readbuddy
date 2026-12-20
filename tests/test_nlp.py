@@ -34,3 +34,15 @@ def test_name_candidates():
     if bennet is not None:                     # 小模型偶尔认不出，存在时次数和例句要对
         assert bennet.count >= 1 and 'Bennet' in bennet.example
     assert 'Monday' not in cands               # DATE 不算专名
+
+
+def test_tokpos_records_pos_by_word_start():
+    en = 'I can go at 7 a.m. You cannot.'
+    book = make(en)
+    analyze(book)
+    p = book.chapters[0].paras[0]
+    tp = dict(p.tokpos)
+    assert tp[en.index('can')] == 'AUX' and tp[en.index('go')] == 'VERB'
+    assert en.index('a.m.') in tp and en.index('7') not in tp          # 缩写整体一个词；数字、标点不记
+    assert tp[en.index('cannot')] == 'AUX'                             # spaCy 拆成 can + not，按起始偏移对上
+    assert 'tokpos' not in p.model_dump_json()                         # 只在构建时用，不写进 book.json

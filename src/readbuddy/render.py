@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import html
 import json
-from collections.abc import Container
+import re
+from collections.abc import Container, Mapping
 from importlib import resources
 from pathlib import Path
 
-from .ecdict import LEVEL_NAMES
+from .ecdict import LEVEL_NAMES, best_sense
 from .model import WORD_RE, Book, Chapter, Note, NoteRef, Para, Part
 
 LEVEL_OPTIONS = [(2, '四级及以上'), (3, '六级及以上'), (4, '考研及以上'), (5, '雅思/托福及以上'), (6, 'GRE 及以上')]
@@ -29,8 +30,10 @@ def _js_json(obj, **kw) -> str:
     return s
 
 
-def _words(en: str, a: int, b: int, lem: dict[int, str], after_mark: bool = False) -> str:
-    """把 [a, b) 里的词包成可点的 .w。after_mark：紧跟在专名/词条后面，开头的 ’s 是所有格，不单独成词。"""
+def _words(en: str, a: int, b: int, lem: dict[int, str], after_mark: bool = False,
+           sense: dict[int, int] | None = None) -> str:
+    """把 [a, b) 里的词包成可点的 .w。after_mark：紧跟在专名/词条后面，开头的 ’s 是所有格，不单独成词。
+    sense：单词起始偏移 → 弹窗里先显示第几行释义（data-s，没有就按原来的行序）。"""
     out, pos = [], a
     for m in WORD_RE.finditer(en, a, b):
         if after_mark and m.start() == a + 1 and en[a] in "'’" and m.group() == 's':
@@ -38,10 +41,28 @@ def _words(en: str, a: int, b: int, lem: dict[int, str], after_mark: bool = Fals
         out.append(esc(en[pos:m.start()]))
         k = lem.get(m.start())
         dl = f' data-l="{esc(k)}"' if k else ''
-        out.append(f'<span class="w"{dl}>{m.group()}</span>')
+        si = (sense or {}).get(m.start())
+        ds = f' data-s="{si}"' if si else ''
+        out.append(f'<span class="w"{dl}{ds}>{m.group()}</span>')
         pos = m.end()
     out.append(esc(en[pos:b]))
     return ''.join(out)
+
+
+def sense_marks(p: Para, dictionary: Mapping[str, tuple[str, str]]) -> dict[int, int]:
+    """按 p.wpos（单词的 spaCy 词性）算出弹窗先显示第几行释义；词头的找法和 reader.js 的 wordHtml 一致。"""
+    lem, out = dict(p.lem), {}
+    for s, upos in p.wpos:
+        m = WORD_RE.match(p.en, s)
+        if m is None:
+            continue
+        low = m.group().lower()
+        key = lem.get(s) or (low if low in dictionary else re.sub(r"['’]s$", '', low))
+        if key in dictionary:
+            i = best_sense(dictionary[key][1].split('\n'), upos)
+            if i:
+                out[s] = i
+    return out
 
 
 def ref_html(fid: str, r: NoteRef) -> str:
@@ -51,9 +72,12 @@ def ref_html(fid: str, r: NoteRef) -> str:
     return f'<sup class="fn dead">{esc(r.label)}</sup>'
 
 
-def render_en(p: Para, targets: Container[str] | None = None) -> str:
-    """targets：网页里有的段落 id（脚注弹窗要从那里取注释）；None 表示不检查。"""
+def render_en(p: Para, targets: Container[str] | None = None,
+              dictionary: Mapping[str, tuple[str, str]] | None = None) -> str:
+    """targets：网页里有的段落 id（脚注弹窗要从那里取注释）；None 表示不检查。
+    dictionary：本书小词典（按词性挑弹窗第一行释义用）；None 表示不挑。"""
     en, lem = p.en, dict(p.lem)
+    sense = sense_marks(p, dictionary) if dictionary else {}
     marks = ([(n.start, n.start + len(n.text), 'n', i, n) for i, n in enumerate(p.notes)]
              + [(r.start, r.start + len(r.text), 'p', 0, r) for r in p.names]
              + [(r.start, r.start, 'r', i, r) for i, r in enumerate(p.refs)])
@@ -74,20 +98,20 @@ def render_en(p: Para, targets: Container[str] | None = None) -> str:
         for s, e, kind, i, obj in marks:
             if kind == 'r':                            # 脚注：落在词条/专名里面的，放到它后面
                 if i not in done and s <= se:
-                    out.append(_words(en, cur, max(s, cur), lem, after_mark=cur != ss))
+                    out.append(_words(en, cur, max(s, cur), lem, after_mark=cur != ss, sense=sense))
                     out.append(fn(i, obj))
                     cur = max(s, cur)
                 continue
             if s < cur or e > se:
                 continue
-            out.append(_words(en, cur, s, lem, after_mark=cur != ss))
+            out.append(_words(en, cur, s, lem, after_mark=cur != ss, sense=sense))
             if kind == 'n':
                 cls = 'v key' if obj.key else 'v'
                 out.append(f'<span class="{cls}" data-n="{p.id}-n{i}" data-lv="{obj.max_level()}">{esc(en[s:e])}</span>')
             else:
                 out.append(f'<span class="pn" data-p="{esc(obj.ref)}">{esc(en[s:e])}</span>')
             cur = e
-        out.append(_words(en, cur, se, lem, after_mark=cur != ss))
+        out.append(_words(en, cur, se, lem, after_mark=cur != ss, sense=sense))
         out.append('</span>')
         pos = max(pos, se)
     out.append(esc(en[pos:]))
@@ -213,7 +237,7 @@ def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, 
                     f'{" " + esc(label) if label else ""}</a>')
         zh = (f'<p class="zh" lang="zh-CN">{esc(p.zh)}</p>' if p.zh
               else '<p class="zh pending" lang="zh-CN">（待翻译）</p>')
-        rows.append(f'<div class="row" id="{p.id}"><div class="pair"><p class="en" lang="en">{back}{render_en(p, paras)}</p>{zh}</div>'
+        rows.append(f'<div class="row" id="{p.id}"><div class="pair"><p class="en" lang="en">{back}{render_en(p, paras, book.dictionary)}</p>{zh}</div>'
                     f'<aside class="notes">{"".join(aside)}</aside></div>')
 
     opts = ''.join(f'<option value="{v}"{" selected" if v == DEFAULT_LEVEL else ""}>{t}</option>'

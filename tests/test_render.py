@@ -240,3 +240,39 @@ def test_render_en_abbreviation_one_word():
     en = 'We left at 7 a.m. It ended at 6 a.m.'
     h = render_en(Para(id='c1-p1', en=en, sents=[(0, 17), (18, len(en))]))
     assert h.count('<span class="w">a.m.</span>') == 2 and '>m<' not in h
+
+
+def _can_book(wpos):
+    en = 'I can open a can.'
+    p = Para(id='c1-p1', en=en, zh='我能打开一个罐头。', sents=[(0, len(en))], wpos=wpos, status='ok')
+    return Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[p])],
+                dictionary={'can': ('/kæn/', 'vt. 装罐\nn. 罐头，容器\naux. 能，可以'), 'open': ('', 'vt. 打开')}), en
+
+
+def test_render_word_sense_index(tmp_path):
+    book, en = _can_book([(2, 'AUX'), (13, 'NOUN')])
+    h = render_en(book.chapters[0].paras[0], None, book.dictionary)
+    assert '<span class="w" data-s="2">can</span>' in h and '<span class="w" data-s="1">can</span>' in h
+    assert '<span class="w">open</span>' in h
+    assert 'data-s' not in render_en(book.chapters[0].paras[0])                  # 不给词典就不挑行
+    render_book(book, tmp_path, 't')
+    assert 'data-s="2"' in (tmp_path / 'c1.html').read_text('utf-8')
+    dict_js = (tmp_path / 'assets/dict.js').read_text('utf-8')
+    assert '"can":["/kæn/","vt. 装罐\\nn. 罐头，容器\\naux. 能，可以"]' in dict_js        # 换行在 JSON 里转义，file:// 照常加载
+
+
+def test_old_book_json_without_wpos_renders_as_before(tmp_path):
+    old = ('{"title": "T", "chapters": [{"id": "c1", "title": "I", "paras": [{"id": "c1-p1", "en": "I can go.", '
+           '"sents": [[0, 9]]}]}], "dictionary": {"can": ["/kæn/", "vt. 装罐；n. 罐头，容器"]}}')
+    (tmp_path / 'book.json').write_text(old, encoding='utf-8')
+    book = Book.load(tmp_path / 'book.json')
+    assert book.chapters[0].paras[0].wpos == []
+    render_book(book, tmp_path, 't')
+    c1 = (tmp_path / 'c1.html').read_text('utf-8')
+    assert '<span class="w">can</span>' in c1 and 'data-s' not in c1
+
+
+def test_reader_word_popup_orders_senses():
+    from importlib import resources
+    js = resources.files('readbuddy').joinpath('assets', 'reader.js').read_text('utf-8')
+    assert "split('\\n')" in js and 'w.dataset.s' in js and 'lines.slice(0, 3)' in js and 'esc(x)' in js
