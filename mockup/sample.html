@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="paper" data-mark="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>傲慢与偏见 · 第一章（样例）</title>
+<style>
+:root {
+  --font-en: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, "Noto Serif", serif;
+  --font-zh: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+  --fs: 19px;
+}
+[data-theme="paper"] { --bg:#F7F3EA; --panel:#EFE9DC; --ink:#23201B; --zh:#47423A; --muted:#857D70; --rule:#E2DACB; --accent:#A23B2A; --tint:rgba(162,59,42,.10); }
+[data-theme="white"] { --bg:#FFFFFF; --panel:#F4F4F2; --ink:#1E1E1E; --zh:#444444; --muted:#7E7E7E; --rule:#E6E6E6; --accent:#A23B2A; --tint:rgba(162,59,42,.08); }
+[data-theme="night"] { --bg:#1A1917; --panel:#24231F; --ink:#E4DFD4; --zh:#BCB5A7; --muted:#8C8578; --rule:#34322D; --accent:#E2836B; --tint:rgba(226,131,107,.16); }
+
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--ink); font-size: var(--fs); }
+body { margin: 0; font-family: var(--font-zh); -webkit-font-smoothing: antialiased; }
+button, select { font: inherit; color: inherit; }
+
+/* ---------- 顶栏 ---------- */
+.bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 1rem;
+  padding: .55rem 1.2rem; background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(6px); border-bottom: 1px solid var(--rule); font-size: 13px; }
+.bar .title { font-weight: 600; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .title small { color: var(--muted); font-weight: 400; margin-left: .5em; }
+.bar .sp { flex: 1; }
+.ctl { display: flex; align-items: center; gap: .4rem; color: var(--muted); white-space: nowrap; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: none; padding: .25rem .6rem; cursor: pointer; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--rule); }
+.seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink); }
+select { background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; padding: .2rem .4rem; }
+.iconbtn { border: 1px solid var(--rule); background: none; border-radius: 6px; padding: .2rem .55rem; cursor: pointer; }
+
+/* ---------- 目录抽屉 ---------- */
+.toc { position: fixed; top: 0; left: 0; bottom: 0; width: 260px; z-index: 30; background: var(--panel);
+  border-right: 1px solid var(--rule); padding: 1.2rem 1rem; transform: translateX(-100%); transition: transform .2s; font-size: 14px; }
+.toc.open { transform: none; box-shadow: 0 0 40px rgba(0,0,0,.15); }
+.toc h3 { margin: 0 0 1rem; font-size: 12px; letter-spacing: .15em; color: var(--muted); }
+.toc a { display: block; padding: .45rem .5rem; color: var(--muted); text-decoration: none; border-radius: 4px; }
+.toc a.cur { color: var(--ink); background: var(--bg); }
+
+/* ---------- 正文 + 边注 ---------- */
+main { max-width: calc(33em + 3em + 15em); margin: 0 auto; padding: 3.5rem 1.5rem 6rem; }
+.chap-head { margin-bottom: 3rem; }
+.chap-head .no { font-family: var(--font-en); color: var(--accent); letter-spacing: .2em; font-size: .7rem; text-transform: uppercase; }
+.chap-head h1 { font-family: var(--font-en); font-weight: 400; font-size: 2.1rem; margin: .3rem 0 .2rem; }
+.chap-head .zh-title { color: var(--zh); font-size: 1rem; }
+
+.row { display: grid; grid-template-columns: minmax(0, 33em) 15em; column-gap: 3em; margin-bottom: 2.1rem; }
+.en { font-family: var(--font-en); font-size: 1.12rem; line-height: 1.62; margin: 0; hyphens: auto; }
+.zh { margin: .55rem 0 0; padding-left: .85em; border-left: 2px solid var(--rule); color: var(--zh);
+  font-size: .9rem; line-height: 1.85; transition: filter .2s; }
+@media (max-width: 900px) { [data-mark="hang"] .zh { padding-left:1.9em; } [data-mark="hang"] .zh::before { left:0; } }
+
+
+/* 译文标记的四种方案 */
+[data-mark="line"] .zh { padding-left:.85em; border-left:2px solid var(--rule); }
+[data-mark="orn"] .zh { padding-left:0; border-left:0; }
+[data-mark="orn"] .zh::before { content:""; display:block; width:2.2em; height:.7em; margin:.1rem 0 .45rem;
+  background: linear-gradient(var(--accent),var(--accent)) left center/1.4em 1px no-repeat,
+              radial-gradient(circle, var(--accent) 2px, transparent 2.5px) 1.9em center/6px 6px no-repeat; }
+[data-mark="hang"] .zh { position:relative; padding-left:0; border-left:0; }
+[data-mark="hang"] .zh::before { content:"译"; position:absolute; left:-2.1em; top:.3em; font-size:10px; line-height:1;
+  padding:.25em .35em; border:1px solid var(--accent); color:var(--accent); border-radius:3px; opacity:.8; }
+[data-mark="none"] .zh { padding-left:0; border-left:0; margin-top:.35rem; }
+
+/* 中文三种模式 */
+[data-zh="blur"] .zh:not(.shown) { filter: blur(5px); cursor: pointer; user-select: none; }
+[data-zh="blur"] .zh:not(.shown):hover { filter: blur(3px); }
+[data-zh="off"] .zh { display: none; }
+
+/* 正文标记：两个层级 + 专名 + 普通词 */
+.v { cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); text-underline-offset: .22em; border-radius: 2px; }
+.v.key { color: var(--accent); font-weight: 600; text-decoration-thickness: 2px; text-decoration-color: var(--accent); }
+.v.off { text-decoration: none; color: inherit; font-weight: inherit; }
+.pn { cursor: pointer; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: .22em; }
+.w { cursor: pointer; border-radius: 2px; }
+.w:hover, .pn:hover { background: var(--tint); }
+.v.hot, .v:hover { background: var(--tint); }
+
+/* 边注 */
+.notes { font-size: .78rem; line-height: 1.5; padding-top: .3rem; }
+.note { padding: .1rem 0 .1rem .7rem; margin-bottom: .9rem; border-left: 2px solid transparent; transition: border-color .15s, background .15s; }
+.note.hot { border-left-color: var(--accent); background: var(--tint); }
+.note.off { display: none; }
+.note .hw { font-family: var(--font-en); font-size: .98rem; font-weight: 600; }
+.note.key .hw { color: var(--accent); }
+.tag { display: inline-block; font-size: 10px; padding: 0 .4em; margin-left: .35em; border-radius: 3px; vertical-align: 2px;
+  border: 1px solid var(--rule); color: var(--muted); font-family: var(--font-zh); font-weight: 400; }
+.tag.k { border-color: var(--accent); color: var(--accent); }
+.note .gl { color: var(--zh); }
+.note .pos { color: var(--muted); font-style: italic; font-family: var(--font-en); margin-right: .3em; }
+.note .us { color: var(--muted); margin-top: .2rem; }
+.note details { margin-top: .2rem; color: var(--muted); }
+.note summary { cursor: pointer; font-size: 11px; list-style: none; }
+.note summary::before { content: "▸ "; }
+.note details[open] summary::before { content: "▾ "; }
+.ex-en { font-family: var(--font-en); font-style: italic; color: var(--zh); margin-top: .25rem; }
+
+/* 章末复习 */
+.review { margin-top: 4rem; padding-top: 2rem; border-top: 1px solid var(--rule); max-width: calc(33em + 3em + 15em); }
+.review h2 { font-size: 13px; letter-spacing: .2em; color: var(--muted); font-weight: 600; margin: 0 0 1.2rem; }
+.review h2 span { color: var(--accent); margin-right: .5em; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(17em, 1fr)); gap: 1rem; margin-bottom: 3rem; }
+.card { background: var(--panel); border-radius: 8px; padding: 1rem 1.1rem; font-size: .85rem; line-height: 1.6; }
+.card .hw { font-family: var(--font-en); font-size: 1.12rem; color: var(--accent); font-weight: 600; }
+.card .gl { margin: .2rem 0; }
+.card .us { color: var(--muted); }
+.card .ex-en { margin-top: .5rem; }
+.card .ex-zh { color: var(--zh); }
+.back { font-size: 12px; color: var(--muted); text-decoration: none; float: right; }
+.back:hover { color: var(--accent); }
+table.vocab { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.vocab td { padding: .5rem .4rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.vocab td:first-child { font-family: var(--font-en); font-weight: 600; white-space: nowrap; font-size: .95rem; }
+.vocab tr.off { display: none; }
+.vocab .gl { color: var(--zh); }
+
+/* 弹出卡片 */
+.pop { position: absolute; z-index: 40; max-width: 19rem; background: var(--bg); border: 1px solid var(--rule);
+  border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.14); padding: .7rem .9rem; font-size: .82rem; line-height: 1.55; display: none; }
+.pop.show { display: block; }
+.pop .hw { font-family: var(--font-en); font-size: 1.05rem; font-weight: 600; }
+.pop .ph { color: var(--muted); font-family: var(--font-en); margin-left: .4em; }
+.pop .src { margin-top: .35rem; font-size: 11px; color: var(--muted); }
+
+.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0% { background: var(--tint); } 100% { background: transparent; } }
+
+.demo-note { max-width: 50em; margin: 0 auto; padding: 0 1.5rem 3rem; font-size: 12px; color: var(--muted); }
+
+/* 窄屏：边注收起，靠点词弹窗 */
+@media (max-width: 900px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .notes { display: none; }
+  .bar { flex-wrap: wrap; gap: .5rem .8rem; }
+  .bar .sp { display: none; }
+  main { padding-top: 2rem; }
+}
+</style>
+</head>
+<body>
+
+<nav class="toc" id="toc">
+  <h3>目 录</h3>
+  <a href="#" class="cur">第一章</a>
+  <a href="#">第二章</a>
+  <a href="#">第三章</a>
+  <a href="#">第四章</a>
+  <a href="#">……</a>
+</nav>
+
+<header class="bar">
+  <button class="iconbtn" id="tocBtn" title="目录">☰</button>
+  <div class="title">Pride and Prejudice<small>傲慢与偏见 · 第一章</small></div>
+  <div class="sp"></div>
+  <label class="ctl">难度
+    <select id="level">
+      <option value="1">高考及以上</option>
+      <option value="2">四级及以上</option>
+      <option value="3" selected>六级及以上</option>
+      <option value="4">考研及以上</option>
+      <option value="5">雅思/托福及以上</option>
+      <option value="6">GRE 及以上</option>
+    </select>
+  </label>
+  <div class="ctl">中文
+    <span class="seg" data-group="zh">
+      <button data-v="on" aria-pressed="true">显示</button><button data-v="blur">模糊</button><button data-v="off">隐藏</button>
+    </span>
+  </div>
+  <div class="ctl">底色
+    <span class="seg" data-group="theme">
+      <button data-v="paper" aria-pressed="true">纸</button><button data-v="white">白</button><button data-v="night">夜</button>
+    </span>
+  </div>
+  <div class="ctl">
+    <span class="seg"><button id="fsDown">A−</button><button id="fsUp">A+</button></span>
+  </div>
+</header>
+
+<main id="main">
+  <div class="chap-head">
+    <div class="no">Chapter 1</div>
+    <h1>Chapter I</h1>
+    <div class="zh-title">第一章</div>
+  </div>
+
+  <div id="paras"></div>
+
+  <section class="review" id="review">
+    <h2><span>■</span>本章重点表达</h2>
+    <div class="cards" id="cards"></div>
+    <h2><span>■</span>本章词汇 <small id="vcount" style="letter-spacing:0;font-weight:400"></small></h2>
+    <table class="vocab" id="vocab"></table>
+  </section>
+</main>
+
+<p class="demo-note">样例页说明：词条等级和词典释义都是手工写的示意数据，正式版的等级来自 ECDICT，语境释义由 AI 生成。点任何英文单词都能查；虚下划线的是人名地名。</p>
+
+<div class="pop" id="pop"></div>
+
+<script>
+const LV = {1:'高考',2:'四级',3:'六级',4:'考研',5:'雅思/托福',6:'GRE',7:'超纲'};
+
+// 正文：[[id|文字]] 是难词/短语，{{id|文字}} 是专有名词
+const PARAS = [
+  { en: "It is a truth [[ua|universally acknowledged]], that a single man [[ipo|in possession of]] a good [[fortune|fortune]], must [[wiw|be in want of]] a wife.",
+    zh: "凡是有钱的单身汉，总想娶位太太，这已经是一条举世公认的真理。" },
+  { en: "However little known the feelings or views of such a man may be on his first entering a [[nb|neighbourhood]], this truth is so well [[fixed|fixed]] in the minds of the surrounding families, that he is considered the [[rightful|rightful]] property of some one or other of their daughters.",
+    zh: "这样的单身汉，每逢新搬到一个地方，四邻八舍虽然完全不了解他的心思和想法，却把这条真理牢记在心，总认为他理所当然是自家某个女儿的囊中之物。" },
+  { en: "“My dear {{bennet|Mr. Bennet}},” said his lady to him one day, “have you heard that {{nfp|Netherfield Park}} is [[let|let]] at last?”",
+    zh: "“亲爱的班纳特先生，”一天，班纳特太太对丈夫说，“你听说了吗？内瑟菲尔德庄园终于租出去了。”" },
+  { en: "{{bennet|Mr. Bennet}} replied that he had not.",
+    zh: "班纳特先生回答说没有听说。" },
+  { en: "“But it is,” [[returned|returned]] she; “for {{long|Mrs. Long}} has just been here, and she told me all about it.”",
+    zh: "“的确租出去了，”她又说，“朗太太刚刚来过，把这件事一五一十全告诉我了。”" },
+  { en: "{{bennet|Mr. Bennet}} made no answer.",
+    zh: "班纳特先生没有作声。" },
+  { en: "“Do you not want to know who has taken it?” cried his wife [[imp|impatiently]].",
+    zh: "“你难道不想知道是谁租去的吗？”太太不耐烦地嚷起来。" },
+  { en: "“You want to tell me, and I [[nob|have no objection to]] hearing it.”",
+    zh: "“既然你想告诉我，我也不反对听听。”" },
+  { en: "This was invitation enough.",
+    zh: "这句话足以鼓励她讲下去了。" },
+  { en: "“Why, my dear, you must know, {{long|Mrs. Long}} says that {{nf|Netherfield}} is taken by a young man of large fortune from the north of {{eng|England}}; that he came down on Monday in a [[chaise|chaise and four]] to see the place, and was so much [[delighted|delighted with]] it, that he agreed with {{morris|Mr. Morris}} immediately; that he is to [[tp|take possession]] before {{mich|Michaelmas}}, and some of his servants are to be in the house by the end of next week.”",
+    zh: "“哎呀，亲爱的，你得知道，朗太太说，租下内瑟菲尔德的是英格兰北部一位很有钱的年轻人；他星期一坐着一辆四匹马拉的轻便马车来看房子，看得非常满意，当场就和莫里斯先生谈妥了；他要在米迦勒节以前搬进来，下周末以前就会有几个仆人先住进来。”" },
+];
+
+// 难词/短语（AI 语境释义 + 等级）
+const NOTES = {
+  ua:       { hw:'universally acknowledged', lv:4, pos:'', gl:'举世公认的；普遍承认的' },
+  ipo:      { hw:'in possession of', lv:3, pos:'', gl:'拥有；占有' },
+  fortune:  { hw:'fortune', lv:2, pos:'n.', gl:'财产；大笔钱财（此处非“运气”）' },
+  wiw:      { hw:'be in want of', lv:5, pos:'', gl:'需要；缺少', key:true,
+              us:'want 在这里是名词“缺乏”，古雅、书面的说法，现代英语多用 need。',
+              ex:['The house is in want of repair.','这房子需要修缮了。'] },
+  nb:       { hw:'neighbourhood', lv:2, pos:'n.', gl:'街坊；附近一带（英式拼写，美式作 neighborhood）' },
+  fixed:    { hw:'fixed', lv:2, pos:'adj.', gl:'（观念）牢固的；根深蒂固的' },
+  rightful: { hw:'rightful', lv:4, pos:'adj.', gl:'理所应当的；合法的' },
+  let:      { hw:'let', lv:3, pos:'v.', gl:'出租（英式用法）', tag:'熟词僻义' },
+  returned: { hw:'return', lv:3, pos:'v.', gl:'回答；反驳（小说对话里常见）', tag:'熟词僻义' },
+  imp:      { hw:'impatiently', lv:2, pos:'adv.', gl:'不耐烦地' },
+  nob:      { hw:'have no objection to', lv:3, pos:'', gl:'不反对；乐意', key:true,
+              us:'to 是介词，后面接名词或动名词（hearing），不接动词原形。',
+              ex:['I have no objection to your joining us.','我不反对你加入我们。'] },
+  chaise:   { hw:'chaise and four', lv:7, pos:'', gl:'四匹马拉的轻便马车（当时的身份象征）' },
+  delighted:{ hw:'be delighted with', lv:2, pos:'', gl:'对……非常满意' },
+  tp:       { hw:'take possession (of)', lv:4, pos:'', gl:'入住；正式接收（房产）', key:true,
+              us:'法律、房产语境里的固定说法，后面接 of + 财产。',
+              ex:['The new owners will take possession of the house in May.','新房主五月份入住。'] },
+};
+
+// 专有名词（AI 预扫统一译名）
+const NAMES = {
+  bennet: { zh:'班纳特先生', note:'女主角伊丽莎白的父亲' },
+  nfp:    { zh:'内瑟菲尔德庄园', note:'班纳特家附近的一座庄园' },
+  nf:     { zh:'内瑟菲尔德', note:'即内瑟菲尔德庄园' },
+  long:   { zh:'朗太太', note:'班纳特家的邻居' },
+  morris: { zh:'莫里斯先生', note:'内瑟菲尔德庄园的经管人' },
+  eng:    { zh:'英格兰', note:'' },
+  mich:   { zh:'米迦勒节', note:'9 月 29 日，英国传统的季度结算日，租约常在此日起算' },
+};
+
+// 本书小词典（正式版由 ECDICT 生成；这里只放几条示意）
+const DICT = {
+  truth:['/truːθ/','n. 真理；事实'], single:['/ˈsɪŋɡl/','adj. 单身的；单一的'], man:['/mæn/','n. 男人；人'],
+  good:['/ɡʊd/','adj. 好的；（财产）可观的'], wife:['/waɪf/','n. 妻子'], feeling:['/ˈfiːlɪŋ/','n. 感觉；感情'],
+  view:['/vjuː/','n. 观点；景色'], mind:['/maɪnd/','n. 头脑；心思'], family:['/ˈfæməli/','n. 家庭；家人'],
+  daughter:['/ˈdɔːtə(r)/','n. 女儿'], property:['/ˈprɒpəti/','n. 财产；所有物'], enter:['/ˈentə(r)/','v. 进入'],
+  surround:['/səˈraʊnd/','v. 包围；环绕'], consider:['/kənˈsɪdə(r)/','v. 认为；考虑'], dear:['/dɪə(r)/','adj. 亲爱的'],
+  lady:['/ˈleɪdi/','n. 女士；夫人'], hear:['/hɪə(r)/','v. 听见；听说'], reply:['/rɪˈplaɪ/','v. 回答'],
+  answer:['/ˈɑːnsə(r)/','n./v. 回答'], know:['/nəʊ/','v. 知道'], cry:['/kraɪ/','v. 喊叫；哭'],
+  tell:['/tel/','v. 告诉'], invitation:['/ˌɪnvɪˈteɪʃn/','n. 邀请'], enough:['/ɪˈnʌf/','adj./adv. 足够的'],
+  young:['/jʌŋ/','adj. 年轻的'], large:['/lɑːdʒ/','adj. 大的'], north:['/nɔːθ/','n. 北方'],
+  place:['/pleɪs/','n. 地方；住所'], agree:['/əˈɡriː/','v. 同意；谈妥'], immediately:['/ɪˈmiːdiətli/','adv. 立即'],
+  servant:['/ˈsɜːvənt/','n. 仆人'], house:['/haʊs/','n. 房子'], week:['/wiːk/','n. 星期'], end:['/end/','n. 末尾'],
+  however:['/haʊˈevə(r)/','adv. 无论如何；然而'], little:['/ˈlɪtl/','adj./adv. 很少'], first:['/fɜːst/','adj. 第一的；首次'],
+  must:['/mʌst/','v. 必须；（推测）一定'], want:['/wɒnt/','v. 想要'], take:['/teɪk/','v. 拿；租下'], come:['/kʌm/','v. 来'],
+  see:['/siː/','v. 看见'], day:['/deɪ/','n. 天'], monday:['/ˈmʌndeɪ/','n. 星期一'], last:['/lɑːst/','adj. 最后的；at last 终于'],
+};
+const IRREG = { heard:'hear', told:'tell', came:'come', taken:'take', saw:'see', said:'say', men:'man', made:'make', families:'family', cried:'cry', replied:'reply', daughters:'daughter' };
+function lemma(w) {
+  w = w.toLowerCase();
+  if (DICT[w]) return w;
+  if (IRREG[w]) return IRREG[w];
+  for (const [suf, rep] of [['ies','y'],['ing',''],['ing','e'],['ed',''],['ed','e'],['es',''],['s',''],['ly','']]) {
+    if (w.endsWith(suf)) { const b = w.slice(0, -suf.length) + rep; if (DICT[b]) return b; }
+  }
+  return w;
+}
+
+// ---------- 渲染（正式版在 Python 构建时完成，这里用 JS 模拟） ----------
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const wrapWords = s => esc(s).replace(/[A-Za-z][A-Za-z’']*/g, m => `<span class="w">${m}</span>`);
+function renderEn(src) {
+  let out = '', i = 0;
+  const re = /\[\[(\w+)\|([^\]]+)\]\]|\{\{(\w+)\|([^}]+)\}\}/g; let m;
+  while ((m = re.exec(src))) {
+    out += wrapWords(src.slice(i, m.index));
+    if (m[1]) out += `<span class="v${NOTES[m[1]].key ? ' key' : ''}" data-n="${m[1]}">${esc(m[2])}</span>`;
+    else out += `<span class="pn" data-p="${m[3]}">${esc(m[4])}</span>`;
+    i = m.index + m[0].length;
+  }
+  return out + wrapWords(src.slice(i));
+}
+function noteHTML(id) {
+  const n = NOTES[id];
+  let h = `<div class="note${n.key ? ' key' : ''}" data-n="${id}" data-lv="${n.lv}"><div class="hw">${n.hw}`
+        + (n.key ? '<span class="tag k">重点</span>' : '') + (n.tag ? `<span class="tag">${n.tag}</span>` : '')
+        + `<span class="tag">${LV[n.lv]}</span></div><div class="gl">${n.pos ? `<span class="pos">${n.pos}</span>` : ''}${n.gl}</div>`;
+  if (n.key) h += `<div class="us">${n.us}</div><details><summary>例句</summary><div class="ex-en">${n.ex[0]}</div><div>${n.ex[1]}</div></details>`;
+  return h + '</div>';
+}
+const firstPara = {};
+document.getElementById('paras').innerHTML = PARAS.map((p, i) => {
+  const ids = [...p.en.matchAll(/\[\[(\w+)\|/g)].map(m => m[1]);
+  ids.forEach(id => firstPara[id] ??= i);
+  return `<div class="row" id="p${i}"><div><p class="en">${renderEn(p.en)}</p><p class="zh">${p.zh}</p></div>`
+       + `<aside class="notes">${ids.map(noteHTML).join('')}</aside></div>`;
+}).join('');
+
+const keyIds = Object.keys(NOTES).filter(k => NOTES[k].key);
+document.getElementById('cards').innerHTML = keyIds.map(id => { const n = NOTES[id];
+  return `<div class="card"><a class="back" href="#p${firstPara[id]}" data-back="${id}">↩ 回到原文</a><div class="hw">${n.hw}</div>`
+       + `<div class="gl">${n.gl}</div><div class="us">${n.us}</div><div class="ex-en">${n.ex[0]}</div><div class="ex-zh">${n.ex[1]}</div></div>`; }).join('');
+document.getElementById('vocab').innerHTML = Object.keys(NOTES).map(id => { const n = NOTES[id];
+  return `<tr data-lv="${n.lv}"><td>${n.hw}</td><td class="gl">${n.pos ? `<i>${n.pos}</i> ` : ''}${n.gl}</td>`
+       + `<td><span class="tag">${LV[n.lv]}</span></td><td><a class="back" href="#p${firstPara[id]}" data-back="${id}">↩</a></td></tr>`; }).join('');
+
+// ---------- 交互 ----------
+const root = document.documentElement;
+const store = { get(k, d) { try { return localStorage.getItem('br.' + k) ?? d; } catch { return d; } },
+                set(k, v) { try { localStorage.setItem('br.' + k, v); } catch {} } };
+
+function applyLevel(t) {
+  document.querySelectorAll('[data-n]').forEach(el => {
+    if (el.classList.contains('back')) return;
+    el.classList.toggle('off', NOTES[el.dataset.n].lv < t);
+  });
+  let c = 0;
+  document.querySelectorAll('#vocab tr').forEach(tr => { const off = +tr.dataset.lv < t; tr.classList.toggle('off', off); if (!off) c++; });
+  document.getElementById('vcount').textContent = `（${c} 条）`;
+}
+const levelSel = document.getElementById('level');
+levelSel.value = store.get('level', '3');
+levelSel.onchange = () => { applyLevel(+levelSel.value); store.set('level', levelSel.value); };
+applyLevel(+levelSel.value);
+
+function setSeg(group, v) {
+  document.querySelectorAll(`.seg[data-group="${group}"] button`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+  if (group === 'zh') { root.dataset.zh = v; document.querySelectorAll('.zh.shown').forEach(e => e.classList.remove('shown')); }
+  else if (group === 'mark') root.dataset.mark = v;
+  else root.dataset.theme = v;
+  store.set(group, v);
+}
+document.querySelectorAll('.seg[data-group] button').forEach(b => b.onclick = () => setSeg(b.parentElement.dataset.group, b.dataset.v));
+setSeg('zh', store.get('zh', 'on')); setSeg('theme', store.get('theme', 'paper'));
+
+let fs = +store.get('fs', 19);
+const setFs = v => { fs = Math.min(26, Math.max(15, v)); root.style.setProperty('--fs', fs + 'px'); store.set('fs', fs); };
+setFs(fs);
+document.getElementById('fsDown').onclick = () => setFs(fs - 1);
+document.getElementById('fsUp').onclick = () => setFs(fs + 1);
+
+const toc = document.getElementById('toc');
+document.getElementById('tocBtn').onclick = e => { e.stopPropagation(); toc.classList.toggle('open'); };
+
+// 正文 ↔ 边注联动
+function hot(id, on) { document.querySelectorAll(`[data-n="${id}"]:not(.back)`).forEach(e => e.classList.toggle('hot', on)); }
+document.addEventListener('mouseover', e => { const t = e.target.closest('.v, .note'); if (t) hot(t.dataset.n, true); });
+document.addEventListener('mouseout',  e => { const t = e.target.closest('.v, .note'); if (t) hot(t.dataset.n, false); });
+
+// 点词弹窗
+const pop = document.getElementById('pop');
+function showPop(anchor, html) {
+  pop.innerHTML = html; pop.classList.add('show');
+  const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth;
+  pop.style.left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + innerWidth - pw - 8)) + 'px';
+  pop.style.top = (window.scrollY + r.bottom + 6) + 'px';
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('#toc') && !e.target.closest('#tocBtn')) toc.classList.remove('open');
+  const zh = e.target.closest('.zh'); if (zh && root.dataset.zh === 'blur') { zh.classList.toggle('shown'); return; }
+  const back = e.target.closest('.back');
+  if (back) { e.preventDefault(); const row = document.getElementById('p' + firstPara[back.dataset.back]);
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' }); row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); return; }
+  const v = e.target.closest('.v'), p = e.target.closest('.pn'), w = e.target.closest('.w');
+  if (v && !v.classList.contains('off')) { const n = NOTES[v.dataset.n];
+    showPop(v, `<div class="hw">${n.hw}<span class="tag">${LV[n.lv]}</span>${n.key ? '<span class="tag k">重点</span>' : ''}</div><div>${n.pos ? `<i>${n.pos}</i> ` : ''}${n.gl}</div>`
+      + (n.key ? `<div class="src">${n.us}</div>` : '') + `<div class="src">语境释义 · AI</div>`); return; }
+  if (v) { // 被难度筛掉的词，按普通词查
+    const m = NOTES[v.dataset.n]; showPop(v, `<div class="hw">${m.hw}</div><div>${m.pos ? `<i>${m.pos}</i> ` : ''}${m.gl}</div><div class="src">低于当前难度 · 仍可查看</div>`); return; }
+  if (p) { const n = NAMES[p.dataset.p];
+    showPop(p, `<div class="hw">${p.textContent}</div><div><b>${n.zh}</b>${n.note ? '　' + n.note : ''}</div><div class="src">专有名词 · 全书统一译名</div>`); return; }
+  if (w) { const key = lemma(w.textContent.replace(/[’']s$/, '')), d = DICT[key];
+    showPop(w, d ? `<div class="hw">${key}<span class="ph">${d[0]}</span></div><div>${d[1]}</div><div class="src">词典 · ECDICT</div>`
+                 : `<div class="hw">${w.textContent}</div><div style="color:var(--muted)">（样例词典未收录，正式版由 ECDICT 覆盖）</div>`); return; }
+  if (!e.target.closest('.pop')) pop.classList.remove('show');
+});
+addEventListener('scroll', () => pop.classList.remove('show'), { passive: true });
+</script>
+</body>
+</html>
