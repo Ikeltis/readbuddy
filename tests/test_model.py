@@ -1,4 +1,4 @@
-from readbuddy.model import WORD_RE, Book, Chapter, GlossEntry, NameRef, Note, Para
+from readbuddy.model import WORD_RE, Book, Chapter, GlossEntry, NameRef, Note, Para, Part
 
 
 def test_roundtrip(tmp_path):
@@ -30,3 +30,20 @@ def test_word_re():
 
 def test_word_re_curly_apostrophe():
     assert [m.group() for m in WORD_RE.finditer('Bennet’s don’t')] == ['Bennet’s', 'don’t']
+
+
+def test_note_parts_and_max_level(tmp_path):
+    n = Note(text='in want of', start=0, lemma='in want of', kind='phrase', level=3, gloss='需要',
+             parts=[Part(text='want', start=3, lemma='want', level=6, gloss='缺少', pos='n.')])
+    assert n.max_level() == 6
+    b = Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[Para(id='c1-p1', en='in want of', notes=[n])])])
+    b.save(tmp_path / 'book.json')
+    assert Book.load(tmp_path / 'book.json') == b
+
+
+def test_old_book_json_without_parts(tmp_path):
+    old = ('{"title": "T", "chapters": [{"id": "c1", "title": "I", "paras": [{"id": "c1-p1", "en": "x", "notes": '
+           '[{"text": "x", "start": 0, "lemma": "x", "kind": "word", "level": 2, "gloss": "g"}]}]}]}')
+    (tmp_path / 'book.json').write_text(old, encoding='utf-8')
+    n = Book.load(tmp_path / 'book.json').chapters[0].paras[0].notes[0]
+    assert n.parts == [] and n.max_level() == 2

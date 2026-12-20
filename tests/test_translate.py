@@ -2,9 +2,9 @@ import pytest
 from helpers import IDS, FakeLLM
 
 from readbuddy.llm import ContentBlocked, LLMError
-from readbuddy.model import Book, Chapter, GlossEntry, NameRef, Para
-from readbuddy.translate import (BatchOut, NoteOut, ParaOut, Report, Translator, build_prompt, candidate_words,
-                                 is_suspect, make_batches, make_note, translate_book)
+from readbuddy.model import Book, Chapter, GlossEntry, NameRef, Para, PhraseCand
+from readbuddy.translate import (SYSTEM, BatchOut, NoteOut, ParaOut, Report, Translator, build_prompt,
+                                 candidate_words, is_suspect, make_batches, make_note, place_notes, translate_book)
 
 EN1 = ('It is a truth universally acknowledged, that a single man in possession of a good fortune, '
        'must be in want of a wife.')
@@ -276,3 +276,60 @@ def test_split_loop_checks_stop(dic):
     t = Translator(llm, dic, {}, Report())
     t.translate_chapter(ch)
     assert len(llm.calls) == 3 and ch.paras[1].status != 'ok'
+
+
+def test_system_prompt_has_level_rubric():
+    for s in ('候选短语', '2=四级：字面就能理解', '7=超纲：历史专有表达（chaise and four）', '固定搭配优先', '括号补一句'):
+        assert s in SYSTEM
+
+
+def test_build_prompt_lists_candidate_phrases(dic):
+    en = 'He took possession of it, and was in want of a wife.'
+    s1, s2 = en.index('took'), en.index('in want')
+    p = para('c1-p1', en, phrases=[PhraseCand(start=s2, end=s2 + 10, lemma='in want of', src='ecdict'),
+                                   PhraseCand(start=s1, end=s1 + 18, lemma='take possession of', src='ecdict')])
+    s = build_prompt([p], [], {}, dic)
+    assert '候选难词：possession（四级）' in s
+    assert '候选短语：took possession of（take possession of），in want of' in s
+    assert '候选短语' not in build_prompt([para('c1-p2', en)], [], {}, dic)
+
+
+def note_out(text, kind='word', **kw):
+    kw.setdefault('lemma', text)
+    kw.setdefault('gloss', '释义')
+    return NoteOut(text=text, kind=kind, **kw)
+
+
+def test_place_notes_word_becomes_part(dic):
+    notes = place_notes(para('c1-p1', EN1), [note_out('possession', pos='n.', gloss='拥有'),      # 单词先给也不抢位置
+                                            note_out('in possession of', 'phrase', level=3),
+                                            note_out('universally')], dic)
+    assert [(n.lemma, n.kind) for n in notes] == [('universally', 'word'), ('in possession of', 'phrase')]
+    ph = notes[1]
+    assert [(x.text, x.lemma, x.level, x.pos, x.gloss, x.start) for x in ph.parts] == [
+        ('possession', 'possession', 2, 'n.', '拥有', EN1.index('possession'))]
+    assert ph.level == 3 and ph.max_level() == 3
+
+
+def test_place_notes_longer_phrase_wins_and_takes_words(dic):
+    notes = place_notes(para('c1-p1', EN1), [note_out('in possession of', 'phrase', level=3),
+                                            note_out('possession', gloss='拥有'),
+                                            note_out('possession of a good fortune', 'phrase', level=4)], dic)
+    assert [n.text for n in notes] == ['possession of a good fortune']
+    assert [x.lemma for x in notes[0].parts] == ['possession']
+
+
+def test_place_notes_names_win_and_words_dont_overlap(dic):
+    en = 'Mr. Bennet was universally in want of a wife.'
+    p = para('c1-p1', en, names=[NameRef(text='Mr. Bennet', start=0, ref='Mr. Bennet')])
+    notes = place_notes(p, [note_out('Mr. Bennet was', 'phrase', level=4), note_out('in want of', 'phrase', level=4),
+                            note_out('universally'), note_out('universally', gloss='又一次')], dic)
+    assert [(n.text, n.gloss) for n in notes] == [('universally', '释义'), ('in want of', '释义')]
+
+
+def test_translate_attaches_parts(dic):
+    ch = Chapter(id='c1', title='I', paras=[para('c1-p1', EN1)])
+    outs = [note_out('possession', gloss='拥有'), note_out('in possession of', 'phrase', level=4, gloss='拥有')]
+    Translator(FakeLLM(lambda t, c, s, u: batch_out(IDS.findall(c), outs)), dic, {}, Report()).translate_chapter(ch)
+    n, = ch.paras[0].notes
+    assert n.kind == 'phrase' and [x.lemma for x in n.parts] == ['possession']

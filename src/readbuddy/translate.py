@@ -12,7 +12,8 @@ from pydantic import BaseModel
 
 from .ecdict import BEYOND, LEVEL_NAMES, Dictionary
 from .llm import ContentBlocked
-from .model import WORD_RE, Chapter, GlossEntry, Note, Para
+from .model import WORD_RE, Chapter, GlossEntry, Note, Para, Part, PhraseCand
+from .phrases import select_phrases
 
 MAX_PARAS = 5
 MAX_CHARS = 1800
@@ -29,12 +30,21 @@ SYSTEM = """你在把一本英文书翻译成中英对照的学习版，读者�
 - 术语表里的专有名词必须用给定译名。中文里的引号用弯引号“”‘’。
 - 「上文」只是帮你理解语境，不要翻译它。
 
-【词条 notes】每段的 notes 包括两部分：
-1. 程序列出的「候选难词」：每个都给出在本句中的语境释义。kind=word；text 照抄原文里的形式（如 acknowledged）；lemma 用原形；pos 用 n./v./adj./adv./prep./conj. 等缩写；gloss 简短（不超过 15 字，可用分号隔开两个近义）。
-2. 你补充的（每段 0~4 条）：
-   - 值得学的短语、习语、固定搭配：kind=phrase，text 必须是原文里逐字出现的片段（如 putting down roots），lemma 写原形（put down roots）；
-   - 常见词在这里的生僻用法（如 let=出租、return=回答）：kind=word，rare=true；
-   - 这两类要给 level 表示难度：2=四级 3=六级 4=考研 5=雅思/托福 6=GRE 7=超纲。
+【词条 notes】每段的 notes 包括三部分：
+1. 程序列出的「候选难词」：每个都给出在本句中的语境释义。kind=word；text 照抄原文里的形式（如 acknowledged）；lemma 用原形；pos 用 n./v./adj./adv./prep./conj. 等缩写；gloss 简短（不超过 15 字，可用分号隔开两个近义）。候选难词就算是某个短语的一部分，也照样单独给出，程序会把它挂到短语下面。
+2. 程序列出的「候选短语」（写法：原文里的样子（原形））：逐个给出语境释义。kind=phrase；text 照抄原文里的样子；lemma 照抄括号里的原形，没有括号就照抄 text。如果某个候选在这里只是字面意思、不构成短语（例如 at last 只表示「在最后」），就不要收录。
+3. 你补充的（每段 0~3 条）：
+   - 候选里没有的短语、习语、固定搭配：kind=phrase，text 必须是原文里逐字出现的片段（如 putting down roots），lemma 写原形（put down roots）。文学化、有时代感的表达（如 chaise and four、I dare say）是补充的重点；
+   - 常见词在这里的生僻用法（如 let=出租、return=回答）：kind=word，rare=true。
+- 固定搭配优先：候选难词如果是某个固定搭配的一部分，就把整个搭配作为一条 kind=phrase 的词条（难词本身仍按第 1 条单独给出）。
+- 词条带历史或文化背景时，在 gloss 后面用括号补一句（如「四匹马拉的马车（当时有钱人的排场）」），括号不计入字数。
+- 短语和熟词僻义要给 level 表示难度，标准如下：
+  2=四级：字面就能理解（as soon as、at last）；
+  3=六级：常见固定搭配，意思略有引申（take part in、by no means）；
+  4=考研：书面语，或意思偏离字面（in want of、on that account）；
+  5=雅思/托福：较少见的习语（give over、throw in a good word for）；
+  6=GRE：古旧或文学化（I dare say、to be sure 表「当然」）；
+  7=超纲：历史专有表达（chaise and four）。
 - 人名地名等专有名词不要做词条。
 
 【重点表达 key】整批最多挑 2 条最值得学、能迁移到别处用的表达（可以是上面任意一条），把它的 key 设为 true，并给出：
@@ -112,6 +122,12 @@ def candidate_words(p: Para, dic: Dictionary) -> list[tuple[str, str, int]]:
     return out
 
 
+def phrase_label(en: str, c: PhraseCand) -> str:
+    """提示词里的候选短语：原文和原形一样就只写原文，不一样写「原文（原形）」。"""
+    text = en[c.start:c.end]
+    return text if ' '.join(text.lower().split()) == c.lemma else f'{text}（{c.lemma}）'
+
+
 def build_prompt(batch: list[Para], context: list[Para], glossary: dict[str, GlossEntry], dic: Dictionary) -> str:
     lines: list[str] = []
     text = ' '.join(p.en for p in context + batch)
@@ -134,6 +150,9 @@ def build_prompt(batch: list[Para], context: list[Para], glossary: dict[str, Glo
         cands = candidate_words(p, dic)
         if cands:
             lines.append('候选难词：' + '，'.join(f'{w}（{LEVEL_NAMES[lv]}）' for w, _, lv in cands))
+        phrases = select_phrases(p)
+        if phrases:
+            lines.append('候选短语：' + '，'.join(phrase_label(p.en, c) for c in phrases))
         lines.append('')
     return '\n'.join(lines).strip()
 
@@ -199,6 +218,42 @@ def make_note(p: Para, n: NoteOut, taken: list[tuple[int, int]], dic: Dictionary
                 example_zh=n.example_zh.strip() if key_ok else '')
 
 
+def _overlap(a: Note, b: Note) -> bool:
+    return a.start < b.start + len(b.text) and b.start < a.start + len(a.text)
+
+
+def place_notes(p: Para, outs: list[NoteOut], dic: Dictionary) -> list[Note]:
+    """定位全部词条并处理重叠（取代第一版的先到先得）：
+    - 专名优先：和专名重叠的词条丢掉（定位时避开专名）；
+    - 短语和短语重叠：保留更长的（一样长时保留模型先给的）；
+    - 单词落在保留下来的短语里：成为这个短语的子条目（parts），不作为独立词条；
+    - 其余单词之间互不重叠，先到先得。
+    返回按位置排序的词条。"""
+    names = [(r.start, r.start + len(r.text)) for r in p.names]
+    phrases: list[Note] = []
+    words: list[Note] = []
+    for n in outs:
+        note = make_note(p, n, names, dic)
+        if note is not None:
+            (phrases if note.kind == 'phrase' else words).append(note)
+    kept: list[Note] = []
+    for ph in sorted(phrases, key=lambda x: -len(x.text)):          # 稳定排序：一样长时保持模型给的顺序
+        if not any(_overlap(ph, k) for k in kept):
+            kept.append(ph)
+    singles: list[Note] = []
+    for w in words:
+        host = next((k for k in kept if k.start <= w.start and w.start + len(w.text) <= k.start + len(k.text)), None)
+        if host is not None:
+            if all(x.start != w.start for x in host.parts):
+                host.parts.append(Part(text=w.text, start=w.start, lemma=w.lemma, level=w.level, gloss=w.gloss,
+                                       pos=w.pos))
+        elif not any(_overlap(w, k) for k in kept + singles):
+            singles.append(w)
+    for k in kept:
+        k.parts.sort(key=lambda x: x.start)
+    return sorted(kept + singles, key=lambda x: x.start)
+
+
 def is_suspect(en: str, zh: str) -> bool:
     if len(en) < 40:
         return False
@@ -233,14 +288,7 @@ class Translator:
 
     def _apply(self, p: Para, o: ParaOut) -> None:
         p.zh = o.zh.strip()
-        taken = [(r.start, r.start + len(r.text)) for r in p.names]
-        p.notes = []
-        for n in o.notes:
-            note = make_note(p, n, taken, self.dic)
-            if note is not None:
-                p.notes.append(note)
-                taken.append((note.start, note.start + len(note.text)))
-        p.notes.sort(key=lambda x: x.start)
+        p.notes = place_notes(p, o.notes, self.dic)
         p.status = 'suspect' if is_suspect(p.en, p.zh) else 'ok'
         if p.status == 'suspect':
             with self._lock:

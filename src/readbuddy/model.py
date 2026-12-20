@@ -11,6 +11,16 @@ from pydantic import BaseModel, Field
 WORD_RE = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
 
 
+class Part(BaseModel):
+    """短语里的难词（子条目）。start 是在段落 en 里的字符偏移。级别按 ECDICT 定，释义用 AI 给的语境释义。"""
+    text: str
+    start: int
+    lemma: str
+    level: int
+    gloss: str
+    pos: str = ''
+
+
 class Note(BaseModel):
     """一条难词/短语词条。start 是在段落 en 里的字符偏移，由程序定位（不信 AI 给的位置）。"""
     text: str                      # 原文里的样子（putting down roots）
@@ -25,6 +35,11 @@ class Note(BaseModel):
     usage: str = ''
     example_en: str = ''
     example_zh: str = ''
+    parts: list[Part] = []         # 短语的子条目（落在短语范围里的难词），按 start 排序
+
+    def max_level(self) -> int:
+        """难度筛选用的级别：短语级别和最高子词级别中较大的那个。"""
+        return max([self.level] + [x.level for x in self.parts])
 
 
 class NameRef(BaseModel):
