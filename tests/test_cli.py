@@ -1,0 +1,83 @@
+import json
+import re
+
+import pytest
+from helpers import IDS, FakeLLM, make_epub
+
+import readbuddy.cli as cli
+from readbuddy.glossary import NameOut, NamesOut, TitleOut, TitlesOut
+from readbuddy.model import Book
+from readbuddy.translate import BatchOut, NoteOut, ParaOut
+
+ZH = '这是一段足够长的中文译文，用来通过长度检查，确保不会被判为可疑的段落。'
+BODY = ('<h2 id="ch1">CHAPTER I.</h2><p>It is a truth universally acknowledged, that Mr. Bennet went to London '
+        'with a good fortune.</p><p>She was putting down roots.</p>'
+        '<h2 id="ch2">CHAPTER II.</h2><p>Mr. Bennet was among the earliest.</p>')
+
+
+def responder(tier, content, schema, use_cache):
+    if schema is NamesOut:
+        return NamesOut(items=[NameOut(term=t, is_name=True, zh='某名', note='')
+                               for t in re.findall(r'^(.+?) ｜ \d+ ｜', content, re.M)])
+    if schema is TitlesOut:
+        return TitlesOut(items=[TitleOut(id=i, zh='第一章') for i in re.findall(r'^(c\d+) ｜', content, re.M)])
+    return BatchOut(paras=[ParaOut(id=i, zh=ZH, notes=[NoteOut(text='universally', lemma='universally', kind='word',
+                                                               gloss='普遍地')])
+                           for i in IDS.findall(content)])
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch, dic_path):
+    data = tmp_path / 'data'
+    data.mkdir()
+    (data / 'ecdict.db').write_bytes(dic_path.read_bytes())
+    monkeypatch.setenv('READBUDDY_DATA', str(data))
+    epub = make_epub(tmp_path / 'My Book.epub', {'text.xhtml': BODY},
+                     [('Chapter I', 'text.xhtml#ch1'), ('Chapter II', 'text.xhtml#ch2')])
+    return tmp_path, epub
+
+
+def test_translate_end_to_end(env, monkeypatch):
+    tmp_path, epub = env
+    llm = FakeLLM(responder)
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: llm)
+    out = tmp_path / 'out'
+    assert cli.main(['translate', str(epub), '-o', str(out), '--yes']) == 0
+    book = Book.load(out / 'book.json')
+    assert [c.title_zh for c in book.chapters] == ['第一章', '第一章']
+    p1 = book.chapters[0].paras[0]
+    assert p1.status == 'ok' and p1.zh == ZH and p1.sents
+    assert [n.lemma for n in p1.notes] == ['universally']
+    c1 = (out / 'c1.html').read_text('utf-8')
+    assert 'data-book="my-book"' in c1 and 'data-n="c1-p1-n0"' in c1
+    assert (out / 'assets/dict.js').exists() and (out / 'index.html').exists()
+    report = json.loads((out / 'report.json').read_text('utf-8'))
+    assert report['pending'] == [] and 'usage' in report
+
+
+def test_chapters_option_and_dry_run(env, monkeypatch):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda *a: (_ for _ in ()).throw(AssertionError('不该调用大模型')))
+    assert cli.main(['translate', str(epub), '--chapters', '2', '--dry-run']) == 0
+
+
+def test_render_command(env, monkeypatch):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(responder))
+    out = tmp_path / 'out'
+    cli.main(['translate', str(epub), '-o', str(out), '--yes', '--chapters', '1'])
+    (out / 'c1.html').unlink()
+    assert cli.main(['render', str(out / 'book.json')]) == 0
+    assert (out / 'c1.html').exists()
+
+
+def test_missing_dictionary_is_friendly(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('READBUDDY_DATA', str(tmp_path / 'empty'))
+    epub = make_epub(tmp_path / 'b.epub', {'a.xhtml': '<p>Hi.</p>'}, [])
+    assert cli.main(['translate', str(epub), '--yes']) == 1
+    assert 'fetch-dict' in capsys.readouterr().err
+
+
+def test_parse_chapters():
+    assert cli.parse_chapters('1-3,5', 6) == [0, 1, 2, 4]
+    assert cli.parse_chapters('9', 3) == []

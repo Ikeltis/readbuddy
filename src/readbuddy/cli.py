@@ -1,0 +1,157 @@
+"""命令行：python -m readbuddy <子命令>。"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from .cost import estimate
+from .ecdict import Dictionary, fetch
+from .enrich import finalize
+from .epub import Epub, EpubError
+from .extract import extract
+from .glossary import build_glossary, locate_names, translate_titles
+from .llm import LLMError, LLMSettings, make_llm
+from .model import Book
+from .nlp import analyze
+from .render import render_book
+from .translate import translate_book
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get('READBUDDY_DATA', 'data'))
+
+
+def slugify(name: str) -> str:
+    return re.sub(r'[^A-Za-z0-9]+', '-', name).strip('-').lower() or 'book'
+
+
+def parse_chapters(spec: str, n: int) -> list[int]:
+    """'1-3,5' → [0, 1, 2, 4]（从 1 开始计，超出范围的忽略）。"""
+    keep: list[int] = []
+    for part in spec.split(','):
+        part = part.strip()
+        if not part:
+            continue
+        a, _, b = part.partition('-')
+        lo, hi = int(a), int(b or a)
+        keep += [i - 1 for i in range(lo, hi + 1) if 1 <= i <= n and i - 1 not in keep]
+    return keep
+
+
+def print_estimate(e: dict) -> None:
+    cost = f'约 ${e["cost_usd"]}' if e['cost_usd'] is not None else '（这个模型没有价目，无法估算费用）'
+    print(f'预估：{e["chapters"]} 章 / {e["paragraphs"]} 段 / {e["chars"]:,} 字符 / {e["batches"]} 批；'
+          f'输入约 {e["input_tokens"]:,}、输出约 {e["output_tokens"]:,} tokens；模型 {e["model"]}，{cost}',
+          file=sys.stderr)
+
+
+def cmd_translate(a, data: Path) -> int:
+    dic = Dictionary(data / 'ecdict.db')
+    book, images = extract(Epub.load(a.epub))
+    if a.chapters:
+        book.chapters = [book.chapters[i] for i in parse_chapters(a.chapters, len(book.chapters))]
+    if not book.chapters:
+        raise EpubError('没有找到要翻译的正文章节')
+    print(f'《{book.title}》共 {len(book.chapters)} 章，正在分析英文…', file=sys.stderr)
+    cands = analyze(book)
+    settings = LLMSettings.from_env()
+    print_estimate(estimate(book, settings))
+    if a.dry_run:
+        return 0
+    if not a.yes and input('开始翻译？[y/N] ').strip().lower() not in ('y', 'yes'):
+        print('已取消', file=sys.stderr)
+        return 0
+    t0 = time.time()
+    llm = make_llm(settings, data / 'llm-cache')
+    print('统一专名译名、翻译章节标题…', file=sys.stderr)
+    book.glossary = build_glossary(book, cands, llm)
+    translate_titles(book, llm)
+    locate_names(book)
+    print('翻译正文…', file=sys.stderr)
+    report = translate_book(book, llm, dic, settings.max_workers)
+    finalize(book, dic)
+
+    slug = slugify(Path(a.epub).stem)
+    out = Path(a.out) if a.out else Path('out') / slug
+    (out / 'images').mkdir(parents=True, exist_ok=True)
+    used = {p.src for ch in book.chapters for p in ch.paras if p.kind == 'image'}
+    for src, blob in images.items():
+        if src in used:
+            (out / src).write_bytes(blob)
+    book.save(out / 'book.json')
+    render_book(book, out, slug)
+
+    u = llm.usage
+    summary = {'seconds': round(time.time() - t0), 'usage': u.to_dict(), 'pending': report.pending,
+               'suspect': report.suspect, 'blocked': report.blocked}
+    (out / 'report.json').write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(f'完成：用时 {summary["seconds"]} 秒；调用 {u.calls} 次（缓存命中 {u.cached}）；'
+          f'输入 {u.input_tokens:,} / 输出 {u.output_tokens:,} tokens；约 ${u.cost:.2f}', file=sys.stderr)
+    if report.pending:
+        print(f'待翻译 {len(report.pending)} 段（其中被审核拦截 {len(report.blocked)} 段）：'
+              f'{", ".join(report.pending[:20])}{" …" if len(report.pending) > 20 else ""}'
+              f'。重跑同一条命令会自动补上。', file=sys.stderr)
+    if report.suspect:
+        print(f'译文长度可疑 {len(report.suspect)} 段：{", ".join(report.suspect[:20])}', file=sys.stderr)
+    print(f'网页：{out / "index.html"}', file=sys.stderr)
+    return 0
+
+
+def cmd_render(a) -> int:
+    path = Path(a.book_json)
+    book = Book.load(path)
+    out = Path(a.out) if a.out else path.parent
+    render_book(book, out, slugify(out.name))
+    print(f'网页：{out / "index.html"}', file=sys.stderr)
+    return 0
+
+
+def cmd_ping(data: Path) -> int:
+    class Pong(BaseModel):
+        ok: bool
+    settings = LLMSettings.from_env()
+    t0 = time.time()
+    r = make_llm(settings, None).ask('light', '按要求回答。', '请回答 ok=true。', Pong, max_tokens=1000, use_cache=False)
+    print(f'{"连接正常" if r and r.ok else "有回应但结果不对"}：{settings.model_light} @ '
+          f'{settings.effective_base_url}，{time.time() - t0:.1f} 秒', file=sys.stderr)
+    return 0 if r and r.ok else 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog='readbuddy', description='书搭子：英文 EPUB → 中英对照学习网页')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('fetch-dict', help='下载 ECDICT 并建词库（只需一次）')
+    t = sub.add_parser('translate', help='翻译一本书并生成网页')
+    t.add_argument('epub')
+    t.add_argument('-o', '--out', help='输出目录（默认 out/<书名>）')
+    t.add_argument('--chapters', help='只翻译部分章节，如 1-3 或 2,5')
+    t.add_argument('--yes', action='store_true', help='不询问，直接开始')
+    t.add_argument('--dry-run', action='store_true', help='只解析和估算费用，不调用大模型')
+    r = sub.add_parser('render', help='用已有的 book.json 重新生成网页（不调用大模型）')
+    r.add_argument('book_json')
+    r.add_argument('-o', '--out')
+    sub.add_parser('ping', help='测试大模型连接')
+    a = ap.parse_args(argv)
+    data = data_dir()
+    try:
+        if a.cmd == 'fetch-dict':
+            fetch(data)
+            return 0
+        if a.cmd == 'render':
+            return cmd_render(a)
+        if a.cmd == 'ping':
+            return cmd_ping(data)
+        return cmd_translate(a, data)
+    except (EpubError, LLMError, FileNotFoundError, RuntimeError) as e:
+        print(f'错误：{e}', file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print('\n已中断。已完成的批次都在缓存里，重跑同一条命令会接着翻。', file=sys.stderr)
+        return 130
