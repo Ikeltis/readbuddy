@@ -92,8 +92,8 @@ class FakeLLM:
         self.usage = Usage()
         self.calls: list[tuple] = []
 
-    def ask(self, tier, system, content, schema, max_tokens=8000, use_cache=True):
-        self.calls.append((tier, content, schema.__name__, use_cache))
+    def ask(self, tier, system, content, schema, max_tokens=8000, use_cache=True, cache_key=None):
+        self.calls.append((tier, content, schema.__name__, use_cache, cache_key))
         r = self.responder(tier, content, schema, use_cache)
         if isinstance(r, Exception):
             raise r

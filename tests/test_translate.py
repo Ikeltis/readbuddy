@@ -140,3 +140,76 @@ def test_translate_book_parallel_and_errors(dic):
     assert rep.pending == [] and all(ch.paras[0].status == 'ok' for ch in book.chapters)
     with pytest.raises(LLMError):
         translate_book(book, FakeLLM(lambda *a: LLMError('401')), dic, workers=2)
+
+
+def test_cache_key_ignores_context(dic):
+    zh_runs = iter(['第一次的译文，足够长足够长足够长足够长足够长足够长足够长足够长足够长。',
+                    '第二次的译文，不一样不一样不一样不一样不一样不一样不一样不一样不一样。'])
+    calls = []
+    for _ in range(2):
+        zh = next(zh_runs)
+        ch = Chapter(id='c1', title='I', paras=[para(f'c1-p{i}', EN1) for i in range(1, 8)])
+        llm = FakeLLM(lambda tier, content, schema, uc, zh=zh: BatchOut(
+            paras=[ParaOut(id=i, zh=zh) for i in IDS.findall(content)]))
+        Translator(llm, dic, {}, Report()).translate_chapter(ch)
+        calls.append(llm.calls)
+    assert len(calls[0]) == len(calls[1]) == 2
+    assert calls[0][1][1] != calls[1][1][1]                    # 提示词里带了上一批不同的译文
+    assert calls[0][1][4] == calls[1][1][4] and calls[0][1][4] is not None
+    assert '【上文' not in calls[0][1][4] and '[c1-p6]' in calls[0][1][4]
+
+
+def test_cache_key_on_retry(dic):
+    ch = Chapter(id='c1', title='I', paras=[para('c1-p1', EN1)])
+    llm = FakeLLM(lambda tier, content, schema, uc: None if uc else batch_out(['c1-p1']))
+    Translator(llm, dic, {}, Report()).translate_chapter(ch)
+    assert [c[4] for c in llm.calls] == [build_prompt([ch.paras[0]], [], {}, dic)] * 2
+
+
+def test_make_note_tolerates_quotes(dic):
+    en = 'I don’t care a straw.'
+    p = para('c1-p1', en)
+    n = make_note(p, NoteOut(text="don't care a straw", lemma="not care a straw", kind='phrase', gloss='毫不在乎',
+                             level=4), [], dic)
+    assert n is not None and n.text == 'don’t care a straw' and n.start == 2
+
+
+def test_make_note_tolerates_whitespace(dic):
+    en = 'He was taken  aback by it.'
+    p = para('c1-p1', en)
+    n = make_note(p, NoteOut(text='taken aback', lemma='take aback', kind='phrase', gloss='吃惊', level=4), [], dic)
+    assert n is not None and n.text == 'taken  aback' and n.start == en.index('taken')
+
+
+def test_translate_book_stops_early_on_error(dic):
+    chapters = [Chapter(id=f'c{n}', title='x', paras=[para(f'c{n}-p{i}', 'a' * 1000) for i in range(1, 5)])
+                for n in (1, 2)]
+    book = Book(title='T', chapters=chapters)
+
+    def resp(tier, content, schema, uc):
+        ids = IDS.findall(content)
+        if ids[0] == 'c1-p2':
+            return LLMError('429')
+        return batch_out(ids)
+    llm = FakeLLM(resp)
+    with pytest.raises(LLMError):
+        translate_book(book, llm, dic, workers=1)
+    assert len(llm.calls) == 2                                 # c1 两批即停，c2 一批都不跑
+
+
+def test_ids_with_brackets_accepted(dic):
+    ch = Chapter(id='c1', title='I', paras=[para('c1-p1', EN1), para('c1-p2', EN1)])
+    llm = FakeLLM(lambda tier, content, schema, uc: batch_out([f'[{i}] ' for i in IDS.findall(content)]))
+    Translator(llm, dic, {}, Report()).translate_chapter(ch)
+    assert [p.status for p in ch.paras] == ['ok', 'ok'] and len(llm.calls) == 1
+
+
+def test_make_note_unknown_word_dropped(dic):
+    p = para('c1-p1', EN1)
+    assert make_note(p, NoteOut(text='wife', lemma='wife', kind='word', gloss='妻子'), [], dic) is None
+
+
+def test_build_prompt_glossary_whole_word(dic):
+    gl = {'Ann': GlossEntry(zh='安'), 'Anne': GlossEntry(zh='安妮')}
+    s = build_prompt([para('c1-p1', 'Anne spoke.')], [], gl, dic)
+    assert 'Anne = 安妮' in s and 'Ann = 安' not in s

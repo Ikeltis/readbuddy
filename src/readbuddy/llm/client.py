@@ -115,10 +115,11 @@ class BaseLLM:
     # ---------- 调用 ----------
 
     def ask(self, tier: str, system: str, content: str, schema: type[BaseModel], max_tokens: int = 8000,
-            use_cache: bool = True):
-        """问一次，返回 schema 实例；模型拒答或输出不合格返回 None。use_cache=False 时强制重问并覆盖缓存。"""
+            use_cache: bool = True, cache_key: str | None = None):
+        """问一次，返回 schema 实例；模型拒答或输出不合格返回 None。use_cache=False 时强制重问并覆盖缓存。
+        给了 cache_key 时缓存按它（代替 content）认，请求仍然发 content。"""
         model, effort = self.settings.model(tier), self.settings.effort(tier)
-        key = self._key(model, effort, system, content, schema)
+        key = self._key(model, effort, system, content if cache_key is None else cache_key, schema)
         if use_cache:
             hit = self._get(key)
             if hit is not None:

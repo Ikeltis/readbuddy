@@ -45,6 +45,14 @@ def test_use_cache_false_refreshes(tmp_path):
     assert llm.ask('heavy', 'sys', 'c', Out).x == 2
 
 
+def test_cache_key_replaces_content(tmp_path):
+    llm = StubLLM(LLMSettings(), tmp_path, [(Out(x=1), False), (Out(x=2), False)])
+    assert llm.ask('heavy', 'sys', 'c1', Out, cache_key='k').x == 1
+    assert llm.ask('heavy', 'sys', 'c2', Out, cache_key='k').x == 1
+    assert llm.n == 1
+    assert llm.ask('heavy', 'sys', 'c2', Out).x == 2                # 不给 cache_key 仍按 content
+
+
 def test_refusal_cached_failure_not(tmp_path):
     llm = StubLLM(LLMSettings(), tmp_path, [(None, True)])
     assert llm.ask('heavy', 's', 'a', Out) is None and llm.usage.refused == 1

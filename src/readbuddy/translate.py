@@ -115,7 +115,7 @@ def candidate_words(p: Para, dic: Dictionary) -> list[tuple[str, str, int]]:
 def build_prompt(batch: list[Para], context: list[Para], glossary: dict[str, GlossEntry], dic: Dictionary) -> str:
     lines: list[str] = []
     text = ' '.join(p.en for p in context + batch)
-    terms = [t for t in glossary if t in text]
+    terms = [t for t in glossary if re.search(r'(?<![A-Za-z])' + re.escape(t) + r'(?![A-Za-z])', text)]
     if terms:
         lines.append('【术语表（译名必须一致）】')
         lines += [f'{t} = {glossary[t].zh}' for t in terms]
@@ -138,16 +138,31 @@ def build_prompt(batch: list[Para], context: list[Para], glossary: dict[str, Glo
     return '\n'.join(lines).strip()
 
 
-def locate(en: str, needle: str, taken: list[tuple[int, int]]) -> int | None:
-    """needle 在 en 中第一个整词、且不和已占位置重叠的出现；先区分大小写，找不到再不区分。"""
+def _needle_pattern(needle: str) -> str:
+    """直/弯引号互认、连续空白互认，其余字符照原样匹配。"""
+    parts = []
+    for tok in re.findall(r'\s+|.', needle.strip(), re.S):
+        if tok.isspace():
+            parts.append(r'\s+')
+        elif tok in "'’‘":
+            parts.append("['’‘]")
+        elif tok in '"“”':
+            parts.append('["“”]')
+        else:
+            parts.append(re.escape(tok))
+    return ''.join(parts)
+
+
+def locate(en: str, needle: str, taken: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """needle 在 en 中第一个整词、且不和已占位置重叠的出现，返回（起, 止）；先区分大小写，找不到再不区分。"""
     if not needle.strip():
         return None
-    pat = r'(?<![A-Za-z])' + re.escape(needle) + r'(?![A-Za-z])'
+    pat = r'(?<![A-Za-z])' + _needle_pattern(needle) + r'(?![A-Za-z])'
     for flags in (0, re.I):
         for m in re.finditer(pat, en, flags):
             s, e = m.span()
             if all(e <= a or s >= b for a, b in taken):
-                return s
+                return s, e
     return None
 
 
@@ -158,14 +173,17 @@ def _in_one_sentence(sents: list[tuple[int, int]], s: int, e: int) -> bool:
 def make_note(p: Para, n: NoteOut, taken: list[tuple[int, int]], dic: Dictionary) -> Note | None:
     if not n.gloss.strip():
         return None
-    s = locate(p.en, n.text, taken)
-    if s is None:
+    span = locate(p.en, n.text, taken)
+    if span is None:
         return None
-    text = p.en[s:s + len(n.text)]
-    if not _in_one_sentence(p.sents, s, s + len(text)):
+    s, e = span
+    text = p.en[s:e]
+    if not _in_one_sentence(p.sents, s, e):
         return None
     if n.kind == 'word' and not n.rare:
-        key = dic.resolve(text, dict(p.lem).get(s)) or n.lemma.strip().lower()
+        key = dic.resolve(text, dict(p.lem).get(s))
+        if key is None:
+            return None                    # 词典里查不到的普通词：不按模型给的原形硬算超纲
         level = dic.level(key)
         if level < MIN_NOTE_LEVEL:
             return None
@@ -188,8 +206,12 @@ def is_suspect(en: str, zh: str) -> bool:
     return not (0.12 <= r <= 1.2)
 
 
+def _norm_id(i: str) -> str:
+    return i.strip().strip('[]').strip()
+
+
 def _valid(out: BatchOut | None, batch: list[Para]) -> bool:
-    return (out is not None and sorted(o.id for o in out.paras) == sorted(p.id for p in batch)
+    return (out is not None and sorted(_norm_id(o.id) for o in out.paras) == sorted(p.id for p in batch)
             and all(o.zh.strip() for o in out.paras))
 
 
@@ -197,11 +219,14 @@ class Translator:
     def __init__(self, llm, dic: Dictionary, glossary: dict[str, GlossEntry], report: Report):
         self.llm, self.dic, self.glossary, self.report = llm, dic, glossary, report
         self._lock = threading.Lock()
+        self._stop = threading.Event()             # 任何一章出错就置位，其余章节在下一批前停下
 
     def translate_chapter(self, ch: Chapter) -> None:
         batches = make_batches([p for p in ch.paras if p.kind == 'text'])
         context: list[Para] = []
         for i, batch in enumerate(batches, 1):
+            if self._stop.is_set():
+                return
             self._run(batch, context)
             context = batch[-CONTEXT_PARAS:]
             print(f'  {ch.id} {ch.title[:24]}：{i}/{len(batches)}', file=sys.stderr)
@@ -223,15 +248,17 @@ class Translator:
 
     def _run(self, batch: list[Para], context: list[Para]) -> None:
         content = build_prompt(batch, context, self.glossary, self.dic)
+        cache_key = build_prompt(batch, [], self.glossary, self.dic)      # 缓存只按本批原文认，不受上文译文影响
         blocked = False
         for use_cache in (True, False):
             try:
-                out = self.llm.ask('heavy', SYSTEM, content, BatchOut, max_tokens=MAX_TOKENS, use_cache=use_cache)
+                out = self.llm.ask('heavy', SYSTEM, content, BatchOut, max_tokens=MAX_TOKENS, use_cache=use_cache,
+                                   cache_key=cache_key)
             except ContentBlocked:
                 blocked = True
                 break
             if _valid(out, batch):
-                by_id = {o.id: o for o in out.paras}
+                by_id = {_norm_id(o.id): o for o in out.paras}
                 for p in batch:
                     self._apply(p, by_id[p.id])
                 return
@@ -250,15 +277,24 @@ class Translator:
 def translate_book(book, llm, dic: Dictionary, workers: int) -> Report:
     report = Report()
     t = Translator(llm, dic, book.glossary, report)
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
-        futs = [ex.submit(t.translate_chapter, ch) for ch in book.chapters]
+
+    def run(ch: Chapter) -> None:
         try:
-            for f in futs:
-                f.result()
+            t.translate_chapter(ch)
         except BaseException:
-            for f in futs:
-                f.cancel()
+            t._stop.set()
             raise
+
+    ex = ThreadPoolExecutor(max_workers=max(1, workers))
+    try:
+        futs = [ex.submit(run, ch) for ch in book.chapters]
+        for f in futs:
+            f.result()
+    except BaseException:
+        t._stop.set()
+        ex.shutdown(wait=True, cancel_futures=True)
+        raise
+    ex.shutdown(wait=True)
     order = {p.id: i for i, p in enumerate(p for ch in book.chapters for p in ch.paras)}
     for lst in (report.pending, report.suspect, report.blocked):
         lst.sort(key=lambda x: order.get(x, 0))
