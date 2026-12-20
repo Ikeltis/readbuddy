@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -30,6 +31,15 @@ def data_dir() -> Path:
 
 def slugify(name: str) -> str:
     return re.sub(r'[^A-Za-z0-9]+', '-', name).strip('-').lower() or 'book'
+
+
+def book_slug(epub_path: str, title: str) -> str:
+    """文件名 → 书名 → 'book-' + 路径哈希：非英文文件名（傲慢与偏见.epub）也不会都叫 book。"""
+    for name in (Path(epub_path).stem, title):
+        s = slugify(name)
+        if s != 'book':
+            return s
+    return 'book-' + hashlib.sha1(str(Path(epub_path).resolve()).encode()).hexdigest()[:8]
 
 
 def parse_chapters(spec: str, n: int) -> list[int]:
@@ -88,7 +98,7 @@ def cmd_translate(a, data: Path) -> int:
     report = translate_book(book, llm, dic, settings.max_workers)
     finalize(book, dic)
 
-    slug = slugify(Path(a.epub).stem)
+    slug = book_slug(a.epub, book.title)
     out = Path(a.out) if a.out else Path('out') / slug
     (out / 'images').mkdir(parents=True, exist_ok=True)
     used = {p.src for ch in book.chapters for p in ch.paras if p.kind == 'image'}

@@ -170,3 +170,23 @@ def test_chapters_option_prescans_whole_book(env, monkeypatch, capsys):
     assert [c.id for c in book.chapters] == ['c2']
     assert 'London' in book.glossary
     assert '预估：1 章 / 1 段' in capsys.readouterr().err
+
+
+def test_slug_falls_back_for_non_ascii_filename(env, monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(responder))
+    epub = make_epub(tmp_path / '傲慢与偏见.epub', {'text.xhtml': BODY},
+                     [('Chapter I', 'text.xhtml#ch1')], title='Pride and Prejudice')
+    out = tmp_path / 'o1'
+    assert cli.main(['translate', str(epub), '-o', str(out), '--yes']) == 0
+    assert Book.load(out / 'book.json').slug == 'pride-and-prejudice'
+
+
+def test_slug_falls_back_to_path_hash(env, monkeypatch, tmp_path):
+    import hashlib
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(responder))
+    epub = make_epub(tmp_path / '傲慢与偏见.epub', {'text.xhtml': BODY},
+                     [('Chapter I', 'text.xhtml#ch1')], title='傲慢与偏见')
+    out = tmp_path / 'o2'
+    assert cli.main(['translate', str(epub), '-o', str(out), '--yes']) == 0
+    h = hashlib.sha1(str(epub.resolve()).encode()).hexdigest()[:8]
+    assert Book.load(out / 'book.json').slug == f'book-{h}'
