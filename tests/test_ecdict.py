@@ -1,4 +1,5 @@
 import pytest
+from helpers import write_legacy_db
 
 from readbuddy.ecdict import BEYOND, Dictionary, freq_level
 
@@ -67,3 +68,54 @@ def test_fetch_network_error_is_friendly(tmp_path, monkeypatch, capsys):
 
 def test_freq_level():
     assert [freq_level(r) for r in (1, 3000, 3001, 6000, 10000, 15000, 25000, 25001, 0)] == [0, 0, 3, 3, 4, 5, 6, 7, 7]
+
+
+def test_level_fallback_oxford_collins(dic):
+    assert dic.level('cannot') == 0          # 没标签、没名次，牛津 3000 → 基础
+    assert dic.level('a.m.') == 0            # 柯林斯 2 星 → 基础
+    assert dic.level('perchance') == 4       # 柯林斯 1 星 → 考研
+    assert dic.level('hastily') == BEYOND    # 都没有 → 超纲
+    assert dic.level('chaise') == BEYOND     # 有名次的照旧按名次分档（名次 40000）
+    assert dic.entry('can').oxford == 1 and dic.entry('can').collins == 2
+
+
+def test_legacy_db_uses_old_rules(tmp_path):
+    d = Dictionary(write_legacy_db(tmp_path / 'old.db'))
+    try:
+        assert d.legacy
+        assert d.level('cannot') == BEYOND and d.level('truth') == 0     # 不报错，没名次的照旧算超纲
+        assert d.entry('can').collins == 0
+    finally:
+        d.close()
+
+
+def test_new_db_not_legacy(dic):
+    assert not dic.legacy
+
+
+def test_senses_keep_pos_lines(dic):
+    assert dic.senses('can') == ['vt. 装罐', 'n. 罐头，容器', 'aux. 能，可以']     # [计] 行丢掉
+    assert dic.dict_def('can') == 'vt. 装罐\nn. 罐头，容器\naux. 能，可以'
+    assert dic.short_def('can') == 'vt. 装罐；n. 罐头，容器'                       # 旧的两行短释义不变
+    assert dic.senses('a.m.') == ['上午，午前'] and dic.senses('zzzz') == []
+
+
+def test_best_sense_by_pos():
+    from readbuddy.ecdict import best_sense
+    lines = ['vt. 装罐', 'n. 罐头，容器', 'aux. 能，可以']
+    assert best_sense(lines, 'AUX') == 2
+    assert best_sense(lines, 'NOUN') == 1
+    assert best_sense(lines, 'VERB') == 0
+    assert best_sense(['n. 希望', 'v. 希望，期望'], 'AUX') == 1          # 没有 aux. 行就退到 v.
+    assert best_sense(['n./v. 希望'], 'VERB') == 0
+    assert best_sense(lines, 'X') == 0 and best_sense(['上午'], 'NOUN') == 0 and best_sense([], 'NOUN') == 0
+
+
+def test_common_def_and_polysemous(dic):
+    assert dic.common_def('address', 'VERB') == 'vt. 发表(演说或讲话)，对付，写地址；n. 住址，演说，举止，灵巧'
+    assert dic.common_def('address', 'NOUN') == 'n. 住址，演说，举止，灵巧；vt. 发表(演说或讲话)，对付，写地址'
+    s = dic.common_def('wordy', max_len=20)
+    assert len(s) == 20 and s.endswith('…')
+    assert dic.common_def('zzzz') == ''
+    assert dic.polysemous('address') and dic.polysemous('universal')     # 2 行；1 行 4 个义项
+    assert not dic.polysemous('truth') and not dic.polysemous('quickly') and not dic.polysemous('zzzz')

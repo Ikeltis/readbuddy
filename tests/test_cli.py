@@ -284,3 +284,16 @@ def test_dry_run_counts_footnotes(env, capsys):
     epub = make_epub(tmp_path / 'x.epub', {'d1.xhtml': d1, 'n.xhtml': notes}, [('Day 1', 'd1.xhtml'), ('Notes', 'n.xhtml')])
     assert cli.main(['translate', str(epub), '--dry-run']) == 0
     assert '  脚注引用 2 处（其中 1 处找不到注释）、注释 1 条' in capsys.readouterr().err
+
+
+def test_legacy_dictionary_hint(env, capsys):
+    from helpers import write_legacy_db
+    tmp_path, epub = env
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    assert '词库是旧版' not in capsys.readouterr().err
+    db = tmp_path / 'data' / 'ecdict.db'
+    db.unlink()
+    write_legacy_db(db)
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0           # 旧库照样能跑
+    err = capsys.readouterr().err
+    assert '提示：词库是旧版' in err and 'python -m readbuddy fetch-dict' in err and '预估：' in err

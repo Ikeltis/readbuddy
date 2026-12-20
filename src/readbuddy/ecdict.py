@@ -15,8 +15,26 @@ ECDICT_URL = 'https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict
 LEVEL_TAGS = {'zk': 0, 'gk': 1, 'cet4': 2, 'cet6': 3, 'ky': 4, 'toefl': 5, 'ielts': 5, 'gre': 6}
 LEVEL_NAMES = {0: '基础', 1: '高考', 2: '四级', 3: '六级', 4: '考研', 5: '雅思/托福', 6: 'GRE', 7: '超纲'}
 BEYOND = 7
-# 无考试标签的词按词频（frq/bnc 取较小的非零排名）定级：(排名上限, 等级)，超出最后一档或无排名 → 超纲
+# 无考试标签的词按词频（frq/bnc 取较小的非零排名）定级：(排名上限, 等级)，超出最后一档 → 超纲
 FREQ_BANDS = [(3000, 0), (6000, 3), (10000, 4), (15000, 5), (25000, 6)]
+# 既没有考试标签、也没有词频名次的词（cannot、a.m.）：牛津 3000 或柯林斯 ≥2 星算基础，柯林斯 1 星算考研
+COLLINS_BASIC = 2
+COLLINS_ONE_LEVEL = 4
+MAX_SENSE_LINES = 4      # 本书小词典每个词头最多几行释义（每行一个词性）
+# spaCy 词性 → ECDICT 词性前缀，按优先级分组：先找第一组，找不到再找下一组
+UPOS_TAGS: dict[str, tuple[tuple[str, ...], ...]] = {
+    'VERB': (('v.', 'vt.', 'vi.'),),
+    'AUX': (('aux.',), ('v.', 'vt.', 'vi.')),
+    'NOUN': (('n.',),), 'PROPN': (('n.',),),
+    'ADJ': (('a.', 'adj.'),),
+    'ADV': (('adv.',),),
+    'ADP': (('prep.',),),
+    'CCONJ': (('conj.',),), 'SCONJ': (('conj.',),),
+    'PRON': (('pron.',),),
+    'DET': (('art.', 'a.'),),
+    'NUM': (('num.',),),
+    'INTJ': (('int.', 'interj.'),),
+}
 _POS_RE = re.compile(r'^([a-z]+\.(?:/[a-z]+\.)*)\s*')
 _DOMAIN_RE = re.compile(r'^\[[^\]]*\]\s*')
 _SENSE_SEP = re.compile(r'(,\s*|，|；)')
@@ -33,6 +51,8 @@ class Entry:
     frq: int
     bnc: int
     exchange: str
+    oxford: int = 0      # 1 = 牛津 3000 核心词
+    collins: int = 0     # 柯林斯星级 1~5，0 = 没有
 
 
 def freq_level(rank: int) -> int:
@@ -49,6 +69,25 @@ def _int(v) -> int:
     return int(v) if v.isdigit() else 0
 
 
+def _cut(s: str, max_len: int) -> str:
+    return s if len(s) <= max_len else s[:max_len - 1] + '…'
+
+
+def line_tags(line: str) -> set[str]:
+    """一行释义开头的词性前缀（'n./v. 希望' → {'n.', 'v.'}）；没有前缀返回空集。"""
+    m = _POS_RE.match(line)
+    return set(m.group(1).split('/')) if m else set()
+
+
+def best_sense(lines: list[str], upos: str) -> int:
+    """和 spaCy 词性对得上的那一行释义的序号；都对不上（或没有词性）返回 0，即照原来的行序。"""
+    for tier in UPOS_TAGS.get(upos, ()):
+        for i, line in enumerate(lines):
+            if line_tags(line) & set(tier):
+                return i
+    return 0
+
+
 def build_db(csv_path, db_path) -> int:
     """CSV → SQLite。键是小写词形；大小写重复时保留本身就是小写的那条（truth 优先于 Truth）。"""
     db_path = Path(db_path)
@@ -57,17 +96,19 @@ def build_db(csv_path, db_path) -> int:
         tmp.unlink()
     con = sqlite3.connect(tmp)
     con.execute('CREATE TABLE d (k TEXT PRIMARY KEY, word TEXT, phonetic TEXT, translation TEXT, '
-                'tag TEXT, frq INTEGER, bnc INTEGER, exchange TEXT)')
-    sql = ('INSERT INTO d VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(k) DO UPDATE SET word=excluded.word, '
+                'tag TEXT, frq INTEGER, bnc INTEGER, exchange TEXT, oxford INTEGER, collins INTEGER)')
+    sql = ('INSERT INTO d VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(k) DO UPDATE SET word=excluded.word, '
            'phonetic=excluded.phonetic, translation=excluded.translation, tag=excluded.tag, frq=excluded.frq, '
-           'bnc=excluded.bnc, exchange=excluded.exchange WHERE excluded.word = excluded.k')
+           'bnc=excluded.bnc, exchange=excluded.exchange, oxford=excluded.oxford, collins=excluded.collins '
+           'WHERE excluded.word = excluded.k')
     n = 0
     batch: list[tuple] = []
     with open(csv_path, encoding='utf-8', newline='') as f:
         for r in csv.DictReader(f):
             w = r['word'] or ''
             batch.append((w.lower(), w, r['phonetic'] or '', r['translation'] or '', r['tag'] or '',
-                          _int(r['frq']), _int(r['bnc']), r['exchange'] or ''))
+                          _int(r['frq']), _int(r['bnc']), r['exchange'] or '', _int(r.get('oxford')),
+                          _int(r.get('collins'))))
             if len(batch) >= 5000:
                 con.executemany(sql, batch)
                 n += len(batch)
@@ -109,6 +150,11 @@ class Dictionary:
         self.con = sqlite3.connect(Path(db_path).resolve().as_uri() + '?mode=ro', uri=True, check_same_thread=False)
         self._cache: dict[str, Entry | None] = {}
         self._lock = threading.Lock()
+        cols = {r[1] for r in self.con.execute('PRAGMA table_info(d)')}
+        # v1.3 之前建的库没有 oxford、collins 两列：照旧规则定级（没名次 = 超纲），由命令行提示重建
+        self.legacy = not {'oxford', 'collins'} <= cols
+        self._cols = ('word, phonetic, translation, tag, frq, bnc, exchange'
+                      + (', 0, 0' if self.legacy else ', oxford, collins'))
 
     def close(self) -> None:
         self.con.close()
@@ -118,9 +164,9 @@ class Dictionary:
         if k in self._cache:
             return self._cache[k]
         with self._lock:
-            row = self.con.execute('SELECT word, phonetic, translation, tag, frq, bnc, exchange FROM d WHERE k=?',
-                                   (k,)).fetchone()
-        e = None if row is None else Entry(row[0], row[1], row[2], tuple(row[3].split()), row[4], row[5], row[6])
+            row = self.con.execute(f'SELECT {self._cols} FROM d WHERE k=?', (k,)).fetchone()
+        e = None if row is None else Entry(row[0], row[1], row[2], tuple(row[3].split()), row[4], row[5], row[6],
+                                           row[7] or 0, row[8] or 0)
         self._cache[k] = e
         return e
 
@@ -173,18 +219,43 @@ class Dictionary:
         if lv:
             return min(lv)
         ranks = [r for r in (e.frq, e.bnc) if r > 0]
-        return freq_level(min(ranks)) if ranks else BEYOND
+        if ranks:
+            return freq_level(min(ranks))
+        if e.oxford or e.collins >= COLLINS_BASIC:
+            return 0
+        return COLLINS_ONE_LEVEL if e.collins == 1 else BEYOND
 
-    def short_def(self, key: str, max_len: int = 60) -> str:
+    def senses(self, key: str, limit: int = MAX_SENSE_LINES) -> list[str]:
+        """紧凑后的释义行（每行带词性前缀、最多 4 个义项），按词典原来的行序，最多 limit 行。"""
         e = self.entry(key)
         if e is None:
-            return ''
+            return []
         lines = [x.strip() for x in re.split(r'\\n|\n', e.translation)]
         lines = [x for x in lines if x and not x.startswith('[网络]')]
         plain = [x for x in lines if not _DOMAIN_RE.match(x)]    # 专业领域行（[医] …）优先丢掉
-        out = [self._compact(x) for x in (plain or lines)[:2]]
-        s = '；'.join(x for x in out if x)
-        return s if len(s) <= max_len else s[:max_len - 1] + '…'
+        return [c for c in (self._compact(x) for x in (plain or lines)) if c][:limit]
+
+    def short_def(self, key: str, max_len: int = 60) -> str:
+        return _cut('；'.join(self.senses(key, limit=2)), max_len)
+
+    def dict_def(self, key: str, max_len: int = 60) -> str:
+        """本书小词典里的释义：最多 4 行（每行超长截断），用换行连接；网页弹窗按词性挑行。"""
+        return '\n'.join(_cut(x, max_len) for x in self.senses(key))
+
+    def common_def(self, key: str, upos: str = '', max_len: int = 40) -> str:
+        """熟词僻义候选后面附的「常用义」：词性对得上的那一行在前，再跟原来的下一行，最多两行。"""
+        lines = self.senses(key)
+        if not lines:
+            return ''
+        i = best_sense(lines, upos)
+        return _cut('；'.join(([lines[i]] + lines[:i] + lines[i + 1:])[:2]), max_len)
+
+    def polysemous(self, key: str) -> bool:
+        """有多个义项：至少 2 行释义，或者 1 行里至少 4 个义项。"""
+        lines = self.senses(key)
+        if len(lines) != 1:
+            return len(lines) >= 2
+        return len(_SENSE_SEP.split(_POS_RE.sub('', lines[0]))) // 2 + 1 >= 4
 
     @staticmethod
     def _compact(line: str) -> str:

@@ -90,7 +90,24 @@ ECDICT_ROWS = [
     ('he is', '', '他是', '', 0, 0, ''),
     ('such a', '', '这样的', '', 0, 0, ''),
     ('to be', '', '将来的', '', 0, 0, ''),
+    # v1.3：没有名次的词靠牛津 3000 / 柯林斯星级定级（星级见 ECDICT_STARS）；多词性的词按词性挑行；缩写；单字母
+    ('cannot', '', 'aux. 无法, 不能', '', 0, 0, ''),
+    ('a.m.', '', '上午, 午前', '', 0, 0, ''),
+    ('e.g.', '', '举例来说', '', 0, 0, ''),
+    ('U.S.', '', '美国\\n[经] 美国', '', 0, 0, ''),
+    ('perchance', '', 'adv. 或许, 偶然', '', 0, 0, ''),
+    ('can', 'kæn', 'vt. 装罐\\nn. 罐头, 容器\\naux. 能, 可以\\n[计] 作废字符', 'zk gk toefl', 35, 37, ''),
+    ('address', "ə'dres", 'n. 住址, 演说, 举止, 灵巧, 求爱\\nvt. 发表(演说或讲话), 对付, 写地址\\n[计] 地址, 寻址',
+     'zk gk cet4', 1522, 1028, 'd:addressed/p:addressed/3:addresses/i:addressing'),
+    ('addressed', '', '', '', 0, 0, '0:address/1:p/1:d'),
+    ('say', 'sei', 'vt. 说, 讲, 念\\nvi. 说, 讲\\nn. 意见, 发言权', 'zk gk', 32, 19, 'p:said/d:said'),
+    ('house', 'haus', 'n. 房子, 住宅, 家庭, 议院\\nvt. 给…房子住', 'zk gk', 200, 210, ''),
+    ('quickly', "'kwikli", 'adv. 快速地', 'zk gk', 900, 950, ''),
+    ('m', '', '[计] 尾数, 主要', '', 34055, 4442, ''),
 ]
+# 柯林斯星级、牛津 3000（只列有的）：word → (collins, oxford)
+ECDICT_STARS = {'cannot': ('', '1'), 'a.m.': ('2', ''), 'e.g.': ('2', ''), 'perchance': ('1', ''), 'can': ('2', '1'),
+                'address': ('4', '1'), 'say': ('5', '1'), 'house': ('5', '1')}
 
 
 def write_ecdict_csv(path) -> None:
@@ -99,7 +116,21 @@ def write_ecdict_csv(path) -> None:
         w.writerow(['word', 'phonetic', 'definition', 'translation', 'pos', 'collins', 'oxford', 'tag',
                     'bnc', 'frq', 'exchange', 'detail', 'audio'])
         for word, ph, tr, tag, bnc, frq, ex in ECDICT_ROWS:
-            w.writerow([word, ph, '', tr, '', '', '', tag, bnc, frq, ex, '', ''])
+            collins, oxford = ECDICT_STARS.get(word, ('', ''))
+            w.writerow([word, ph, '', tr, '', collins, oxford, tag, bnc, frq, ex, '', ''])
+
+
+def write_legacy_db(path):
+    """v1.3 之前的建库方式：没有 oxford、collins 两列（用来测旧库兼容）。"""
+    import sqlite3
+    con = sqlite3.connect(path)
+    con.execute('CREATE TABLE d (k TEXT PRIMARY KEY, word TEXT, phonetic TEXT, translation TEXT, '
+                'tag TEXT, frq INTEGER, bnc INTEGER, exchange TEXT)')
+    con.executemany('INSERT OR IGNORE INTO d VALUES (?,?,?,?,?,?,?,?)',
+                    [(w.lower(), w, ph, tr, tag, frq, bnc, ex) for w, ph, tr, tag, bnc, frq, ex in ECDICT_ROWS])
+    con.commit()
+    con.close()
+    return path
 
 
 IDS = re.compile(r'^\[(c\d+-p\d+)\]$', re.M)

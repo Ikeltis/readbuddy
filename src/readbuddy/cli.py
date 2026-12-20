@@ -74,6 +74,9 @@ def cmd_translate(a, data: Path) -> int:
 
 
 def _translate(a, data: Path, dic: Dictionary) -> int:
+    if dic.legacy:
+        print('提示：词库是旧版（缺牛津 3000 和柯林斯星级），cannot 这类没有词频名次的词会被当成超纲；'
+              '运行 python -m readbuddy fetch-dict 重建（已下载的文件不会重新下载）', file=sys.stderr)
     ranks = load_list(data / 'phrase-list.tsv')
     if not ranks:
         print(f'提示：没有短语表 {data / "phrase-list.tsv"}，候选短语只用 ECDICT 和句法分析、短语级别全靠 AI；'
