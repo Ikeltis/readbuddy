@@ -112,13 +112,13 @@ def test_match_verb_gap_and_particle(dic):
 
 
 def test_match_phrase_list_and_contraction():
-    idx = PhraseIndex({'there are': 165, "i'm afraid": 3947, 'at last': 2173})
+    idx = PhraseIndex({'there are': 3165, "i'm afraid": 3947, 'at last': 3173})
     h = hits("I'm afraid there are many men. At last he left.", idx)
     assert ("I'm afraid", "i'm afraid", 'list') in h and ('there are', 'there are', 'list') in h
     assert ('At last', 'at last', 'list') in h
     doc = get_nlp()('At last he left.')
-    assert [c.rank for s in doc.sents for c in find_phrases(s, idx)] == [2173]
-    assert idx.rank('There are') == 165 and idx.rank("I’m afraid") == 3947 and idx.rank('in want of') == 0
+    assert [c.rank for s in doc.sents for c in find_phrases(s, idx)] == [3173]
+    assert idx.rank('There are') == 3165 and idx.rank("I’m afraid") == 3947 and idx.rank('in want of') == 0
 
 
 def test_analyze_fills_phrases(dic):
@@ -166,7 +166,7 @@ def test_select_phrases_dedup_and_limit():
 
 
 def test_ecdict_function_word_filter(dic):
-    idx = PhraseIndex({'such a': 1000}, dic)
+    idx = PhraseIndex({'such a': 4000}, dic)
     kept = ['have no objection to', 'be delighted with', 'at last', 'as soon as', 'in want of']
     for ph in kept:
         ws = split_words(ph)
@@ -178,7 +178,7 @@ def test_ecdict_function_word_filter(dic):
 
 
 def test_verb_gap_only_for_object_particle(dic):
-    idx = PhraseIndex({'have to': 107}, dic)
+    idx = PhraseIndex({'have to': 4107}, dic)
     h = hits('I have no objection to it.', idx)
     assert not [x for x in h if x[1] == 'have to']
     assert ('have no objection to', 'have no objection to', 'ecdict') in h
@@ -187,6 +187,20 @@ def test_verb_gap_only_for_object_particle(dic):
     assert [c.lemma for c in select_phrases(p)] == ['have no objection to']
     assert not [x for x in hits('Pray give over thinking of it.', idx) if x[1] == 'give of']
     assert ('put it down', 'put down', 'ecdict') in hits('He put it down.', idx)
+
+
+def test_verb_gap_needs_true_particle(dic):
+    idx = PhraseIndex({'have to': 4107, 'take as': 4000, 'ask for': 4001}, dic)
+    for text, bad in [('He was taking beauty as a gift.', 'take as'), ('She asked her for money.', 'ask for'),
+                      ('I have no horses to ride.', 'have to')]:
+        assert not [x for x in hits(text, idx) if x[1] == bad], text
+    assert ('put it down', 'put down', 'ecdict') in hits('He put it down.', idx)
+
+
+def test_basic_level_list_phrases_not_candidates():
+    idx = PhraseIndex({'at last': 3000, 'at all': 3001})
+    assert [x[1] for x in hits('At last he left, not at all sad.', idx)] == ['at all']
+    assert idx.rank('at last') == 3000                           # 名次仍可查
 
 
 def test_select_phrases_ranks_by_word_count():
@@ -214,12 +228,14 @@ def test_matching_independent_of_hash_seed(dic_path):
             'from readbuddy.model import Para\n'
             'from readbuddy.nlp import get_nlp\n'
             'from readbuddy.phrases import PhraseIndex, find_phrases, select_phrases\n'
-            "ranks = {'there are': 165, 'there be': 9, 'at last': 2173, 'have to': 107}\n"   # are 的写法和原形都命中
-            'idx = PhraseIndex(ranks, Dictionary(sys.argv[1]))\n'
+            "ranks = {'there are': 3165, 'there be': 3009, 'at last': 3173, 'have to': 4107}\n"   # are 的写法和原形都命中
+            'dic = Dictionary(sys.argv[1])\n'
+            'idx = PhraseIndex(ranks, dic)\n'
             "doc = get_nlp()('At last she was fond of him, took possession of it and put it down; there are men.')\n"
             'cs = [c for s in doc.sents for c in find_phrases(s, idx)]\n'
             'print([(c.start, c.end, c.lemma, c.src) for c in cs])\n'
-            "print([(c.start, c.lemma) for c in select_phrases(Para(id='p', en=doc.text, phrases=cs))])\n")
+            "print([(c.start, c.lemma) for c in select_phrases(Para(id='p', en=doc.text, phrases=cs))])\n"
+            'dic.close()\n')
     outs = [subprocess.run([sys.executable, '-c', code, str(dic_path)], capture_output=True, text=True, check=True,
                            env={**os.environ, 'PYTHONHASHSEED': seed}).stdout for seed in ('1', '2')]
     assert outs[0] == outs[1] and 'be fond of' in outs[0]

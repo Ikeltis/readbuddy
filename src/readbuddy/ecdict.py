@@ -112,6 +112,9 @@ class Dictionary:
         self._cache: dict[str, Entry | None] = {}
         self._lock = threading.Lock()
 
+    def close(self) -> None:
+        self.con.close()
+
     def entry(self, word: str) -> Entry | None:
         k = word.lower()
         if k in self._cache:

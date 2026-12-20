@@ -16,4 +16,6 @@ def dic_path(tmp_path):
 
 @pytest.fixture
 def dic(dic_path):
-    return Dictionary(dic_path)
+    d = Dictionary(dic_path)
+    yield d
+    d.close()

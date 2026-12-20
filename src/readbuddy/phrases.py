@@ -8,7 +8,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from .ecdict import Dictionary
+from .ecdict import Dictionary, freq_level
 from .model import Para, PhraseCand
 
 PHRASE_LIST_URL = ('https://www.norbertschmitt.co.uk/_files/ugd/5f2482_63c555de9e3f4c09af4170ba051b3bbe.doc'
@@ -31,7 +31,6 @@ FUNCTION_WORDS = frozenset(_BE | _HAVE | _DO | _MODALS | _PRONOUNS | _ARTICLES |
     'not', 'no', 'so', 'such', 'than', 'there', 'here', 'what', 'which', 'who', 'whom', 'whose', 'all', 'some', 'any',
     'each', 'every'})
 _WEAK_FIRST = frozenset(_BE | _HAVE | _DO | _MODALS | _PRONOUNS | _ARTICLES)   # 这些词开头的两词条（have been）不要
-_PARTICLE_POS = {'ADP', 'ADV', 'PART'}
 _OBJECT_DEPS = {'dobj', 'dative', 'obj'}
 
 
@@ -143,6 +142,8 @@ class PhraseIndex:
             ws = split_words(ph)
             if len(ws) >= 2:
                 self._rank[ws] = r
+                if freq_level(r) == 0:               # 基础级（名次 ≤3000）永远不显示，不作候选
+                    continue
                 self._list.setdefault(ws[0], {}).setdefault(ws[1], []).append((ws, ph))
         self._ecdict: dict[str, Entries] = {}
 
@@ -178,8 +179,8 @@ def _forms(t) -> tuple[str, ...]:
 
 
 def _is_particle(t, verb) -> bool:
-    """put it down 里的 down：小品词/副词/介词，而且挂在这个动词上。"""
-    return (t.pos_ in _PARTICLE_POS or t.dep_ == 'prt') and t.head.i == verb.i
+    """put it down 里的 down：真小品词（依存 prt）或副词，而且挂在这个动词上；介词（take X as、ask her for）不算。"""
+    return (t.dep_ == 'prt' or t.pos_ == 'ADV') and t.head.i == verb.i
 
 
 def _gap_ok(skipped: list) -> bool:
