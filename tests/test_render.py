@@ -276,3 +276,13 @@ def test_reader_word_popup_orders_senses():
     from importlib import resources
     js = resources.files('readbuddy').joinpath('assets', 'reader.js').read_text('utf-8')
     assert "split('\\n')" in js and 'w.dataset.s' in js and 'lines.slice(0, 3)' in js and 'esc(x)' in js
+
+
+def test_shelf_link_only_in_web_mode(tmp_path):
+    render_book(sample_book(), tmp_path / 'off', 'pride')
+    assert 'class="shelf"' not in (tmp_path / 'off' / 'c1.html').read_text('utf-8')
+    render_book(sample_book(), tmp_path / 'web', 'pride', shelf='../../../')
+    for name in ('c1.html', 'index.html'):
+        assert '<a class="shelf" href="../../../" hidden>← 返回书架</a>' in (tmp_path / 'web' / name).read_text('utf-8')
+    js = (tmp_path / 'web' / 'assets' / 'reader.js').read_text('utf-8')
+    assert "location.protocol === 'http:'" in js

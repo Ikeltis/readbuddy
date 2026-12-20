@@ -189,7 +189,13 @@ def _para_href(cur: Chapter, ch: Chapter, pid: str) -> str:
     return f'#{pid}' if ch.id == cur.id else f'{ch.id}.html#{pid}'
 
 
-def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, Para]] | None = None) -> str:
+def shelf_link(shelf: str) -> str:
+    """网页模式的「返回书架」链接：先隐藏，reader.js 在 http(s) 下才显示（用 file:// 打开下载的 zip 时不显示）。"""
+    return f'<a class="shelf" href="{esc(shelf)}" hidden>← 返回书架</a>' if shelf else ''
+
+
+def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, Para]] | None = None,
+                 shelf: str = '') -> str:
     ch = book.chapters[i]
     paras = para_index(book) if paras is None else paras
     rows: list[str] = []
@@ -254,7 +260,8 @@ def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, 
     ch_title = ch.title_zh or ch.title
     return (_head(f'{ch_title} · {book.title}', slug)
             + '<body>\n'
-            f'<nav class="toc" id="toc" aria-label="目录"><h2>目 录</h2><a href="index.html">书名页</a>{"".join(toc_links)}</nav>\n'
+            f'<nav class="toc" id="toc" aria-label="目录">{shelf_link(shelf)}<h2>目 录</h2><a href="index.html">书名页</a>'
+            f'{"".join(toc_links)}</nav>\n'
             '<header class="bar">\n'
             '  <button class="iconbtn" id="tocBtn" title="目录" aria-label="目录" aria-controls="toc" aria-expanded="false">☰</button>\n'
             f'  <div class="title" lang="en">{esc(book.title)}<small lang="zh-CN">{esc(ch_title)}</small></div>\n'
@@ -276,17 +283,18 @@ def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, 
             '<script src="assets/dict.js"></script>\n<script src="assets/reader.js"></script>\n</body>\n</html>\n')
 
 
-def index_html(book: Book, slug: str) -> str:
+def index_html(book: Book, slug: str, shelf: str = '') -> str:
     items = ''.join(f'<li><a href="{c.id}.html"><span class="en-t" lang="en">{esc(c.title)}</span>'
                     f'<span class="zh-t">{esc(c.title_zh)}</span></a></li>' for c in book.chapters)
     return (_head(book.title, slug)
-            + '<body>\n<main class="index">\n'
+            + f'<body>\n<main class="index">\n{shelf_link(shelf)}'
             f'<h1 lang="en">{esc(book.title)}</h1><div class="author" lang="en">{esc(book.author)}</div>\n'
             '<a id="resume" href="#" hidden>▶ 继续阅读</a>\n'
             f'<ol>{items}</ol>\n</main>\n<script src="assets/reader.js"></script>\n</body>\n</html>\n')
 
 
-def render_book(book: Book, out_dir, slug: str) -> Path:
+def render_book(book: Book, out_dir, slug: str, shelf: str = '') -> Path:
+    """shelf：阅读页回书架的相对链接（网页模式）；空 = 离线模式，不加这个链接。"""
     out = Path(out_dir)
     (out / 'assets').mkdir(parents=True, exist_ok=True)
     for name in ('reader.css', 'reader.js'):
@@ -296,6 +304,6 @@ def render_book(book: Book, out_dir, slug: str) -> Path:
     (out / 'assets' / 'dict.js').write_text(f'window.RB_DICT={dict_json};\n', encoding='utf-8')
     paras = para_index(book)
     for i, ch in enumerate(book.chapters):
-        (out / f'{ch.id}.html').write_text(chapter_html(book, i, slug, paras), encoding='utf-8')
-    (out / 'index.html').write_text(index_html(book, slug), encoding='utf-8')
+        (out / f'{ch.id}.html').write_text(chapter_html(book, i, slug, paras, shelf), encoding='utf-8')
+    (out / 'index.html').write_text(index_html(book, slug, shelf), encoding='utf-8')
     return out

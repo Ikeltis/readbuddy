@@ -50,5 +50,6 @@ def estimate(book: Book, settings: LLMSettings, names: int = 0, titles: int = 0)
             'output_tokens': int(heavy_out + light_out), 'model': settings.model_heavy,
             'model_light': settings.model_light, 'light_priced': light_priced,
             'cost_usd': None if cost is None else round(cost, 2),
+            'cost_exact': None if cost is None else round(cost, 6),      # 不四舍五入到分：网页按章累加用
             'cost_low': None if cost is None else round(cost * (1 - SPREAD), 2),
             'cost_high': None if cost is None else round(cost * (1 + SPREAD), 2)}

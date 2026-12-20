@@ -7,23 +7,16 @@ import json
 import os
 import re
 import sys
-import time
 from pathlib import Path
-
-from pydantic import BaseModel
 
 from .cost import estimate
 from .ecdict import Dictionary, fetch
-from .enrich import finalize
-from .epub import Epub, EpubError
-from .extract import extract
-from .glossary import build_glossary, locate_names, translate_titles
+from .epub import EpubError
 from .llm import LLMError, LLMSettings, make_llm
 from .model import Book
-from .nlp import analyze
-from .phrases import PhraseIndex, fetch_list, load_list, unify_phrase_levels
+from .phrases import fetch_list
+from .pipeline import ping, prepare, run, title_count
 from .render import render_book
-from .translate import translate_book
 
 
 def data_dir() -> Path:
@@ -81,22 +74,26 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     if dic.legacy:
         print('提示：词库是旧版（缺牛津 3000 和柯林斯星级），cannot 这类没有词频名次的词会被当成超纲；'
               '运行 python -m readbuddy fetch-dict 重建（已下载的文件不会重新下载）', file=sys.stderr)
-    ranks = load_list(data / 'phrase-list.tsv')
-    if not ranks:
-        print(f'提示：没有短语表 {data / "phrase-list.tsv"}，候选短语只用 ECDICT 和句法分析、短语级别全靠 AI；'
-              f'运行 python -m readbuddy fetch-dict 可以补上', file=sys.stderr)
-    phrases = PhraseIndex(ranks, dic)
-    book, images = extract(Epub.load(a.epub))
-    chosen = book.chapters
-    if a.chapters:
-        chosen = [book.chapters[i] for i in parse_chapters(a.chapters, len(book.chapters))]
-    if not chosen:
-        raise EpubError('没有找到要翻译的正文章节')
-    print(f'《{book.title}》共 {len(book.chapters)} 章（本次翻译 {len(chosen)} 章），正在分析英文…', file=sys.stderr)
-    cands = analyze(book, phrases)          # 专名预扫看全书：试译几章和整本跑出来的术语表（也就是缓存键）一致
+    chosen_ids: list[str] = []
+
+    def parsed(book: Book, has_list: bool) -> None:
+        if not has_list:
+            print(f'提示：没有短语表 {data / "phrase-list.tsv"}，候选短语只用 ECDICT 和句法分析、短语级别全靠 AI；'
+                  f'运行 python -m readbuddy fetch-dict 可以补上', file=sys.stderr)
+        chosen = book.chapters
+        if a.chapters:
+            chosen = [book.chapters[i] for i in parse_chapters(a.chapters, len(book.chapters))]
+        if not chosen:
+            raise EpubError('没有找到要翻译的正文章节')
+        chosen_ids[:] = [ch.id for ch in chosen]
+        print(f'《{book.title}》共 {len(book.chapters)} 章（本次翻译 {len(chosen)} 章），正在分析英文…', file=sys.stderr)
+
+    prep = prepare(a.epub, data, dic, on_parsed=parsed)
+    book = prep.book
+    chosen = [ch for ch in book.chapters if ch.id in chosen_ids]
     settings = LLMSettings.from_env()
-    titles = sum(1 + bool(ch.subtitle) for ch in book.chapters)       # 术语表、标题都按全书翻
-    print_estimate(estimate(book.model_copy(update={'chapters': chosen}), settings, names=len(cands), titles=titles))
+    print_estimate(estimate(book.model_copy(update={'chapters': chosen}), settings, names=len(prep.cands),
+                            titles=title_count(book)))
     if a.dry_run:
         for name, reason in book.skipped_docs:
             print(f'  跳过 {name}：{reason}', file=sys.stderr)
@@ -119,31 +116,14 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
         if answer.strip().lower() not in ('y', 'yes'):
             print('已取消', file=sys.stderr)
             return 0
-    t0 = time.time()
     llm = make_llm(settings, data / 'llm-cache')
-    print('统一专名译名、翻译章节标题…', file=sys.stderr)
-    book.glossary = build_glossary(book, cands, llm)
-    translate_titles(book, llm)
-    book.chapters = chosen
-    locate_names(book)
-    print('翻译正文…', file=sys.stderr)
-    report = translate_book(book, llm, dic, settings.max_workers)
-    unify_phrase_levels(book, phrases)      # 各章并行翻完后，按全书顺序统一短语级别
-    finalize(book, dic)
-
     slug = book_slug(a.epub, book.title)
     out = Path(a.out) if a.out else Path('out') / slug
-    (out / 'images').mkdir(parents=True, exist_ok=True)
-    used = {p.src for ch in book.chapters for p in ch.paras if p.kind == 'image'}
-    for src, blob in images.items():
-        if src in used:
-            (out / src).write_bytes(blob)
-    book.slug = slug
-    book.save(out / 'book.json')
-    render_book(book, out, slug)
-
+    res = run(prep, out, out / 'book.json', chosen_ids, llm, dic, slug=slug, workers=settings.max_workers,
+              merge=False, log=lambda s: print(s, file=sys.stderr))
+    report = res.report
     u = llm.usage
-    summary = {'seconds': round(time.time() - t0), 'usage': u.to_dict(), 'pending': report.pending,
+    summary = {'seconds': res.seconds, 'usage': u.to_dict(), 'pending': report.pending,
                'suspect': report.suspect, 'blocked': report.blocked}
     (out / 'report.json').write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding='utf-8')
     print(f'完成：用时 {summary["seconds"]} 秒；调用 {u.calls} 次（缓存命中 {u.cached}）；'
@@ -173,17 +153,9 @@ def cmd_render(a) -> int:
 
 
 def cmd_ping() -> int:
-    class Pong(BaseModel):
-        ok: bool
-    settings = LLMSettings.from_env()
-    t0 = time.time()
-    r = make_llm(settings, None).ask('light', '按要求回答。', '请回答 ok=true。', Pong, max_tokens=1000, use_cache=False)
-    if r is None:
-        print('模型没有给出有效回答（可能被拒答或输出格式不对）', file=sys.stderr)
-        return 1
-    print(f'{"连接正常" if r and r.ok else "有回应但结果不对"}：{settings.model_light} @ '
-          f'{settings.effective_base_url}，{time.time() - t0:.1f} 秒', file=sys.stderr)
-    return 0 if r and r.ok else 1
+    ok, msg = ping(LLMSettings.from_env(), make_llm)
+    print(msg, file=sys.stderr)
+    return 0 if ok else 1
 
 
 def main(argv=None) -> int:

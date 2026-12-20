@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import sys
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Literal
@@ -327,20 +328,30 @@ def _valid(out: BatchOut | None, batch: list[Para]) -> bool:
 
 
 class Translator:
-    def __init__(self, llm, dic: Dictionary, glossary: dict[str, GlossEntry], report: Report):
+    def __init__(self, llm, dic: Dictionary, glossary: dict[str, GlossEntry], report: Report,
+                 stop: threading.Event | None = None, progress: Callable[[Chapter, int, int], None] | None = None):
+        """stop：外部的停止标志（网页的「暂停」），置位后当前这一批翻完就停下；
+        progress(章, 第几批, 共几批)：每批翻完回调一次（可能从多个线程同时调用）。"""
         self.llm, self.dic, self.glossary, self.report = llm, dic, glossary, report
         self._lock = threading.Lock()
         self._stop = threading.Event()             # 任何一章出错就置位，其余章节在下一批前停下
+        self.user_stop = stop
+        self.progress = progress
+
+    def halted(self) -> bool:
+        return self._stop.is_set() or (self.user_stop is not None and self.user_stop.is_set())
 
     def translate_chapter(self, ch: Chapter) -> None:
         batches = make_batches([p for p in ch.paras if p.kind == 'text'])
         context: list[Para] = []
         for i, batch in enumerate(batches, 1):
-            if self._stop.is_set():
+            if self.halted():
                 return
             self._run(batch, context)
             context = batch[-CONTEXT_PARAS:]
             print(f'  {ch.id} {ch.title[:24]}：{i}/{len(batches)}', file=sys.stderr)
+            if self.progress is not None:
+                self.progress(ch, i, len(batches))
 
     def _apply(self, p: Para, o: ParaOut) -> None:
         p.zh = o.zh.strip()
@@ -371,7 +382,7 @@ class Translator:
                 break                              # 缓存里的整批回复不合格 = 上次已经重问过又拆开了：直接拆，走缓存
         if len(batch) > 1:
             for p in batch:
-                if self._stop.is_set():
+                if self.halted():
                     return
                 self._run([p], context)
             return
@@ -383,9 +394,11 @@ class Translator:
                 self.report.blocked.append(p.id)
 
 
-def translate_book(book, llm, dic: Dictionary, workers: int) -> Report:
+def translate_book(book, llm, dic: Dictionary, workers: int, stop: threading.Event | None = None,
+                   progress: Callable[[Chapter, int, int], None] | None = None) -> Report:
+    """翻译 book.chapters 里的所有章节（各章并行）。stop、progress 见 Translator。"""
     report = Report()
-    t = Translator(llm, dic, book.glossary, report)
+    t = Translator(llm, dic, book.glossary, report, stop=stop, progress=progress)
 
     def run(ch: Chapter) -> None:
         try:

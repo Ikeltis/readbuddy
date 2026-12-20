@@ -36,3 +36,9 @@ def test_estimate_cache_reads_and_unknown_prices():
 def test_estimate_flags_unpriced_light_model():
     assert estimate(_book(), LLMSettings(model_heavy='claude-sonnet-5-5', model_light='no-such-model'))['light_priced'] is False
     assert estimate(_book(), LLMSettings(model_heavy='claude-sonnet-5-5', model_light='claude-haiku-5-5'))['light_priced']
+
+
+def test_estimate_exact_cost_for_summing():
+    e = estimate(_book(), LLMSettings(model_heavy='claude-sonnet-5-5', model_light='claude-haiku-5-5'))
+    assert e['cost_exact'] == round(e['cost_exact'], 6) and abs(e['cost_exact'] - e['cost_usd']) < 0.005
+    assert estimate(_book(), LLMSettings(provider='openai', model_heavy='x'))['cost_exact'] is None

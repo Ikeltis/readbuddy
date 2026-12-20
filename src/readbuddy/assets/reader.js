@@ -56,6 +56,10 @@
     applyLevel(+level.value);
   }
 
+  // ---- 网页模式：「返回书架」只在通过书搭子网页服务打开时显示（file:// 打开下载的 zip 时不显示）----
+  if (location.protocol === 'http:' || location.protocol === 'https:') $$('a.shelf').forEach(a => { a.hidden = false; });
+
+
   // ---- 目录抽屉 ----
   const toc = $('#toc'), tocBtn = $('#tocBtn');
   function setToc(open, refocus) {

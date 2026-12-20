@@ -463,3 +463,29 @@ def test_make_note_drops_word_notes_with_dots(dic):
         assert make_note(p, NoteOut(text=text, lemma=text, kind='word', gloss='美国', rare=rare, level=3), [], dic) is None
     n = make_note(p, NoteOut(text='at 7 p.m.', lemma='at 7 p.m.', kind='phrase', gloss='晚上七点', level=2), [], dic)
     assert n is not None and n.kind == 'phrase'
+
+
+def test_translate_book_stop_and_progress(dic):
+    import threading
+    book = Book(title='T', chapters=[Chapter(id=f'c{n}', title='x', paras=[para(f'c{n}-p1', EN1)]) for n in (1, 2)])
+    stop = threading.Event()
+    seen = []
+
+    def resp(t, c, s, u):
+        stop.set()                                     # 第一批翻译过程中按了暂停
+        return batch_out(IDS.findall(c))
+    translate_book(book, FakeLLM(resp), dic, workers=1, stop=stop, progress=lambda ch, i, n: seen.append((ch.id, i, n)))
+    assert [p.status for ch in book.chapters for p in ch.paras] == ['ok', 'new']   # 当前这一批翻完才停
+    assert seen == [('c1', 1, 1)]
+
+
+def test_translator_stop_skips_split_retries(dic):
+    import threading
+    stop = threading.Event()
+    ch = Chapter(id='c1', title='I', paras=[para('c1-p1', EN1), para('c1-p2', EN1)])
+
+    def resp(t, c, s, u):
+        stop.set()
+        return None                                    # 整批不合格 → 本来要拆开逐段重问
+    Translator(FakeLLM(resp), dic, {}, Report(), stop=stop).translate_chapter(ch)
+    assert [p.status for p in ch.paras] == ['new', 'new']
