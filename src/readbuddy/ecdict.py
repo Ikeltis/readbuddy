@@ -242,12 +242,14 @@ class Dictionary:
         """本书小词典里的释义：最多 4 行（每行超长截断），用换行连接；网页弹窗按词性挑行。"""
         return '\n'.join(_cut(x, max_len) for x in self.senses(key))
 
-    def common_def(self, key: str, upos: str = '', max_len: int = 40) -> str:
-        """熟词僻义候选后面附的「常用义」：词性对得上的那一行在前，再跟原来的下一行，最多两行。"""
+    def common_def(self, key: str, upos: str = '', max_len: int = 40, one_line: bool = False) -> str:
+        """熟词僻义候选后面附的「常用义」：词性对得上的那一行在前，再跟原来的下一行，最多两行；one_line 只给词性对得上的那一行。"""
         lines = self.senses(key)
         if not lines:
             return ''
         i = best_sense(lines, upos)
+        if one_line:
+            return _cut(lines[i], max_len)
         return _cut('；'.join(([lines[i]] + lines[:i] + lines[i + 1:])[:2]), max_len)
 
     def polysemous(self, key: str) -> bool:

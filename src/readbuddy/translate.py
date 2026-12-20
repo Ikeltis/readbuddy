@@ -21,6 +21,9 @@ CONTEXT_PARAS = 2
 MIN_NOTE_LEVEL = 2
 MAX_RARE = 12                                  # 每段最多几个熟词僻义候选
 RARE_UPOS = ('VERB', 'NOUN', 'ADJ', 'ADV')     # 熟词僻义候选只看实词，按这个顺序排（动词优先）
+RARE_COMMON_LEN = 20                           # 提示词里每个熟词僻义候选的常用义最多几个字（只给一行）
+RARE_STOP = frozenset('be have do go get make say take come see know give put let seem become tell think look want '
+                      'use find keep'.split())     # 超高频动词不列为候选（按词头比）；let=出租 之类靠模型自己补
 MAX_TOKENS = 16000
 CJK = re.compile(r'[\u3400-\u9fff]')
 
@@ -35,7 +38,7 @@ SYSTEM = """你在把一本英文书翻译成中英对照的学习版，读者�
 【词条 notes】每段的 notes 包括四部分：
 1. 程序列出的「候选难词」：每个都给出在本句中的语境释义。kind=word；text 照抄原文里的形式（如 acknowledged）；lemma 用原形；pos 用 n./v./adj./adv./prep./conj. 等缩写；gloss 简短（不超过 15 字，可用分号隔开两个近义）。候选难词就算是某个短语的一部分，也照样单独给出，程序会把它挂到短语下面。
 2. 程序列出的「候选短语」（写法：原文里的样子（原形））：逐个给出语境释义。kind=phrase；text 照抄原文里的样子；lemma 照抄括号里的原形，没有括号就照抄 text。如果某个候选在这里只是字面意思、不构成短语（例如 at last 只表示「在最后」），就不要收录。
-3. 程序列出的「熟词僻义候选」（写法：原文里的样子（常用：词典里的常用义））：逐个判断这个词在本句里用的是不是常用义。是常用义的，什么都不用输出；不是的（例如 addressed her 是「对她说话」，不是「发表演说」），作为熟词僻义词条输出：kind=word，rare=true，text 照抄原文，lemma 用原形，gloss 写语境释义，并按下面的标准给 level。
+3. 程序列出的「熟词僻义候选」（写法：原文里的样子（常用：词典里的常用义））：逐个判断这个词在本句里用的是不是常用义。是常用义的，什么都不用输出；不是的（例如 addressed her 是「对她说话」，不是「发表演说」），作为熟词僻义词条输出：kind=word，rare=true，text 照抄原文，lemma 用原形，gloss 写语境释义，pos 同第 1 条，并按下面的标准给 level。
 4. 你补充的（每段 0~3 条）：
    - 候选里没有的短语、习语、固定搭配：kind=phrase，text 必须是原文里逐字出现的片段（如 putting down roots），lemma 写原形（put down roots）。文学化、有时代感的表达（如 chaise and four、I dare say）是补充的重点；
    - 熟词僻义候选以外、常见词在这里的生僻用法（如 let=出租、return=回答）：kind=word，rare=true。
@@ -147,12 +150,12 @@ def rare_candidates(p: Para, dic: Dictionary, phrases: list[PhraseCand] | None =
         if upos not in RARE_UPOS or len(word) == 1 or any(a <= s < b for a, b in skip):
             continue
         key = dic.resolve(word, lem.get(s))
-        if key is None or key in seen or dic.level(key) > 1 or not dic.polysemous(key):
+        if key is None or key in seen or key in RARE_STOP or dic.level(key) > 1 or not dic.polysemous(key):
             continue
         seen.add(key)
         found.append((RARE_UPOS.index(upos), s, word, key, upos))
     found.sort(key=lambda x: (x[0], x[1]))
-    return [(w, k, dic.common_def(k, u)) for _, _, w, k, u in found[:limit]]
+    return [(w, k, dic.common_def(k, u, RARE_COMMON_LEN, one_line=True)) for _, _, w, k, u in found[:limit]]
 
 
 def phrase_label(en: str, c: PhraseCand) -> str:
