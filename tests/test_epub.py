@@ -34,3 +34,24 @@ def test_not_zip(tmp_path):
     bad.write_bytes(b'nope')
     with pytest.raises(EpubError):
         Epub.load(bad)
+
+
+def test_corrupt_member_is_epuberror(tmp_path):
+    p = make_epub(tmp_path / 'a.epub', {'a.xhtml': '<p>Hello world, here is some text.</p>'}, [])
+    data = p.read_bytes()
+    i = data.index(b'Hello world')
+    p.write_bytes(data[:i] + b'J' + data[i + 1:])               # 存储模式：改一个字节 → CRC 校验失败
+    with pytest.raises(EpubError, match='EPUB'):
+        Epub.load(p)
+
+
+def test_zlib_error_is_epuberror(tmp_path, monkeypatch):
+    import zipfile
+    import zlib
+    p = make_epub(tmp_path / 'a.epub', {'a.xhtml': '<p>Hi.</p>'}, [])
+
+    def boom(self, *a, **kw):
+        raise zlib.error('Error -3 while decompressing data')
+    monkeypatch.setattr(zipfile.ZipFile, 'read', boom)
+    with pytest.raises(EpubError):
+        Epub.load(p)

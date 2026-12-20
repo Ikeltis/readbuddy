@@ -130,3 +130,19 @@ def test_toc_label_with_caption_cleaned(tmp_path):
                   [('He rode a black horse. CHAPTER III.', 'text.xhtml#ch3')])
     book, _ = extract(Epub.load(p))
     assert [c.title for c in book.chapters] == ['CHAPTER III.']
+
+
+def test_spine_item_missing_from_zip_is_epuberror(tmp_path):
+    import zipfile
+
+    import pytest
+
+    from readbuddy.epub import EpubError
+    src = make_epub(tmp_path / 'a.epub', {'a.xhtml': '<p>Hi there.</p>', 'b.xhtml': '<p>Gone.</p>'}, [])
+    dst = tmp_path / 'b.epub'
+    with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, 'w') as zo:
+        for info in zi.infolist():
+            if info.filename != 'OEBPS/b.xhtml':
+                zo.writestr(info, zi.read(info))
+    with pytest.raises(EpubError, match='b.xhtml'):
+        extract(Epub.load(dst))

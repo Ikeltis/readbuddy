@@ -190,3 +190,25 @@ def test_slug_falls_back_to_path_hash(env, monkeypatch, tmp_path):
     assert cli.main(['translate', str(epub), '-o', str(out), '--yes']) == 0
     h = hashlib.sha1(str(epub.resolve()).encode()).hexdigest()[:8]
     assert Book.load(out / 'book.json').slug == f'book-{h}'
+
+
+@pytest.mark.parametrize('content', ['{not json', '{"chapters": 3}', '\xff'])
+def test_render_invalid_book_json_is_friendly(tmp_path, capsys, content):
+    p = tmp_path / 'book.json'
+    p.write_bytes(content.encode('latin-1') if content == '\xff' else content.encode())
+    assert cli.main(['render', str(p)]) == 1
+    err = capsys.readouterr().err
+    assert '错误：book.json 无法读取：' in err and 'Traceback' not in err
+
+
+def test_translate_missing_spine_item_is_friendly(env, tmp_path, capsys):
+    import zipfile
+    src = make_epub(tmp_path / 'a.epub', {'a.xhtml': '<p>Hi there.</p>', 'b.xhtml': '<p>Gone.</p>'}, [])
+    dst = tmp_path / 'b.epub'
+    with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, 'w') as zo:
+        for info in zi.infolist():
+            if info.filename != 'OEBPS/b.xhtml':
+                zo.writestr(info, zi.read(info))
+    assert cli.main(['translate', str(dst), '--dry-run']) == 1
+    err = capsys.readouterr().err
+    assert '错误：' in err and 'Traceback' not in err

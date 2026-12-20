@@ -127,7 +127,12 @@ def cmd_translate(a, data: Path) -> int:
 
 def cmd_render(a) -> int:
     path = Path(a.book_json)
-    book = Book.load(path)
+    try:
+        book = Book.load(path)
+    except (ValueError, OSError) as e:          # 含 pydantic ValidationError（坏 JSON / 字段不对）、编码错误
+        msg = ' '.join(str(e).split())
+        print(f'错误：book.json 无法读取：{msg[:300]}', file=sys.stderr)
+        return 1
     out = Path(a.out) if a.out else path.parent
     render_book(book, out, book.slug or slugify(out.name))
     print(f'网页：{out / "index.html"}', file=sys.stderr)

@@ -7,6 +7,7 @@ from __future__ import annotations
 import posixpath
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from html.entities import name2codepoint
 from urllib.parse import unquote
@@ -72,15 +73,19 @@ class Epub:
     def load(cls, path) -> 'Epub':
         try:
             z = zipfile.ZipFile(path)
-        except (zipfile.BadZipFile, FileNotFoundError, IsADirectoryError) as e:
+        except (zipfile.BadZipFile, OSError) as e:
             raise EpubError(f'不是有效的 EPUB：{e}') from e
         files: dict[str, bytes] = {}
-        for info in z.infolist():
-            if info.is_dir():
-                continue
-            if info.flag_bits & 0x1:
-                raise EpubError(f'条目已加密（可能有 DRM）：{info.filename}')
-            files[info.filename] = z.read(info)
+        with z:
+            for info in z.infolist():
+                if info.is_dir():
+                    continue
+                if info.flag_bits & 0x1:
+                    raise EpubError(f'条目已加密（可能有 DRM）：{info.filename}')
+                try:
+                    files[info.filename] = z.read(info)
+                except (zipfile.BadZipFile, zlib.error, OSError, EOFError, NotImplementedError) as e:
+                    raise EpubError(f'EPUB 文件已损坏，读不出 {info.filename}：{e}') from None
         return cls(files)
 
     def _find_opf(self) -> str:
@@ -106,7 +111,7 @@ class Epub:
     def tree(self, path: str) -> etree._Element:
         if path not in self._trees:
             if path not in self.files:
-                raise KeyError(path)
+                raise EpubError(f'EPUB 里缺少文件：{path}（OPF 里列了，但包里没有）')
             self._trees[path] = parse_xml(self.files[path])
         return self._trees[path]
 
