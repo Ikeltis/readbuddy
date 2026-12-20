@@ -1,4 +1,5 @@
 """测试用的工具：构造 EPUB、假的大模型、ECDICT 小样本。"""
+import csv
 import zipfile
 from pathlib import Path
 
@@ -41,8 +42,6 @@ def make_epub(path: Path, docs: dict[str, str], toc: list[tuple[str, str]], titl
     return path
 
 
-import csv
-
 # word, phonetic, translation, tag, bnc, frq, exchange（和真 ECDICT 一样，释义里的换行是字面的 \n）
 ECDICT_ROWS = [
     ('truth', 'tru:θ', 'n. 真理；事实', 'zk gk cet4', 1000, 900, 's:truths'),
@@ -65,6 +64,9 @@ ECDICT_ROWS = [
     ('good', 'gud', 'adj. 好的', 'zk gk', 80, 90, ''),
     ('aback', "ə'bæk", 'adv. 向后地；朝后地', '', 11826, 12786, ''),
     ('universal', '', 'a. 宇宙的, 全世界的, 普遍的, 一般的, 普通的, 全体的\\n[医] 通用的', '', 900, 1000, ''),
+    ('hastily', '', 'adv. 不耐烦, 忍受不了, 急躁, [表]急欲, 迫切', '', 0, 0, ''),
+    ('generic', '', 'n. [医] 通用的, 万能的', '', 0, 0, ''),
+    ('wordy', '', 'n. 一二三四五六七八九十, 甲乙丙丁戊己庚辛壬癸, 子丑寅卯辰巳午未申酉, 天地玄黄宇宙洪荒', '', 0, 0, ''),
 ]
 
 

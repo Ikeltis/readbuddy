@@ -88,7 +88,7 @@ class Dictionary:
     def __init__(self, db_path):
         if not Path(db_path).exists():
             raise FileNotFoundError(f'找不到词库 {db_path}，请先运行：python -m readbuddy fetch-dict')
-        self.con = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True, check_same_thread=False)
+        self.con = sqlite3.connect(Path(db_path).resolve().as_uri() + '?mode=ro', uri=True, check_same_thread=False)
         self._cache: dict[str, Entry | None] = {}
         self._lock = threading.Lock()
 
@@ -122,7 +122,8 @@ class Dictionary:
                 continue
             if not e.translation:
                 base = self.base_form(cand)
-                if base and self.entry(base) is not None and self.entry(base).translation:
+                be = self.entry(base) if base else None
+                if be is not None and be.translation:
                     return base
                 continue
             return cand.lower()
@@ -160,10 +161,12 @@ class Dictionary:
         m = _POS_RE.match(line)
         pos, rest = (m.group(1) + ' ', line[m.end():]) if m else ('', line)
         parts = _SENSE_SEP.split(rest)    # [义, 分隔符, 义, …]
-        kept = []
-        for i in range(0, min(len(parts), 7), 2):
-            if parts[i].strip():
-                kept.append((parts[i - 1] if i else '', parts[i].strip()))
+        senses = [(parts[i - 1] if i else '', parts[i].strip()) for i in range(0, len(parts), 2)]
+        senses = [(sep, _DOMAIN_RE.sub('', t).strip(), bool(_DOMAIN_RE.match(t))) for sep, t in senses]
+        senses = [x for x in senses if x[1]]    # 逐条去领域标签、丢空义项
+        # 取前 4 条：无标签的义项优先，名额没满再用带标签的补，最后仍按原顺序
+        order = [i for i, x in enumerate(senses) if not x[2]] + [i for i, x in enumerate(senses) if x[2]]
+        kept = [senses[i][:2] for i in sorted(order[:4])]
         # 保留原分隔符（；表示义项组分界），逗号统一成全角
         body = ''.join((('，' if sep.startswith(',') else sep) if j else '') + t for j, (sep, t) in enumerate(kept))
         return pos + body

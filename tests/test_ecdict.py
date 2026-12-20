@@ -30,6 +30,8 @@ def test_resolve(dic):
 def test_short_def_and_phonetic(dic):
     assert dic.short_def('fortune') == 'n. 财富；运气'     # [网络] 行被去掉
     assert dic.short_def('universal') == 'a. 宇宙的，全世界的，普遍的，一般的'
+    assert dic.short_def('hastily') == 'adv. 不耐烦，忍受不了，急躁，迫切'    # 逐条去领域标签，不占义项名额
+    assert dic.short_def('generic') == 'n. 通用的，万能的'
     assert dic.phonetic('truth') == '/tru:θ/'
     assert dic.phonetic('okay') == ''
     assert dic.short_def('zzzz') == ''
@@ -38,3 +40,8 @@ def test_short_def_and_phonetic(dic):
 def test_missing_db(tmp_path):
     with pytest.raises(FileNotFoundError):
         Dictionary(tmp_path / 'none.db')
+
+
+def test_short_def_truncates(dic):
+    s = dic.short_def('wordy', max_len=20)
+    assert len(s) == 20 and s.endswith('…')
