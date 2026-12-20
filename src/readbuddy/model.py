@@ -1,0 +1,73 @@
+"""book.json 的数据模型。①~④ 步的全部结果都在这里，⑤ 只读它生成网页。"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+# 英文单词：字母开头，可带撇号（don't、Bennet's）。连字符、数字处断开。
+WORD_RE = re.compile(r"[A-Za-z]+(?:[''][A-Za-z]+)*")
+
+
+class Note(BaseModel):
+    """一条难词/短语词条。start 是在段落 en 里的字符偏移，由程序定位（不信 AI 给的位置）。"""
+    text: str                      # 原文里的样子（putting down roots）
+    start: int
+    lemma: str                     # 词头：单词用词典原形，短语用 AI 给的原形（put down roots）
+    kind: Literal['word', 'phrase']
+    level: int                     # 2~7，见 ecdict.LEVEL_NAMES
+    gloss: str                     # 语境释义
+    pos: str = ''
+    key: bool = False              # 重点表达（必有 usage 和例句）
+    rare: bool = False             # 熟词僻义
+    usage: str = ''
+    example_en: str = ''
+    example_zh: str = ''
+
+
+class NameRef(BaseModel):
+    text: str
+    start: int
+    ref: str                       # Book.glossary 的键
+
+
+class Para(BaseModel):
+    id: str                        # c{n}-p{m}
+    kind: Literal['text', 'image'] = 'text'
+    en: str = ''
+    zh: str = ''
+    src: str = ''                  # kind=image：输出目录里的相对路径（images/xxx.png）
+    notes: list[Note] = []
+    names: list[NameRef] = []
+    sents: list[tuple[int, int]] = []   # 句子起止偏移（spaCy 断句），留给第二版长难句解析
+    lem: list[tuple[int, str]] = []     # [单词起始偏移, 词典词头]，只记和原文小写不同的
+    status: Literal['new', 'ok', 'pending', 'suspect'] = 'new'
+
+
+class Chapter(BaseModel):
+    id: str                        # c{n}
+    title: str
+    title_zh: str = ''
+    paras: list[Para] = []
+
+
+class GlossEntry(BaseModel):
+    zh: str
+    note: str = ''
+
+
+class Book(BaseModel):
+    title: str
+    author: str = ''
+    glossary: dict[str, GlossEntry] = {}
+    chapters: list[Chapter] = []
+    dictionary: dict[str, tuple[str, str]] = {}   # 本书小词典：词头 → (音标, 短释义)
+
+    def save(self, path: str | Path) -> None:
+        Path(path).write_text(self.model_dump_json(indent=1), encoding='utf-8')
+
+    @classmethod
+    def load(cls, path: str | Path) -> 'Book':
+        return cls.model_validate_json(Path(path).read_text(encoding='utf-8'))

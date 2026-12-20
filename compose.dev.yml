@@ -1,0 +1,19 @@
+# 用法：./dev <命令>，例如 ./dev pytest -q
+name: readbuddy-dev
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.dev
+    image: readbuddy-dev
+    user: "1000:1000"
+    volumes:
+      - .:/app
+    working_dir: /app
+    environment:
+      - ANTHROPIC_BASE_URL
+      - ANTHROPIC_AUTH_TOKEN
+      - ANTHROPIC_API_KEY
+    env_file:
+      - path: .env
+        required: false

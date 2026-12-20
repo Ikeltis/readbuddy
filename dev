@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# 在开发容器里跑命令：./dev pytest -q ；./dev python -m readbuddy translate books/x.epub
+exec docker compose -f "$(dirname "$0")/compose.dev.yml" run --rm dev "$@"
