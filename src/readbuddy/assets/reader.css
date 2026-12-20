@@ -4,15 +4,21 @@
   --font-zh: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
   --fs: 19px;
 }
-[data-theme="paper"] { --bg:#F7F3EA; --panel:#EFE9DC; --ink:#23201B; --zh:#47423A; --muted:#857D70; --rule:#E2DACB; --accent:#A23B2A; --tint:rgba(162,59,42,.10); }
-[data-theme="white"] { --bg:#FFFFFF; --panel:#F4F4F2; --ink:#1E1E1E; --zh:#444444; --muted:#7E7E7E; --rule:#E6E6E6; --accent:#A23B2A; --tint:rgba(162,59,42,.08); }
-[data-theme="night"] { --bg:#1A1917; --panel:#24231F; --ink:#E4DFD4; --zh:#BCB5A7; --muted:#8C8578; --rule:#34322D; --accent:#E2836B; --tint:rgba(226,131,107,.16); }
+[data-theme="paper"] { --bg:#F7F3EA; --panel:#EFE9DC; --ink:#23201B; --zh:#47423A; --muted:#6F685C; --rule:#E2DACB; --accent:#A23B2A; --tint:rgba(162,59,42,.10); }
+[data-theme="white"] { --bg:#FFFFFF; --panel:#F4F4F2; --ink:#1E1E1E; --zh:#444444; --muted:#6B6B6B; --rule:#E6E6E6; --accent:#A23B2A; --tint:rgba(162,59,42,.08); }
+[data-theme="night"] { --bg:#1A1917; --panel:#24231F; --ink:#E4DFD4; --zh:#BCB5A7; --muted:#9A9285; --rule:#34322D; --accent:#E2836B; --tint:rgba(226,131,107,.16); }
+/* 次要文字 --muted 在底色和面板上都 ≥4.5:1；夜间让滚动条和原生控件也变暗 */
+[data-theme="paper"], [data-theme="white"] { color-scheme: light; }
+[data-theme="night"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 html { background: var(--bg); color: var(--ink); font-size: var(--fs); }
 body { margin: 0; font-family: var(--font-zh); -webkit-font-smoothing: antialiased; }
 button, select { font: inherit; color: inherit; }
 a { color: inherit; }
+/* 键盘焦点：只在键盘操作时出现，鼠标点击不出框 */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.v:focus-visible, .pn:focus-visible { outline-offset: 1px; }
 
 /* ---------- 顶栏 ---------- */
 .bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 1rem;
@@ -31,9 +37,10 @@ select { background: var(--bg); border: 1px solid var(--rule); border-radius: 6p
 
 /* ---------- 目录抽屉 ---------- */
 .toc { position: fixed; top: 0; left: 0; bottom: 0; width: 260px; z-index: 30; overflow-y: auto; background: var(--panel);
-  border-right: 1px solid var(--rule); padding: 1.2rem 1rem; transform: translateX(-100%); transition: transform .2s; font-size: 14px; }
-.toc.open { transform: none; box-shadow: 0 0 40px rgba(0,0,0,.15); }
-.toc h3 { margin: 0 0 1rem; font-size: 12px; letter-spacing: .15em; color: var(--muted); }
+  border-right: 1px solid var(--rule); padding: 1.2rem 1rem; transform: translateX(-100%); visibility: hidden; transition: transform .2s, visibility .2s;
+  font-size: 14px; overscroll-behavior: contain; }
+.toc.open { transform: none; visibility: visible; box-shadow: 0 0 40px rgba(0,0,0,.15); }
+.toc h2 { margin: 0 0 1rem; font-size: 12px; letter-spacing: .15em; color: var(--muted); }
 .toc a { display: block; padding: .45rem .5rem; color: var(--muted); text-decoration: none; border-radius: 4px; }
 .toc a.cur { color: var(--ink); background: var(--bg); }
 
@@ -41,13 +48,16 @@ select { background: var(--bg); border: 1px solid var(--rule); border-radius: 6p
 main { max-width: calc(33em + 3em + 15em); margin: 0 auto; padding: 3.5rem 1.5rem 6rem; }
 .chap-head { margin-bottom: 3rem; }
 .chap-head .no { font-family: var(--font-en); color: var(--accent); letter-spacing: .2em; font-size: .7rem; }
-.chap-head h1 { font-family: var(--font-en); font-weight: 400; font-size: 2.1rem; margin: .3rem 0 .2rem; }
+.chap-head h1 { font-family: var(--font-en); font-weight: 400; font-size: 2.1rem; margin: .3rem 0 .2rem; text-wrap: balance; }
 .chap-head .zh-title { color: var(--zh); font-size: 1rem; }
 
 .row { display: grid; grid-template-columns: minmax(0, 33em) 15em; column-gap: 3em; margin-bottom: 2.1rem; scroll-margin-top: 4.5rem; }
 .row.img { display: block; max-width: 33em; }
 .row.img figure { margin: 0; }
-.row.img img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+/* 大插图不超过约七成屏高，保持比例居中；纸色下白底线稿融进纸面，夜间压低亮度免得刺眼 */
+.row.img img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; margin: 0 auto; }
+[data-theme="paper"] .row.img img { mix-blend-mode: multiply; }
+[data-theme="night"] .row.img img { filter: brightness(.82); }
 .en { font-family: var(--font-en); font-size: 1.12rem; line-height: 1.62; margin: 0; hyphens: auto; }
 .zh { margin: .35rem 0 0; color: var(--zh); font-family: var(--font-zh); font-size: .9rem; line-height: 1.85; transition: filter .2s; }
 .zh.pending { color: var(--muted); font-style: italic; }
@@ -124,7 +134,7 @@ table.vocab { width: 100%; border-collapse: collapse; font-size: .82rem; }
 
 /* 书名页 */
 .index { max-width: 40em; padding-top: 4rem; }
-.index h1 { font-family: var(--font-en); font-weight: 400; font-size: 2.2rem; margin: 0; }
+.index h1 { font-family: var(--font-en); font-weight: 400; font-size: 2.2rem; margin: 0; text-wrap: balance; }
 .index .author { color: var(--muted); margin: .4rem 0 2rem; font-family: var(--font-en); }
 .index ol { list-style: none; padding: 0; margin: 0; }
 .index li a { display: flex; gap: 1em; align-items: baseline; padding: .6rem 0; border-bottom: 1px solid var(--rule); text-decoration: none; }
@@ -140,4 +150,9 @@ table.vocab { width: 100%; border-collapse: collapse; font-size: .82rem; }
   .bar { flex-wrap: wrap; gap: .5rem .8rem; }
   .bar .sp { display: none; }
   main { padding-top: 2rem; }
+}
+
+/* 减少动态效果：抽屉不滑动（平滑滚动在 reader.js 里按同一偏好关掉；回到原文的底色淡出不是位移，保留） */
+@media (prefers-reduced-motion: reduce) {
+  .toc { transition: none; }
 }

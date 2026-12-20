@@ -49,7 +49,10 @@ def test_render_book(tmp_path):
     assert len(re.findall(r'class="note( key)?"', c1)) == 2          # fortune 第二次出现不再进边注
     assert c1.count('data-n="c1-p2-n0"') == 1                        # 但正文里仍然高亮
     assert '例句' in c1 and '本章重点表达' in c1 and 'put down roots' in c1
-    assert '（待翻译）' in c1 and '<img src="images/a.png"' in c1
+    assert '（待翻译）' in c1 and '<img src="images/a.png" alt="插图"' in c1
+    assert 'aria-controls="toc" aria-expanded="false"' in c1         # 目录按钮报告开合状态
+    assert '<div class="pop" id="pop" aria-live="polite">' in c1     # 键盘查词后读屏能读到释义
+    assert c1.count('role="group"') == 3
     assert 'href="c2.html"' in c1
     assert '"Mr. Bennet": ["班纳特先生", "父亲"]' in c1
     assert len(re.findall(r'<tr data-lv=', c1)) == 2                 # 词汇表按词头去重

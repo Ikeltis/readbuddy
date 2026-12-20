@@ -94,14 +94,14 @@ def review_html(keys: list[tuple[str, Note]], vocab: dict[str, tuple[str, Note]]
             f'<div class="gl">{esc(n.gloss)}</div><div class="us">{esc(n.usage)}</div>'
             f'<div class="ex-en" lang="en">{esc(n.example_en)}</div><div class="ex-zh">{esc(n.example_zh)}</div></div>'
             for pid, n in keys)
-        h += f'<h2><span>■</span>本章重点表达</h2><div class="cards">{cards}</div>'
+        h += f'<h2><span aria-hidden="true">■</span>本章重点表达</h2><div class="cards">{cards}</div>'
     rows = ''.join(
         f'<tr data-lv="{n.level}"><td lang="en">{esc(n.lemma)}</td>'
         f'<td class="gl">{"<i>" + esc(n.pos) + "</i> " if n.pos else ""}{esc(n.gloss)}</td>'
         f'<td><span class="tag">{LEVEL_NAMES[n.level]}</span></td>'
         f'<td><a class="back" href="#{pid}" aria-label="回到原文">↩</a></td></tr>'
         for pid, n in vocab.values())
-    h += f'<h2><span>■</span>本章词汇 <small id="vcount"></small></h2><table class="vocab">{rows}</table></section>'
+    h += f'<h2><span aria-hidden="true">■</span>本章词汇 <small id="vcount"></small></h2><table class="vocab">{rows}</table></section>'
     return h
 
 
@@ -122,7 +122,7 @@ def chapter_html(book: Book, i: int, slug: str) -> str:
     keys: list[tuple[str, Note]] = []
     for p in ch.paras:
         if p.kind == 'image':
-            rows.append(f'<div class="row img" id="{p.id}"><figure><img src="{esc(p.src)}" alt="" loading="lazy">'
+            rows.append(f'<div class="row img" id="{p.id}"><figure><img src="{esc(p.src)}" alt="插图" loading="lazy">'
                         f'</figure></div>')
             continue
         aside = []
@@ -160,17 +160,17 @@ def chapter_html(book: Book, i: int, slug: str) -> str:
     ch_title = ch.title_zh or ch.title
     return (_head(f'{ch_title} · {book.title}', slug)
             + '<body>\n'
-            f'<nav class="toc" id="toc" aria-label="目录"><h3>目 录</h3><a href="index.html">书名页</a>{"".join(toc_links)}</nav>\n'
+            f'<nav class="toc" id="toc" aria-label="目录"><h2>目 录</h2><a href="index.html">书名页</a>{"".join(toc_links)}</nav>\n'
             '<header class="bar">\n'
-            '  <button class="iconbtn" id="tocBtn" title="目录" aria-label="打开目录">☰</button>\n'
+            '  <button class="iconbtn" id="tocBtn" title="目录" aria-label="目录" aria-controls="toc" aria-expanded="false">☰</button>\n'
             f'  <div class="title" lang="en">{esc(book.title)}<small lang="zh-CN">{esc(ch_title)}</small></div>\n'
             '  <div class="sp"></div>\n'
             f'  <label class="ctl">难度 <select id="level">{opts}</select></label>\n'
-            '  <div class="ctl">中文 <span class="seg" data-group="zh"><button data-v="on">显示</button>'
+            '  <div class="ctl">中文 <span class="seg" data-group="zh" role="group" aria-label="中文"><button data-v="on">显示</button>'
             '<button data-v="blur">模糊</button><button data-v="off">隐藏</button></span></div>\n'
-            '  <div class="ctl">底色 <span class="seg" data-group="theme"><button data-v="paper">纸</button>'
+            '  <div class="ctl">底色 <span class="seg" data-group="theme" role="group" aria-label="底色"><button data-v="paper">纸</button>'
             '<button data-v="white">白</button><button data-v="night">夜</button></span></div>\n'
-            '  <div class="ctl"><span class="seg"><button id="fsDown" aria-label="缩小字号">A−</button>'
+            '  <div class="ctl"><span class="seg" role="group" aria-label="字号"><button id="fsDown" aria-label="缩小字号">A−</button>'
             '<button id="fsUp" aria-label="放大字号">A+</button></span></div>\n'
             '</header>\n<main>\n'
             f'<div class="chap-head"><div class="no">{i + 1:02d}</div><h1 lang="en">{esc(ch.title)}</h1>'
@@ -178,7 +178,7 @@ def chapter_html(book: Book, i: int, slug: str) -> str:
             + '\n'.join(rows) + '\n'
             + review_html(keys, vocab) + '\n'
             f'<nav class="chapnav">{prev_link}{next_link}</nav>\n</main>\n'
-            '<div class="pop" id="pop" role="dialog"></div>\n'
+            '<div class="pop" id="pop" aria-live="polite"></div>\n'
             f'<script>window.RB_CH={data};</script>\n'
             '<script src="assets/dict.js"></script>\n<script src="assets/reader.js"></script>\n</body>\n</html>\n')
 

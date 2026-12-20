@@ -17,7 +17,15 @@
   // ---- 外观设置（全局，所有书共用）----
   function setSeg(group, v) {
     $$(`.seg[data-group="${group}"] button`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
-    if (group === 'zh') { root.dataset.zh = v; $$('.zh.shown').forEach(e => e.classList.remove('shown')); }
+    if (group === 'zh') {
+      root.dataset.zh = v;
+      // 模糊模式下每段译文可用 Tab 聚焦、回车展开；其他模式不占 Tab 位
+      $$('.zh').forEach(e => {
+        e.classList.remove('shown');
+        if (v === 'blur') { e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-expanded', 'false'); }
+        else { e.removeAttribute('tabindex'); e.removeAttribute('role'); e.removeAttribute('aria-expanded'); }
+      });
+    }
     else root.dataset.theme = v;
     set(`rb.${group}`, v);
   }
@@ -48,13 +56,22 @@
   }
 
   // ---- 目录抽屉 ----
-  const toc = $('#toc');
-  $('#tocBtn')?.addEventListener('click', e => { e.stopPropagation(); toc?.classList.toggle('open'); });
+  const toc = $('#toc'), tocBtn = $('#tocBtn');
+  function setToc(open, refocus) {
+    if (!toc || toc.classList.contains('open') === open) return;
+    toc.classList.toggle('open', open);
+    tocBtn?.setAttribute('aria-expanded', String(open));
+    if (open) toc.querySelector('a.cur, a')?.focus({preventScroll: true});
+    else if (refocus) tocBtn?.focus();
+  }
+  tocBtn?.addEventListener('click', e => { e.stopPropagation(); setToc(!toc?.classList.contains('open')); });
 
   // ---- 正文 ↔ 边注联动 ----
   const hot = (id, on) => $$(`[data-n="${id}"]`).forEach(e => e.classList.toggle('hot', on));
   document.addEventListener('mouseover', e => { const t = e.target.closest('.v, .note'); if (t) hot(t.dataset.n, true); });
   document.addEventListener('mouseout', e => { const t = e.target.closest('.v, .note'); if (t) hot(t.dataset.n, false); });
+  document.addEventListener('focusin', e => { const t = e.target.closest('.v'); if (t) hot(t.dataset.n, true); });
+  document.addEventListener('focusout', e => { const t = e.target.closest('.v'); if (t) hot(t.dataset.n, false); });
 
   // ---- 点词弹窗 ----
   const pop = $('#pop');
@@ -62,9 +79,11 @@
     pop.innerHTML = html;
     pop.classList.add('show');
     const r = anchor.getBoundingClientRect();
-    const pw = pop.offsetWidth;
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
     pop.style.left = Math.max(8, Math.min(scrollX + r.left, scrollX + innerWidth - pw - 8)) + 'px';
-    pop.style.top = (scrollY + r.bottom + 6) + 'px';
+    // 下方放不下就翻到词的上方
+    const below = r.bottom + 6 + ph <= innerHeight || r.top - 6 - ph < 0;
+    pop.style.top = (scrollY + (below ? r.bottom + 6 : r.top - 6 - ph)) + 'px';
   }
   const hidePop = () => pop?.classList.remove('show');
   function noteHtml(n, off) {
@@ -84,34 +103,50 @@
       ? `<div class="hw" lang="en">${esc(key)}<span class="ph">${esc(d[0])}</span></div><div>${esc(d[1])}</div><div class="src">词典 · ECDICT</div>`
       : `<div class="hw" lang="en">${esc(raw)}</div><div class="src">词典里没有这个词</div>`;
   }
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 查词：鼠标和键盘共用；返回 true 表示点中了可查的词
+  function lookup(t) {
+    if (!D || !pop) return false;
+    const v = t.closest('.v'), p = t.closest('.pn'), w = t.closest('.w');
+    if (v) { const n = has(D.notes, v.dataset.n) ? D.notes[v.dataset.n] : null; if (n) showPop(v, noteHtml(n, v.classList.contains('off'))); return true; }
+    if (p) {
+      const n = has(D.names, p.dataset.p) ? D.names[p.dataset.p] : null;
+      if (n) showPop(p, `<div class="hw" lang="en">${esc(p.textContent)}</div><div><b>${esc(n[0])}</b>${n[1] ? '　' + esc(n[1]) : ''}</div><div class="src">专有名词 · 全书统一译名</div>`);
+      return true;
+    }
+    if (w) { showPop(w, wordHtml(w)); return true; }
+    return false;
+  }
+  const toggleZh = zh => { zh.classList.toggle('shown'); zh.setAttribute('aria-expanded', String(zh.classList.contains('shown'))); };
   document.addEventListener('click', e => {
     const t = e.target;
-    if (toc && !t.closest('#toc') && !t.closest('#tocBtn')) toc.classList.remove('open');
+    if (toc && !t.closest('#toc') && !t.closest('#tocBtn')) setToc(false);
     const zh = t.closest('.zh');
-    if (zh && root.dataset.zh === 'blur') { zh.classList.toggle('shown'); return; }
+    if (zh && root.dataset.zh === 'blur') { toggleZh(zh); return; }
     const back = t.closest('.back');
     if (back) {
       e.preventDefault();
       const row = document.getElementById(back.getAttribute('href').slice(1));
       if (row) {
-        row.scrollIntoView({behavior: 'smooth', block: 'center'});
+        row.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
         row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
       }
       return;
     }
-    if (!D || !pop) return;
-    const v = t.closest('.v'), p = t.closest('.pn'), w = t.closest('.w');
-    if (v) { const n = has(D.notes, v.dataset.n) ? D.notes[v.dataset.n] : null; if (n) showPop(v, noteHtml(n, v.classList.contains('off'))); return; }
-    if (p) {
-      const n = has(D.names, p.dataset.p) ? D.names[p.dataset.p] : null;
-      if (n) showPop(p, `<div class="hw" lang="en">${esc(p.textContent)}</div><div><b>${esc(n[0])}</b>${n[1] ? '　' + esc(n[1]) : ''}</div><div class="src">专有名词 · 全书统一译名</div>`);
-      return;
-    }
-    if (w) { showPop(w, wordHtml(w)); return; }
+    if (lookup(t)) return;
     if (!t.closest('.pop')) hidePop();
   });
+  // 键盘：只让高亮词和专名进 Tab 顺序（每章几十个）；普通词每章上千个，逐个占 Tab 位反而没法用
+  if (D) $$('.v, .pn').forEach(el => { el.tabIndex = 0; el.setAttribute('role', 'button'); });
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape') { hidePop(); setToc(false, toc?.contains(document.activeElement)); return; }
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    if (t.matches('.zh[tabindex]')) { e.preventDefault(); toggleZh(t); }
+    else if (t.matches('.v[tabindex], .pn[tabindex]')) { e.preventDefault(); lookup(t); }
+  });
   addEventListener('scroll', hidePop, {passive: true});
-  addEventListener('keydown', e => { if (e.key === 'Escape') { hidePop(); toc?.classList.remove('open'); } });
 
   // ---- 阅读进度（按书记）----
   const posKey = `rb.${book}.pos`;
@@ -136,7 +171,8 @@
   if (resume) {
     try {
       const pos = JSON.parse(get(posKey, 'null'));
-      if (pos) { resume.href = `${pos.ch}.html#${pos.p}`; resume.hidden = false; }
+      const ok = x => typeof x === 'string' && /^[\w-]+$/.test(x);
+      if (pos && ok(pos.ch) && ok(pos.p)) { resume.href = `${pos.ch}.html#${pos.p}`; resume.hidden = false; }
     } catch { /* 没有进度 */ }
   }
 })();
