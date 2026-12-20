@@ -62,7 +62,7 @@ class Store:
 
     def path(self, bid: str, name: str = '') -> Path:
         """书目录（或其中的文件）。编号不合法时抛 KeyError；name 只由程序给出，不接受用户输入。"""
-        if not isinstance(bid, str) or not ID_RE.match(bid):
+        if not isinstance(bid, str) or not ID_RE.fullmatch(bid):
             raise KeyError(bid)
         return self.root / bid / name if name else self.root / bid
 
@@ -98,21 +98,26 @@ class Store:
         ep = Epub.load(tmp_epub)
         with self._lock:
             bid = self.new_id(ep.title, filename)
-            os.replace(tmp_epub, self.path(bid, 'source.epub'))
-            cover = ''
-            found = find_cover(ep)
-            if found:
-                cover = f'cover.{found[0]}'
-                self.path(bid, cover).write_bytes(found[1])
-            clean = re.sub(r'[\x00-\x1f/\\]', '_', os.path.basename(filename or 'book.epub'))[:200]
-            meta = new_meta(bid, ep.title or Path(clean).stem, ep.author, clean, cover)
-            self.write_meta(bid, meta)
-            return meta
+            try:
+                os.replace(tmp_epub, self.path(bid, 'source.epub'))
+                cover = ''
+                found = find_cover(ep)
+                if found:
+                    cover = f'cover.{found[0]}'
+                    self.path(bid, cover).write_bytes(found[1])
+                clean = re.sub(r'[\x00-\x1f/\\]', '_', os.path.basename(filename or 'book.epub'))[:200]
+                meta = new_meta(bid, ep.title or Path(clean).stem, ep.author, clean, cover)
+                self.write_meta(bid, meta)
+                return meta
+            except BaseException:
+                shutil.rmtree(self.path(bid), ignore_errors=True)
+                Path(tmp_epub).unlink(missing_ok=True)
+                raise
 
     # ---------- meta.json / JSON 文件 ----------
 
     def _write_json(self, path: Path, obj) -> None:
-        tmp = path.with_name(path.name + '.tmp')
+        tmp = path.with_name(f'{path.name}.{os.getpid()}.{threading.get_ident()}.tmp')
         tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding='utf-8')
         os.replace(tmp, path)
 
@@ -155,13 +160,14 @@ class Store:
             return None
 
     def write_preview(self, bid: str, preview: dict) -> None:
-        self._write_json(self.path(bid, 'preview.json'), preview)
+        with self._lock:
+            self._write_json(self.path(bid, 'preview.json'), preview)
 
     def list(self) -> list[dict]:
         """所有书的 meta，新上传的在前。读不了的目录跳过。"""
         out = []
         for d in self.root.iterdir():
-            if d.is_dir() and ID_RE.match(d.name):
+            if d.is_dir() and ID_RE.fullmatch(d.name):
                 try:
                     out.append(self.read_meta(d.name))
                 except (KeyError, ValueError, OSError):
@@ -199,7 +205,7 @@ class Store:
     def zip_site(self, bid: str) -> bytes | None:
         """site/ 打包成 zip（包里的顶层目录是编号）；不跟随软链接；还没有阅读页时返回 None。"""
         site = self.site_dir(bid)
-        if not (site / 'index.html').is_file():
+        if self.path(bid).is_symlink() or site.is_symlink() or not (site / 'index.html').is_file():
             return None
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -209,5 +215,8 @@ class Store:
                     full = os.path.join(dirpath, f)
                     if os.path.islink(full) or not os.path.isfile(full):
                         continue
-                    z.write(full, f'{bid}/{os.path.relpath(full, site)}')
+                    try:
+                        z.write(full, f'{bid}/{os.path.relpath(full, site)}')
+                    except FileNotFoundError:
+                        continue
         return buf.getvalue()

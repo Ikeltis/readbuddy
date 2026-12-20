@@ -45,7 +45,7 @@ def test_meta_fields_and_update(tmp_path):
     assert [x['id'] for x in s.list()] == [m['id']]
 
 
-@pytest.mark.parametrize('bad', ['', '../x', 'A', 'a/b', 'a_b', '-a', 'a' * 70, 'a..b', None])
+@pytest.mark.parametrize('bad', ['', '../x', 'A', 'a/b', 'a_b', '-a', 'a' * 70, 'a..b', 'a\n', None])
 def test_bad_ids_rejected(tmp_path, bad):
     s = Store(tmp_path / 'data')
     with pytest.raises(KeyError):
@@ -104,3 +104,63 @@ def test_zip_site_skips_symlinks_and_delete(tmp_path):
     assert not s.path(bid).exists() and secret.exists() and s.list() == []
     with pytest.raises(KeyError):
         s.delete(bid)
+
+
+def test_list_skips_newline_id_dir(tmp_path):
+    s = Store(tmp_path / 'data')
+    (s.root / 'a\n').mkdir()
+    (s.root / 'a\n' / 'meta.json').write_text('{"id": "a\\n"}')
+    assert s.list() == []
+
+
+def test_create_failure_cleans_up(tmp_path, monkeypatch):
+    s = Store(tmp_path / 'data')
+    src = make_epub(tmp_path / 'src.epub', DOC, [('One', 'a.xhtml')])
+    tmp = s.root / '.upload-fail.part'
+    tmp.write_bytes(src.read_bytes())
+
+    def boom(*a, **k):
+        raise OSError('disk full')
+    monkeypatch.setattr(s, 'write_meta', boom)
+    with pytest.raises(OSError):
+        s.create(tmp, 'x.epub')
+    assert not tmp.exists()
+    assert list(s.root.iterdir()) == []
+
+
+def test_zip_site_ignores_symlinked_dirs(tmp_path):
+    s = Store(tmp_path / 'data')
+    real = tmp_path / 'outside'
+    (real / 'site').mkdir(parents=True)
+    (real / 'site' / 'index.html').write_text('secret')
+    os.symlink(real, s.root / 'linkbook')                      # 书目录是软链接
+    assert s.zip_site('linkbook') is None
+    m = _upload(s, tmp_path, title='Real')
+    os.symlink(real / 'site', s.path(m['id'], 'site'))         # site/ 是软链接
+    assert s.zip_site(m['id']) is None
+
+
+def test_zip_site_tolerates_vanishing_file(tmp_path, monkeypatch):
+    s = Store(tmp_path / 'data')
+    m = _upload(s, tmp_path, title='Vanish')
+    site = s.path(m['id'], 'site')
+    site.mkdir()
+    (site / 'index.html').write_text('hi')
+    (site / 'gone.html').write_text('x')
+    real = zipfile.ZipFile.write
+
+    def flaky(self, filename, *a, **k):
+        if str(filename).endswith('gone.html'):
+            raise FileNotFoundError(filename)
+        return real(self, filename, *a, **k)
+    monkeypatch.setattr(zipfile.ZipFile, 'write', flaky)
+    data = s.zip_site(m['id'])
+    assert zipfile.ZipFile(io.BytesIO(data)).namelist() == [f"{m['id']}/index.html"]
+
+
+def test_cover_ignores_tampered_meta(tmp_path):
+    s = Store(tmp_path / 'data')
+    m = _upload(s, tmp_path, title='Tamper')
+    (s.root / 'x').write_bytes(b'x')
+    s.update(m['id'], cover='../x')
+    assert s.cover(m['id']) is None
