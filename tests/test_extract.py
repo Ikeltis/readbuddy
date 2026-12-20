@@ -113,3 +113,20 @@ def test_missing_fragment_in_empty_document_ignored(tmp_path):
     p = make_epub(tmp_path / 'b.epub', docs, [('Chapter 2', 'c2.xhtml'), ('Blank', 'blank.xhtml#gone')])
     book, _ = extract(Epub.load(p))
     assert [c.title for c in book.chapters] == ['Chapter 2']
+
+
+def test_clean_title():
+    from readbuddy.extract import _clean_title
+    assert _clean_title('I hope Mr. Bingley will like it. CHAPTER II.') == 'CHAPTER II.'
+    assert _clean_title('He rode a black horse. CHAPTER III.') == 'CHAPTER III.'
+    assert _clean_title('Chapter I.') == 'Chapter I.'
+    assert _clean_title('The Ball') == 'The Ball'
+    assert _clean_title('PRIDE. and PREJUDICE') == 'PRIDE. and PREJUDICE'
+
+
+def test_toc_label_with_caption_cleaned(tmp_path):
+    body = ('<h2 id="ch3">CHAPTER III.</h2><p>Not all that Mrs. Bennet could do.</p>')
+    p = make_epub(tmp_path / 'b.epub', {'text.xhtml': body},
+                  [('He rode a black horse. CHAPTER III.', 'text.xhtml#ch3')])
+    book, _ = extract(Epub.load(p))
+    assert [c.title for c in book.chapters] == ['CHAPTER III.']

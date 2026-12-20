@@ -18,6 +18,17 @@ HEADINGS = {'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}
 TEXT_BLOCKS = HEADINGS | {'p', 'li', 'dt', 'dd', 'pre', 'div', 'blockquote', 'td', 'th', 'figcaption'}
 CONTAINERS = TEXT_BLOCKS | {'section', 'article', 'ul', 'ol', 'dl', 'table', 'thead', 'tbody', 'tr',
                             'figure', 'aside', 'header', 'footer', 'main', 'body', 'hgroup'}
+_MARKER = re.compile(r'(chapter|book|part|letter|volume)\s+([ivxlcdm]+|\d+)\.?\s*$', re.I)
+
+
+def _clean_title(label: str) -> str:
+    """目录标签若是「插图说明 + 章号」（Gutenberg 常见），只留章号。"""
+    m = _MARKER.search(label)
+    if m and label[:m.start()].strip():
+        return m.group(0).strip()
+    return label
+
+
 SKIP_TAGS = {'script', 'style', 'nav', 'head', 'rt', 'rp'}
 SKIP_TYPES = {'toc', 'landmarks', 'page-list', 'loi', 'lot', 'copyright-page', 'cover', 'titlepage',
               'halftitlepage', 'imprint', 'colophon', 'footnote', 'footnotes', 'endnote', 'endnotes',
@@ -149,7 +160,7 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         idx = anchors.get((path, frag), doc_start.get(path)) if frag else doc_start.get(path)
         if idx is None or idx >= len(blocks):
             continue
-        starts[idx] = label or starts.get(idx, '')      # 同一位置有多个目录项（部 + 章）时取后者
+        starts[idx] = _clean_title(label) or starts.get(idx, '')      # 同一位置有多个目录项（部 + 章）时取后者
     if not starts:
         for idx in doc_start.values():
             if idx < len(blocks):
