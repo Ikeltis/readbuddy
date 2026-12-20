@@ -80,13 +80,16 @@ def translate_titles(book: Book, llm) -> None:
         ch.title_zh = by_id.get(ch.id, ch.title_zh)
 
 
-def find_names(en: str, terms: list[str]) -> list[NameRef]:
-    """在原文里找术语表里的专名（区分大小写、整词、互不重叠）。terms 必须按长度降序。"""
+def find_names(en: str, terms: list[str], sents: list[tuple[int, int]] | None = None) -> list[NameRef]:
+    """在原文里找术语表里的专名（区分大小写、整词、互不重叠）。terms 必须按长度降序。
+    给了 sents 时跳过跨句子边界的匹配（没有断句信息就不检查）。"""
     refs: list[NameRef] = []
     taken: list[tuple[int, int]] = []
     for t in terms:
         for m in re.finditer(r'(?<![A-Za-z])' + re.escape(t) + r'(?![A-Za-z])', en):
             s, e = m.span()
+            if sents and not any(a <= s and e <= b for a, b in sents):
+                continue
             if all(e <= a or s >= b for a, b in taken):
                 refs.append(NameRef(text=t, start=s, ref=t))
                 taken.append((s, e))
@@ -98,4 +101,4 @@ def locate_names(book: Book) -> None:
     for ch in book.chapters:
         for p in ch.paras:
             if p.kind == 'text':
-                p.names = find_names(p.en, terms)
+                p.names = find_names(p.en, terms, p.sents)

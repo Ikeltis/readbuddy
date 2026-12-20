@@ -44,3 +44,16 @@ def test_locate_names():
                 chapters=[Chapter(id='c1', title='I', paras=[p, Para(id='c1-p2', kind='image', src='a')])])
     locate_names(book)
     assert [(r.start, r.ref) for r in p.names] == [(5, 'London')]
+
+
+def test_locate_names_skips_cross_sentence_matches():
+    en = 'He sat by the Hill. Then Hill. Street was quiet.'
+    # 术语 "Hill. Street" 跨了句子边界（第二句末 → 第三句首），不该标；单独的 Hill 照标
+    s1, s2 = en.index('Then'), en.index('Street')
+    p = Para(id='c1-p1', en=en, sents=[(0, s1 - 1), (s1, s2 - 1), (s2, len(en))])
+    q = Para(id='c1-p2', en='Hill. Street.')                    # 没有断句信息 → 照旧
+    book = Book(title='P', glossary={'Hill. Street': GlossEntry(zh='希尔街'), 'Hill': GlossEntry(zh='希尔')},
+                chapters=[Chapter(id='c1', title='I', paras=[p, q])])
+    locate_names(book)
+    assert [(r.start, r.ref) for r in p.names] == [(en.index('Hill'), 'Hill'), (en.index('Hill. S'), 'Hill')]
+    assert [r.ref for r in q.names] == ['Hill. Street']
