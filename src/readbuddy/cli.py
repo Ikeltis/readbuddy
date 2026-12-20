@@ -21,7 +21,7 @@ from .glossary import build_glossary, locate_names, translate_titles
 from .llm import LLMError, LLMSettings, make_llm
 from .model import Book
 from .nlp import analyze
-from .phrases import fetch_list
+from .phrases import PhraseIndex, fetch_list, load_list, unify_phrase_levels
 from .render import render_book
 from .translate import translate_book
 
@@ -74,6 +74,11 @@ def cmd_translate(a, data: Path) -> int:
 
 
 def _translate(a, data: Path, dic: Dictionary) -> int:
+    ranks = load_list(data / 'phrase-list.tsv')
+    if not ranks:
+        print(f'提示：没有短语表 {data / "phrase-list.tsv"}，候选短语只用 ECDICT 和句法分析、短语级别全靠 AI；'
+              f'运行 python -m readbuddy fetch-dict 可以补上', file=sys.stderr)
+    phrases = PhraseIndex(ranks, dic)
     book, images = extract(Epub.load(a.epub))
     chosen = book.chapters
     if a.chapters:
@@ -81,7 +86,7 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     if not chosen:
         raise EpubError('没有找到要翻译的正文章节')
     print(f'《{book.title}》共 {len(book.chapters)} 章（本次翻译 {len(chosen)} 章），正在分析英文…', file=sys.stderr)
-    cands = analyze(book)                   # 专名预扫看全书：试译几章和整本跑出来的术语表（也就是缓存键）一致
+    cands = analyze(book, phrases)          # 专名预扫看全书：试译几章和整本跑出来的术语表（也就是缓存键）一致
     settings = LLMSettings.from_env()
     print_estimate(estimate(book.model_copy(update={'chapters': chosen}), settings))
     if a.dry_run:
@@ -107,6 +112,7 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     locate_names(book)
     print('翻译正文…', file=sys.stderr)
     report = translate_book(book, llm, dic, settings.max_workers)
+    unify_phrase_levels(book, phrases)      # 各章并行翻完后，按全书顺序统一短语级别
     finalize(book, dic)
 
     slug = book_slug(a.epub, book.title)

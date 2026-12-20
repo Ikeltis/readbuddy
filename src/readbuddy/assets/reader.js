@@ -52,7 +52,7 @@
   if (level) {
     const lv = get('rb.level', level.value);
     if ([...level.options].some(o => o.value === lv)) level.value = lv;
-    level.addEventListener('change', () => { set('rb.level', level.value); applyLevel(+level.value); });
+    level.addEventListener('change', () => { set('rb.level', level.value); applyLevel(+level.value); hidePop(); });
     applyLevel(+level.value);
   }
 

@@ -5,7 +5,9 @@ from .llm import LLMSettings, price_of
 from .model import Book
 from .translate import make_batches
 
-SYSTEM_TOKENS = 1500     # 系统提示约 1500 token，命中提示缓存后按 0.1 倍计
+SYSTEM_TOKENS = 2100     # 系统提示约 2100 token（含定级标准），命中提示缓存后按 0.1 倍计
+PHRASE_IN_TOKENS = 40    # 每段的候选短语列表
+PHRASE_OUT_TOKENS = 40   # 每段多出来的短语释义
 
 
 def estimate(book: Book, settings: LLMSettings) -> dict:
@@ -13,9 +15,9 @@ def estimate(book: Book, settings: LLMSettings) -> dict:
     chars = sum(len(p.en) for p in paras)
     batches = sum(len(make_batches([p for p in ch.paras if p.kind == 'text'])) for ch in book.chapters)
     en_tokens = chars / 4
-    inp = en_tokens * 1.8 + batches * 150         # 原文 + 上文 + 术语表 + 候选词
+    inp = en_tokens * 1.8 + batches * 150 + len(paras) * PHRASE_IN_TOKENS   # 原文 + 上文 + 术语表 + 候选词和短语
     sys_tok = batches * SYSTEM_TOKENS
-    out = en_tokens * 2.5                         # 译文 + 词条 + 重点表达
+    out = en_tokens * 2.5 + len(paras) * PHRASE_OUT_TOKENS                  # 译文 + 词条 + 重点表达
     price = price_of(settings.model_heavy) if settings.provider == 'anthropic' else None
     cost = None if price is None else (inp * price[0] + sys_tok * price[0] * 0.1 + out * price[1]) / 1e6
     return {'chapters': len(book.chapters), 'paragraphs': len(paras), 'chars': chars, 'batches': batches,

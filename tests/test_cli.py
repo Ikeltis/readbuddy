@@ -229,3 +229,32 @@ def test_fetch_dict_also_fetches_phrase_list(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, 'fetch_list', lambda d: calls.append(('phrases', d)))
     assert cli.main(['fetch-dict']) == 0
     assert calls == [('ecdict', tmp_path / 'd'), ('phrases', tmp_path / 'd')]
+
+
+def test_translate_uses_phrase_list_and_unifies_levels(env, monkeypatch, capsys):
+    tmp_path, epub = env
+    (tmp_path / 'data' / 'phrase-list.tsv').write_text('1352\tput down\t8733\n', encoding='utf-8')
+
+    def resp(tier, content, schema, use_cache):
+        if schema is not BatchOut:
+            return responder(tier, content, schema, use_cache)
+        return BatchOut(paras=[ParaOut(id=i, zh=ZH, notes=[NoteOut(text='putting down', lemma='put down', kind='phrase',
+                                                                   gloss='放下', level=5)])
+                               for i in IDS.findall(content)])
+    llm = FakeLLM(resp)
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: llm)
+    out = tmp_path / 'out'
+    assert cli.main(['translate', str(epub), '-o', str(out), '--yes']) == 0
+    prompts = [c[1] for c in llm.calls if c[2] == 'BatchOut']
+    assert any('候选短语：putting down（put down）' in x for x in prompts)
+    note = Book.load(out / 'book.json').chapters[0].paras[1].notes[0]
+    assert (note.lemma, note.level) == ('put down', 0)              # 词表名次 1352 → 基础，不用 AI 给的 5
+    assert '没有短语表' not in capsys.readouterr().err
+
+
+def test_translate_without_phrase_list_hints(env, monkeypatch, capsys):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(responder))
+    assert cli.main(['translate', str(epub), '-o', str(tmp_path / 'o'), '--yes']) == 0
+    err = capsys.readouterr().err
+    assert '没有短语表' in err and 'fetch-dict' in err
