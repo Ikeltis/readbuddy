@@ -593,3 +593,12 @@ def test_whole_file_links_from_contents_do_not_protect_doc(tmp_path):
     book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('One', 'c1.xhtml')]))
     assert chs == [('One', ['Body.'])]
     assert [n for n, _ in book.skipped_docs] == ['info.xhtml']
+
+
+def test_only_image_files_are_copied(tmp_path):
+    p = make_epub(tmp_path / 'b.epub', {'a.xhtml': '<p>Hello there.</p><p><img src="evil.html"/></p>'
+                                        '<p><img src="ok.png"/></p><p>More text here.</p>'},
+                  [('One', 'a.xhtml')], images={'evil.html': b'<script>alert(1)</script>', 'ok.png': b'PNG'})
+    book, images = extract(Epub.load(p))
+    assert list(images) == ['images/ok.png']
+    assert [q.src for ch in book.chapters for q in ch.paras if q.kind == 'image'] == ['images/ok.png']

@@ -215,3 +215,20 @@ def test_changed_en_in_stored_chapter_stays_new(setup):
     c1 = next(c for c in b2.chapters if c.id == 'c1')
     texts = [q for q in c1.paras if q.kind == 'text']
     assert texts[0].status == 'new' and texts[1].status != 'new'
+
+
+def test_llm_error_saves_finished_chapters_then_raises(setup):
+    from readbuddy.llm import LLMError
+    tmp_path, *_ = setup
+    seen = []
+
+    def resp(tier, content, schema, use_cache):
+        if schema is BatchOut:
+            seen.append(1)
+            if len(seen) == 2:
+                return LLMError('502 网关错误')
+        return responder(tier, content, schema, use_cache)
+    with pytest.raises(LLMError, match='502'):
+        _run(setup, ['c1', 'c2', 'c3'], FakeLLM(resp))
+    assert [c.id for c in Book.load(tmp_path / 'bk' / 'book.json').chapters] == ['c1']
+    assert (tmp_path / 'bk' / 'site' / 'c1.html').exists()

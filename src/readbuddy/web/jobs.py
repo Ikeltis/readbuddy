@@ -25,10 +25,16 @@ from ..epub import EpubError
 from ..llm import LLMError, LLMSettings, make_llm
 from ..phrases import fetch_list
 from ..pipeline import prepare, preview, run
-from .store import Store
+from ..model import Book
+from .store import BUSY, Store
 
 RESUMABLE = ('paused', 'interrupted', 'error')
 DICT_JOB = ''                       # 重建词库任务的 book_id
+NO_DICT = '还没有词库：请在「设置」里点「重建词库」'
+
+
+class NoDictionary(Exception):
+    """词库文件没有或打不开。"""
 
 
 @dataclass
@@ -138,6 +144,15 @@ class JobQueue:
         with self._cv:
             return self._current is not None and self._current.book_id == bid and self._current.stop.is_set()
 
+    def delete_if_idle(self, bid: str, store: Store) -> bool:
+        """这本书没有任务、状态也不是进行中时删掉它，返回 True；忙时不删，返回 False。书不存在抛 KeyError。
+        查忙和删除都在队列锁里：中间不会有任务插进来。"""
+        with self._cv:
+            if self._busy_locked(bid) or store.read_meta(bid).get('status') in BUSY:
+                return False
+            store.delete(bid)
+            return True
+
     def submit_analyze(self, bid: str) -> bool:
         """分析入队；这本书已在排队/进行中或队列已关闭时返回 False（不改 meta）。"""
         with self._cv:
@@ -213,6 +228,8 @@ class JobQueue:
                 self._analyze(job)
             else:
                 self._translate(job)
+        except NoDictionary:
+            self._fail(job, NO_DICT)
         except LLMError as e:
             self._fail(job, f'大模型调用失败：{e}')
         except EpubError as e:
@@ -232,10 +249,25 @@ class JobQueue:
         except (KeyError, FileNotFoundError):
             pass                        # 书在任务进行中被删了
 
+    def _open_dict(self) -> Dictionary:
+        try:
+            return Dictionary(self.data / 'ecdict.db')
+        except Exception as e:  # noqa: BLE001  没有词库或文件坏了
+            raise NoDictionary(str(e)) from e
+
+    def _record_done(self, bid: str) -> None:
+        """出错前已写进 book.json 的章节记进 meta 的 done（网页上显示为已翻）。"""
+        try:
+            book = Book.load(self.store.path(bid, 'book.json'))
+            self.store.update(bid, done={ch.id: sum(1 for p in ch.paras if p.status == 'pending')
+                                         for ch in book.chapters})
+        except (KeyError, ValueError, OSError):
+            pass
+
     def _analyze(self, job: Job) -> None:
         bid = job.book_id
         self.store.update(bid, status='preparing', kind='analyze', message='')
-        dic = Dictionary(self.data / 'ecdict.db')
+        dic = self._open_dict()
         try:
             prep = prepare(self.store.path(bid, 'source.epub'), self.data, dic)
             pv = preview(prep, self.settings_factory())
@@ -248,7 +280,7 @@ class JobQueue:
         bid = job.book_id
         self.store.update(bid, status='preparing', kind='translate', message='', progress={'stage': 'prepare'})
         settings = self.settings_factory()
-        dic = Dictionary(self.data / 'ecdict.db')
+        dic = self._open_dict()
         try:
             prep = prepare(self.store.path(bid, 'source.epub'), self.data, dic)     # spaCy 模型在这个线程里加载
             if job.stop.is_set():
@@ -264,6 +296,9 @@ class JobQueue:
                 res = run(prep, self.store.site_dir(bid), self.store.path(bid, 'book.json'), job.chapters, llm, dic,
                           slug=bid, workers=settings.max_workers, merge=True, web=True, progress=on_progress,
                           stop=job.stop)
+            except LLMError:
+                self._record_done(bid)
+                raise
             finally:
                 try:
                     self.store.add_usage(bid, llm.usage.to_dict())

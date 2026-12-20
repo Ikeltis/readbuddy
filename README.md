@@ -41,6 +41,8 @@ docker compose -f compose.dev.yml build     # 第一次
 在网页上上传 EPUB、看章节清单和费用预估、勾选章节翻译、看进度、暂停或继续、直接阅读，以后再分次补翻。命令行照常可用。
 
 ```bash
+mkdir -p data                       # 第一次启动前先建好（属主要是 uid 1000＝容器里的用户，不是的话 sudo chown 1000 data）；
+                                    # 不建的话 docker 会建成 root 的，服务写不进去
 docker compose up -d --build        # 常驻运行（restart: unless-stopped），dockge 里也可以直接用这个 compose.yml
 ```
 

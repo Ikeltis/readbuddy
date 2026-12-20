@@ -8,6 +8,7 @@ services:
       dockerfile: docker/Dockerfile
     image: readbuddy
     restart: unless-stopped
+    stop_grace_period: 40s                        # 停服务时等正在翻的这一批翻完（任务队列最多等 30 秒）
     ports:
       - "127.0.0.1:8781:8781"
     env_file:
@@ -16,6 +17,7 @@ services:
     volumes:
       - ./data:/data
     environment:
+      - READBUDDY_DATA=/data
       - ANTHROPIC_BASE_URL
       - ANTHROPIC_AUTH_TOKEN
       - ANTHROPIC_API_KEY

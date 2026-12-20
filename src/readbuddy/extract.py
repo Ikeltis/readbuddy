@@ -105,6 +105,7 @@ def _is_subtitle(b: dict) -> bool:
 
 
 MAX_TITLE_PARA_WORDS = 10
+IMAGE_EXTS = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif', 'bmp'}   # 只拷这些图片进阅读页
 
 
 def _title_like(b: dict) -> bool:
@@ -501,6 +502,13 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_an
     flush()
 
 
+def _is_image(path: str, media_types: dict[str, str]) -> bool:
+    """扩展名是常见图片格式，manifest 里写了类型的还得是 image/*（别的文件拷进阅读页会被当网页打开）。"""
+    ext = posixpath.splitext(path)[1].lower().lstrip('.')
+    mt = media_types.get(path, '')
+    return ext in IMAGE_EXTS and (not mt or mt.lower().startswith('image/'))
+
+
 def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
     blocks: list[dict] = []
     anchors: dict[tuple[str, str], int] = {}
@@ -568,6 +576,7 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
     linked: list[tuple[Para, dict]] = []     # 带脚注引用或回链的段落，全书切完后再解析目标
     images: dict[str, bytes] = {}
     names: dict[str, str] = {}               # 包内路径 → 输出相对路径
+    media_types = {i.path: i.media_type for i in ep.manifest()}
     bounds = sorted(starts)
     for i, s in enumerate(bounds):
         e = bounds[i + 1] if i + 1 < len(bounds) else len(blocks)
@@ -603,7 +612,7 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
             pid = f'c{n}-p{len(ch.paras) + 1}'
             if b['kind'] == 'image':
                 data = ep.files.get(b['path'])
-                if data is None:
+                if data is None or not _is_image(b['path'], media_types):
                     continue
                 if b['path'] not in names:
                     base = posixpath.basename(b['path'])

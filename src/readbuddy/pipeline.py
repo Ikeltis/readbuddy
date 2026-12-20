@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic import BaseModel
 
@@ -24,7 +25,7 @@ from .enrich import finalize
 from .epub import Epub, EpubError
 from .extract import extract
 from .glossary import build_glossary, locate_names, translate_titles
-from .llm import LLMSettings, make_llm
+from .llm import LLMError, LLMSettings, make_llm
 from .model import Book, Chapter
 from .nlp import Candidate, analyze
 from .phrases import PhraseIndex, load_list, unify_phrase_levels
@@ -198,11 +199,15 @@ def run(prep: Prepared, site_dir, book_json, chapter_ids: list[str], llm, dic: D
                   'done': count[0], 'total': total, 'usage': llm.usage.to_dict()})   # 锁内发，done 才按序送达
 
     say('翻译正文…')
+    error: LLMError | None = None
     if stop is not None and stop.is_set():      # 术语表/标题期间按了暂停：不开始翻译
         report = Report()
     else:
-        report = translate_book(book.model_copy(update={'chapters': chosen}), llm, dic, workers,
-                                stop=stop, progress=on_batch)
+        try:
+            report = translate_book(book.model_copy(update={'chapters': chosen}), llm, dic, workers,
+                                    stop=stop, progress=on_batch)
+        except LLMError as e:                   # 中途出错：和暂停一样先写下已翻完的章节，再把错误抛出去
+            report, error = Report(), e
     done = [ch.id for ch in chosen if _complete(ch)]
     book.chapters = [backup.get(ch.id, ch) if ch.id in ids and ch.id not in done else ch for ch in book.chapters]
     keep = set(stored_titles) | set(done)
@@ -219,6 +224,8 @@ def run(prep: Prepared, site_dir, book_json, chapter_ids: list[str], llm, dic: D
         site.save(tmp)
         os.replace(tmp, book_json)
         result.book = site
+    if error is not None:
+        raise error
     result.seconds = round(time.time() - t0)
     return result
 
@@ -227,12 +234,12 @@ class _Pong(BaseModel):
     ok: bool
 
 
-def ping(settings: LLMSettings, make=make_llm) -> tuple[bool, str]:
-    """测试大模型连接（轻量模型，不走缓存），返回（是否正常, 中文说明）。"""
+def ping(settings: LLMSettings, make=make_llm, host_only: bool = False) -> tuple[bool, str]:
+    """测试大模型连接（轻量模型，不走缓存），返回（是否正常, 中文说明）。host_only：说明里只写接口的主机名（网页用）。"""
     t0 = time.time()
     r = make(settings, None).ask('light', '按要求回答。', '请回答 ok=true。', _Pong, max_tokens=1000, use_cache=False)
     if r is None:
         return False, '模型没有给出有效回答（可能被拒答或输出格式不对）'
     ok = bool(r.ok)
-    return ok, (f'{"连接正常" if ok else "有回应但结果不对"}：{settings.model_light} @ '
-                f'{settings.effective_base_url}，{time.time() - t0:.1f} 秒')
+    where = (urlparse(settings.effective_base_url).hostname or '') if host_only else settings.effective_base_url
+    return ok, f'{"连接正常" if ok else "有回应但结果不对"}：{settings.model_light} @ {where}，{time.time() - t0:.1f} 秒'

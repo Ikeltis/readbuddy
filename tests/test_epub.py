@@ -71,3 +71,16 @@ def test_oserror_message_has_no_path(tmp_path, monkeypatch):
     with pytest.raises(EpubError) as ei:
         Epub.load(p)
     assert str(tmp_path) not in str(ei.value)
+
+
+def test_decompressed_size_limits(tmp_path, monkeypatch):
+    import readbuddy.epub as epub_mod
+    p = make_epub(tmp_path / 'a.epub', {'a.xhtml': '<p>' + 'Hello world. ' * 200 + '</p>'}, [])
+    Epub.load(p)
+    monkeypatch.setattr(epub_mod, 'MAX_ENTRY', 1000)
+    with pytest.raises(EpubError, match='EPUB 解压后太大'):
+        Epub.load(p)
+    monkeypatch.setattr(epub_mod, 'MAX_ENTRY', 200 * 1024 * 1024)
+    monkeypatch.setattr(epub_mod, 'MAX_TOTAL', 2000)
+    with pytest.raises(EpubError, match='EPUB 解压后太大'):
+        Epub.load(p)

@@ -258,3 +258,46 @@ def test_close_during_translate_pauses_and_blocks_new_jobs(env):
     assert meta['status'] == 'paused' and meta['chapters'] == ['c2', 'c3']
     assert not env.q.submit_analyze(env.bid)                      # 关闭后不再收新任务
     assert env.q.submit_rebuild_dict() is False
+
+
+def test_missing_or_broken_dictionary_says_rebuild(env):
+    for broken in (None, b'not a sqlite database' * 100):
+        db = env.data / 'ecdict.db'
+        db.unlink(missing_ok=True)
+        if broken is not None:
+            db.write_bytes(broken)
+        env.q.submit_analyze(env.bid)
+        env.q.run_pending()
+        meta = env.store.read_meta(env.bid)
+        assert meta['status'] == 'error' and meta['message'] == '还没有词库：请在「设置」里点「重建词库」'
+
+
+def test_delete_if_idle(env):
+    assert env.q.submit_analyze(env.bid)
+    assert env.q.delete_if_idle(env.bid, env.store) is False and env.store.exists(env.bid)
+    env.q.run_pending()
+    env.store.update(env.bid, status='running')                  # 状态还是 BUSY（如重启前）：也不删
+    assert env.q.delete_if_idle(env.bid, env.store) is False
+    env.store.update(env.bid, status='ready')
+    assert env.q.delete_if_idle(env.bid, env.store) is True and not env.store.exists(env.bid)
+    with pytest.raises(KeyError):
+        env.q.delete_if_idle(env.bid, env.store)
+
+
+def test_llm_error_mid_job_keeps_finished_chapters(env):
+    _analyzed(env)
+    seen = []
+
+    def second_fails(tier, content, schema, use_cache):
+        if schema is BatchOut:
+            seen.append(1)
+            if len(seen) == 2:
+                return LLMError('502 网关错误')
+        return web_responder(tier, content, schema, use_cache)
+    env.responder = second_fails
+    env.q.submit_translate(env.bid, ['c1', 'c2'])
+    env.q.run_pending()
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'error' and '502' in meta['message']
+    assert [c.id for c in Book.load(env.store.path(env.bid, 'book.json')).chapters] == ['c1']
+    assert (env.store.site_dir(env.bid) / 'c1.html').exists() and meta['done'] == {'c1': 0}

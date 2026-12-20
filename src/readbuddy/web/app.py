@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from importlib import resources
@@ -25,7 +26,7 @@ from ..llm import LLMError, LLMSettings, make_llm
 from ..pipeline import ping
 from . import pages
 from .jobs import JobQueue
-from .store import BUSY, Store
+from .store import Store
 
 MAX_UPLOAD = 200 * 1024 * 1024
 MULTIPART_SLACK = 64 * 1024                      # multipart 分隔线、表单头等额外字节
@@ -34,7 +35,7 @@ CSRF_HEADER = 'x-requested-with'
 CSRF_VALUE = 'readbuddy'
 LOCAL_HOSTS = {'127.0.0.1', 'localhost', '::1', '[::1]'}
 STATIC = {'web.js': 'text/javascript; charset=utf-8', 'web.css': 'text/css; charset=utf-8'}
-PAGE_SUFFIXES = {'.html', '.css', '.js'}         # 阅读页自己的文件；其余（图片、svg 等）按沙箱发
+PAGE_NAME = re.compile(r'(index|c\d+)\.html')    # 阅读页自己的文件：根目录的这些页面和 assets/ 下的；其余一律按沙箱发
 log = logging.getLogger(__name__)
 
 
@@ -214,6 +215,8 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
     def translate(bid: str, body: TranslateIn):
         meta = meta_or_404(bid)
         pv = or_404(store.read_preview, bid)
+        if pv is None and meta['status'] == 'error':
+            raise HTTPException(409, '分析失败了，请先点「重新分析」')
         if pv is None or meta['status'] == 'preparing':
             raise HTTPException(409, '这本书还在分析，请稍等')
         if jobs.busy(bid):
@@ -244,13 +247,13 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
 
     @app.delete('/api/books/{bid}', status_code=204)
     def delete(bid: str):
-        meta = meta_or_404(bid)
-        if jobs.busy(bid) or meta.get('status') in BUSY:
-            raise HTTPException(409, '这本书正在翻译或排队，请先暂停再删除')
+        meta_or_404(bid)
         try:
-            store.delete(bid)
+            deleted = jobs.delete_if_idle(bid, store)      # 查忙不忙和删除在队列的同一把锁里
         except KeyError:
             raise HTTPException(404, '找不到这本书') from None
+        if not deleted:
+            raise HTTPException(409, '这本书正在翻译或排队，请先暂停再删除')
         return Response(status_code=204)
 
     @app.get('/api/books/{bid}/download')
@@ -296,9 +299,10 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(404, '没有这个文件') from None
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(404, '没有这个文件')
+        rel = target.relative_to(root).parts
         headers = {}
-        if target.suffix.lower() not in PAGE_SUFFIXES:       # 书里带的图片、svg 等：不让它当网页跑脚本
-            headers = {'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff'}
+        if not ((len(rel) == 1 and PAGE_NAME.fullmatch(rel[0])) or (len(rel) == 2 and rel[0] == 'assets')):
+            headers = {'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff'}   # 书里带的文件不当网页跑
         return FileResponse(target, headers=headers)
 
     # ---------- 页面 ----------
@@ -362,10 +366,15 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
     @app.post('/api/settings/test')
     def test_connection():
         try:
-            ok, message = ping(settings_factory(), llm_factory)
+            s = settings_factory()
+        except LLMError as e:
+            return {'ok': False, 'message': str(e)}
+        try:
+            ok, message = ping(s, llm_factory, host_only=True)
         except LLMError as e:
             ok, message = False, str(e)
-        return {'ok': ok, 'message': message}
+        host = urlparse(s.effective_base_url).hostname or ''
+        return {'ok': ok, 'message': message.replace(s.effective_base_url, host)}   # 地址只露主机名（同设置页）
 
     @app.post('/api/settings/rebuild-dict', status_code=202)
     def rebuild_dict():

@@ -25,6 +25,8 @@ NS = {
 XHTML_TYPES = {'application/xhtml+xml'}
 _ENTITY = re.compile(rb'&([A-Za-z][A-Za-z0-9]*);')
 _XML_ENTITIES = {'amp', 'lt', 'gt', 'quot', 'apos'}
+MAX_ENTRY = 200 * 1024 * 1024                   # 单个文件解压后的上限（防 zip 炸弹）
+MAX_TOTAL = 1024 * 1024 * 1024                  # 全部文件解压后的上限
 
 
 class EpubError(Exception):
@@ -82,6 +84,9 @@ class Epub:
             raise EpubError(f'不是有效的 EPUB：{_reason(e)}') from e
         files: dict[str, bytes] = {}
         with z:
+            sizes = [i.file_size for i in z.infolist() if not i.is_dir()]
+            if sum(sizes) > MAX_TOTAL or any(n > MAX_ENTRY for n in sizes):
+                raise EpubError('EPUB 解压后太大')
             for info in z.infolist():
                 if info.is_dir():
                     continue

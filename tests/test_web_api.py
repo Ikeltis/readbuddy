@@ -387,3 +387,64 @@ def test_settings_broken_dictionary(web):
     r = web.get('/api/settings')
     assert r.status_code == 200
     assert r.json()['dict']['ecdict'] is False and r.json()['dict']['needs_rebuild'] is True
+
+
+# ---------- 合并前修补 ----------
+
+def test_read_only_site_pages_and_assets_run_as_pages(web):
+    bid, site = _translated(web)
+    (site / 'images' / 'x.html').write_text('<script>alert(1)</script>')
+    (site / 'sub').mkdir()
+    (site / 'sub' / 'c1.html').write_text('<script>alert(1)</script>')
+    (site / 'evil.js').write_text('alert(1)')
+    for name in ('images/x.html', 'sub/c1.html', 'evil.js', 'images/'):
+        r = web.get(f'/book/{bid}/read/{name}')
+        if r.status_code == 404:
+            continue
+        assert r.headers['content-security-policy'] == 'sandbox', name
+        assert r.headers['x-content-type-options'] == 'nosniff'
+    assert web.get(f'/book/{bid}/read/images/x.html').status_code == 200
+    for name in ('', 'index.html', 'c1.html', 'assets/reader.css', 'assets/reader.js'):
+        r = web.get(f'/book/{bid}/read/{name}')
+        assert r.status_code == 200 and 'content-security-policy' not in r.headers, name
+
+
+def test_connection_message_shows_only_host(web):
+    from readbuddy.llm import LLMError
+    from readbuddy.pipeline import _Pong
+    url = 'https://user:pw@relay.example.com:8443/secret/v1'
+    import dataclasses
+    settings = dataclasses.replace(SETTINGS, base_url=url)
+    import readbuddy.web.app as appmod
+    app = appmod.create_app(web.data, start_worker=False, settings_factory=lambda: settings,
+                            llm_factory=lambda s, c: FakeLLM(lambda *a: _Pong(ok=True)))
+    c = TestClient(app, base_url='http://127.0.0.1:8781', headers=H)
+    r = c.post('/api/settings/test').json()
+    assert r['ok'] and 'relay.example.com' in r['message'] and '/secret' not in r['message'] and 'pw' not in r['message']
+    app = appmod.create_app(web.data, start_worker=False, settings_factory=lambda: settings,
+                            llm_factory=lambda s, c: FakeLLM(lambda *a: LLMError(f'连不上 {url}，请检查网络或接口地址')))
+    c = TestClient(app, base_url='http://127.0.0.1:8781', headers=H)
+    r = c.post('/api/settings/test').json()
+    assert not r['ok'] and 'relay.example.com' in r['message'] and '/secret' not in r['message'] and 'pw' not in r['message']
+
+
+def test_translate_after_failed_analysis_is_409(web):
+    r = _upload(web)
+    bid = r.json()['id']
+    web.app.state.store.update(bid, status='error', message='分析失败')
+    r = web.post(f'/api/books/{bid}/translate', json={'chapters': ['c1']})
+    assert r.status_code == 409 and r.json()['detail'] == '分析失败了，请先点「重新分析」'
+
+
+def test_delete_checks_busy_under_queue_lock(web, monkeypatch):
+    bid = _ready(web)
+    store = web.app.state.store
+    real = store.delete
+    owned = []
+
+    def spy(b):
+        owned.append(web.jobs._cv._is_owned())
+        real(b)
+    monkeypatch.setattr(store, 'delete', spy)
+    assert web.delete(f'/api/books/{bid}').status_code == 204
+    assert owned == [True] and not store.exists(bid)
