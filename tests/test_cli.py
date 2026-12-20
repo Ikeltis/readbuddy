@@ -212,3 +212,11 @@ def test_translate_missing_spine_item_is_friendly(env, tmp_path, capsys):
     assert cli.main(['translate', str(dst), '--dry-run']) == 1
     err = capsys.readouterr().err
     assert '错误：' in err and 'Traceback' not in err
+
+
+def test_dry_run_lists_chapters(env, monkeypatch, capsys):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda *a: (_ for _ in ()).throw(AssertionError('不该调用大模型')))
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    err = capsys.readouterr().err
+    assert '  1. Chapter I' in err and '  2. Chapter II' in err

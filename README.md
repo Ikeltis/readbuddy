@@ -24,12 +24,13 @@ docker compose -f compose.dev.yml build     # 第一次
 ## 使用
 
 ```bash
-./dev python -m readbuddy translate books/pride.epub --chapters 1-2   # 先试两章
+./dev python -m readbuddy translate books/pride.epub --chapters 2-3   # 先试两章
 ./dev python -m readbuddy translate books/pride.epub                  # 整本书
 ./dev python -m readbuddy render out/pride/book.json                  # 只改了样式时重新生成网页，不花钱
 ```
 
 - 开跑前会先估算费用，确认后才开始（加 `--yes` 跳过确认，加 `--dry-run` 只估算）。
+- Gutenberg 等版本常把书名页、序言放在目录第一项，试译前先用 `--dry-run` 看看章节列表再挑章。
 - 每次 AI 调用都缓存在 `data/llm-cache/`，中断后重跑同一条命令会从断点继续；翻译失败的段落标为「待翻译」，下次运行自动补上。
 - 结果在 `out/<书名>/`：打开 `index.html` 开始读；`report.json` 里有用量、待翻译和可疑段落。
 
