@@ -81,3 +81,78 @@ def test_missing_dictionary_is_friendly(tmp_path, monkeypatch, capsys):
 def test_parse_chapters():
     assert cli.parse_chapters('1-3,5', 6) == [0, 1, 2, 4]
     assert cli.parse_chapters('9', 3) == []
+
+
+def test_render_keeps_slug_from_translate(env, monkeypatch):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(responder))
+    out = tmp_path / 'custom-out'
+    assert cli.main(['translate', str(epub), '-o', str(out), '--yes', '--chapters', '1']) == 0
+    (out / 'c1.html').unlink()
+    assert cli.main(['render', str(out / 'book.json')]) == 0
+    assert 'data-book="my-book"' in (out / 'c1.html').read_text('utf-8')
+
+
+def test_no_tty_without_yes_exits_friendly(env, monkeypatch, capsys):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda *a: (_ for _ in ()).throw(AssertionError('不该调用大模型')))
+    monkeypatch.setattr('builtins.input', lambda *a: (_ for _ in ()).throw(EOFError()))
+    assert cli.main(['translate', str(epub), '-o', str(tmp_path / 'o')]) == 1
+    assert '--yes' in capsys.readouterr().err
+
+
+def test_declining_prompt(env, monkeypatch):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda *a: (_ for _ in ()).throw(AssertionError('不该调用大模型')))
+    monkeypatch.setattr('builtins.input', lambda *a: 'n')
+    assert cli.main(['translate', str(epub), '-o', str(tmp_path / 'o')]) == 0
+
+
+def test_llm_error_is_friendly(env, monkeypatch, capsys):
+    tmp_path, epub = env
+
+    def bad(tier, content, schema, use_cache):
+        return cli.LLMError('401')
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(bad))
+    assert cli.main(['translate', str(epub), '-o', str(tmp_path / 'o'), '--yes']) == 1
+    err = capsys.readouterr().err
+    assert '错误：' in err and 'Traceback' not in err
+
+
+def test_keyboard_interrupt(env, monkeypatch, capsys):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda *a: (_ for _ in ()).throw(KeyboardInterrupt()))
+    assert cli.main(['translate', str(epub), '-o', str(tmp_path / 'o'), '--yes']) == 130
+    assert '重跑' in capsys.readouterr().err
+
+
+def test_dry_run_prints_estimate(env, capsys):
+    tmp_path, epub = env
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    assert '预估：' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('chapters,written', [(None, True), ('2', False)])
+def test_images_only_for_translated_chapters(tmp_path, monkeypatch, dic_path, chapters, written):
+    data = tmp_path / 'data'
+    data.mkdir()
+    (data / 'ecdict.db').write_bytes(dic_path.read_bytes())
+    monkeypatch.setenv('READBUDDY_DATA', str(data))
+    body = BODY.replace('<p>She was', '<p><img src="img/a.png"/></p><p>She was')
+    epub = make_epub(tmp_path / 'i.epub', {'text.xhtml': body},
+                     [('Chapter I', 'text.xhtml#ch1'), ('Chapter II', 'text.xhtml#ch2')],
+                     images={'img/a.png': b'PNG'})
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(responder))
+    out = tmp_path / 'out'
+    args = ['translate', str(epub), '-o', str(out), '--yes'] + (['--chapters', chapters] if chapters else [])
+    assert cli.main(args) == 0
+    img = out / 'images/a.png'
+    assert img.exists() == written
+    if written:
+        assert img.read_bytes() == b'PNG'
+
+
+def test_parse_chapters_invalid():
+    for bad in ('abc', '1-'):
+        with pytest.raises(cli.EpubError, match='--chapters 格式不对'):
+            cli.parse_chapters(bad, 5)

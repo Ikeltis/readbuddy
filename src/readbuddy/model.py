@@ -61,6 +61,7 @@ class GlossEntry(BaseModel):
 class Book(BaseModel):
     title: str
     author: str = ''
+    slug: str = ''   # 书的标识（网页里按它记阅读进度），translate 时定下
     glossary: dict[str, GlossEntry] = {}
     chapters: list[Chapter] = []
     dictionary: dict[str, tuple[str, str]] = {}   # 本书小词典：词头 → (音标, 短释义)

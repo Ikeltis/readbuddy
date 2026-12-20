@@ -39,8 +39,10 @@ def parse_chapters(spec: str, n: int) -> list[int]:
         part = part.strip()
         if not part:
             continue
-        a, _, b = part.partition('-')
-        lo, hi = int(a), int(b or a)
+        m = re.fullmatch(r'(\d+)(?:-(\d+))?', part)
+        if not m:
+            raise EpubError(f'--chapters 格式不对：{spec}，应为 1-3 或 2,5')
+        lo, hi = int(m[1]), int(m[2] or m[1])
         keep += [i - 1 for i in range(lo, hi + 1) if 1 <= i <= n and i - 1 not in keep]
     return keep
 
@@ -65,9 +67,15 @@ def cmd_translate(a, data: Path) -> int:
     print_estimate(estimate(book, settings))
     if a.dry_run:
         return 0
-    if not a.yes and input('开始翻译？[y/N] ').strip().lower() not in ('y', 'yes'):
-        print('已取消', file=sys.stderr)
-        return 0
+    if not a.yes:
+        try:
+            answer = input('开始翻译？[y/N] ')
+        except EOFError:
+            print('非交互环境，请加 --yes 直接开始', file=sys.stderr)
+            return 1
+        if answer.strip().lower() not in ('y', 'yes'):
+            print('已取消', file=sys.stderr)
+            return 0
     t0 = time.time()
     llm = make_llm(settings, data / 'llm-cache')
     print('统一专名译名、翻译章节标题…', file=sys.stderr)
@@ -85,6 +93,7 @@ def cmd_translate(a, data: Path) -> int:
     for src, blob in images.items():
         if src in used:
             (out / src).write_bytes(blob)
+    book.slug = slug
     book.save(out / 'book.json')
     render_book(book, out, slug)
 
@@ -108,17 +117,20 @@ def cmd_render(a) -> int:
     path = Path(a.book_json)
     book = Book.load(path)
     out = Path(a.out) if a.out else path.parent
-    render_book(book, out, slugify(out.name))
+    render_book(book, out, book.slug or slugify(out.name))
     print(f'网页：{out / "index.html"}', file=sys.stderr)
     return 0
 
 
-def cmd_ping(data: Path) -> int:
+def cmd_ping() -> int:
     class Pong(BaseModel):
         ok: bool
     settings = LLMSettings.from_env()
     t0 = time.time()
     r = make_llm(settings, None).ask('light', '按要求回答。', '请回答 ok=true。', Pong, max_tokens=1000, use_cache=False)
+    if r is None:
+        print('模型没有给出有效回答（可能被拒答或输出格式不对）', file=sys.stderr)
+        return 1
     print(f'{"连接正常" if r and r.ok else "有回应但结果不对"}：{settings.model_light} @ '
           f'{settings.effective_base_url}，{time.time() - t0:.1f} 秒', file=sys.stderr)
     return 0 if r and r.ok else 1
@@ -147,7 +159,7 @@ def main(argv=None) -> int:
         if a.cmd == 'render':
             return cmd_render(a)
         if a.cmd == 'ping':
-            return cmd_ping(data)
+            return cmd_ping()
         return cmd_translate(a, data)
     except (EpubError, LLMError, FileNotFoundError, RuntimeError) as e:
         print(f'错误：{e}', file=sys.stderr)
