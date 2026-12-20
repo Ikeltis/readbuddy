@@ -124,13 +124,26 @@ def _own_ids(a) -> set[str]:
 
 
 def _alone(a, axis: str) -> bool:
-    """a 所在的最近一层块或容器（p、li、aside……）里，a 前面（axis='preceding'）或后面（'following'）没有别的文字。"""
+    """a 所在的最近一层块或容器（p、li、aside……）里，a 前面（axis='preceding'）或后面（'following'）没有别的文字。
+    只走这个块本身（开销和块的大小成正比，与整篇文档无关）。"""
     box = next((x for x in a.iterancestors() if _ln(x) in CONTAINERS), a.getparent())
-    for t in a.xpath(f'{axis}::text()'):
-        owner = t.getparent()
-        inside = (owner is box and not t.is_tail) or any(x is box for x in owner.iterancestors())
-        if inside and t.strip():
-            return False
+    state = 'before'                                    # before → inside（a 里面）→ after
+    for ev, e in etree.iterwalk(box, events=('start', 'end', 'comment', 'pi')):
+        if ev == 'start':
+            if e is a:
+                if axis == 'preceding':
+                    return True
+                state = 'inside'
+            elif state != 'inside' and isinstance(e.tag, str) and (e.text or '').strip():
+                if (state == 'before') == (axis == 'preceding'):
+                    return False
+        else:
+            if e is a:
+                state = 'after'
+            elif e is box or state == 'inside':
+                continue
+            if e is not box and (e.tail or '').strip() and (state == 'before') == (axis == 'preceding'):
+                return False
     return True
 
 
@@ -196,11 +209,12 @@ class _Refs:
                 return True
         return False
 
-    def check(self, el, path: str) -> dict | None:
+    def check(self, el, path: str, glyph_ok: bool = True) -> dict | None:
         """el 是脚注引用时返回 {'label', 'target': (路径, 片段), 'back': ...}，否则 None。
         back：el 若在段首，就是注释开头的回链——目标那一行链回来（或链回 el 这一行的带标记引用、el 在段首），
         且目标在阅读顺序上更靠前；目标在后面的是段首的脚注引用。
-        注释末尾只有 ↩ ↑ ^ back return 的链接、指向一个脚注引用时，也当回链，另加 'tail': True。"""
+        注释末尾只有 ↩ ↑ ^ back return 的链接、指向一个脚注引用时，也当回链，另加 'tail': True。
+        glyph_ok=False：校验回链指向的那个引用时用，不再走回链符号这一支（两个回链符号互指时不会无限递归）。"""
         typed = 'noteref' in _types(el)
         if _ln(el) != 'a':
             if not typed:                                   # <sup epub:type="noteref"><a>1</a></sup>
@@ -216,10 +230,10 @@ class _Refs:
         label = ''.join(''.join(el.itertext()).split())
         tpath = self.ep.resolve(path, href)
         tfrag = unquote(href.split('#', 1)[1]) if '#' in href else ''
-        if label and not typed and BACK_GLYPH.fullmatch(label):
+        if glyph_ok and label and not typed and BACK_GLYPH.fullmatch(label):
             t = self.find(tpath, tfrag)
             if (t is not None and _alone(el, 'following')
-                    and any(_ln(y) == 'a' and tfrag in _own_ids(y) and self.check(y, tpath) is not None
+                    and any(_ln(y) == 'a' and tfrag in _own_ids(y) and self.check(y, tpath, glyph_ok=False) is not None
                             for y in _block_of(t).iter())):
                 return {'label': label, 'target': (tpath, tfrag), 'back': True, 'tail': True}
             return None

@@ -455,3 +455,51 @@ def test_trailing_backlink_glyph_in_list_item(tmp_path):
     body, notes = _sumy(tmp_path, SUMY, notes)
     assert [(r.label, r.target) for r in body.refs] == [('4', 'c2-p1')]
     assert notes == [('Sumy note.', [], 'c1-p1')]
+
+
+def test_mutual_glyph_links_do_not_recurse(tmp_path):
+    body = '<h1>One</h1><p>Go top <a id="b" href="#t">↑</a></p><p>Top para <a id="t" href="#b">↑</a></p>'
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('One', 'c1.xhtml')])
+    assert _no_refs(extract(Epub.load(p))[0].chapters[0].paras) == [('Go top ↑', [], ''), ('Top para ↑', [], '')]
+
+
+def test_mutual_glyph_links_across_documents_do_not_recurse(tmp_path):
+    p = make_epub(tmp_path / 'b.epub', {'a.xhtml': '<p>Text <a id="x" href="b.xhtml#y">back</a></p>',
+                                        'b.xhtml': '<p>More <a id="y" href="a.xhtml#x">back</a></p>'},
+                  [('A', 'a.xhtml'), ('B', 'b.xhtml')])
+    book = extract(Epub.load(p))[0]
+    assert [_no_refs(c.paras) for c in book.chapters] == [[('Text back', [], '')], [('More back', [], '')]]
+
+
+def test_trailing_glyph_with_text_after_is_kept(tmp_path):
+    notes = '<p>Notes</p><ol><li id="n"><p>Sumy note. <a href="d1.xhtml#r">↩</a> More.</p></li></ol>'
+    body, notes = _sumy(tmp_path, SUMY, notes)
+    assert [(r.label, r.target) for r in body.refs] == [('4', 'c2-p1')]
+    assert notes == [('Sumy note. ↩ More.', [], '')]
+
+
+def test_trailing_glyph_pointing_at_non_ref_is_kept(tmp_path):
+    diary = '<p>Day 1</p><p id="p">Sumy<sup><a id="r" href="notes.xhtml#n">4</a></sup> is near.</p>'
+    notes = '<p>Notes</p><ol><li id="n"><p>Sumy note. <a href="d1.xhtml#p">↩</a></p></li></ol>'
+    body, notes = _sumy(tmp_path, diary, notes)
+    assert [(r.label, r.target) for r in body.refs] == [('4', 'c2-p1')]
+    assert notes == [('Sumy note. ↩', [], '')]
+
+
+def test_many_endnotes_with_trailing_glyph_are_fast(tmp_path):
+    # 性能护栏：2000 条注释，每条末尾一个 ↩。阈值故意放宽（3 秒），只防按整篇文档扫描那种退化。
+    import time
+    n = 2000
+    diary = '<p>Day 1</p>' + ''.join(
+        f'<p>Line {i}<sup><a id="r{i}" href="notes.xhtml#n{i}">{i % 900 + 1}</a></sup>.</p>' for i in range(n))
+    notes = '<p>Notes</p><ol>' + ''.join(
+        f'<li id="n{i}"><p>Note {i}. <a href="d1.xhtml#r{i}">↩</a></p></li>' for i in range(n)) + '</ol>'
+    p = make_epub(tmp_path / 'b.epub', {'d1.xhtml': diary, 'notes.xhtml': notes},
+                  [('Day 1', 'd1.xhtml'), ('Notes', 'notes.xhtml')])
+    ep = Epub.load(p)
+    t0 = time.perf_counter()
+    book = extract(ep)[0]
+    elapsed = time.perf_counter() - t0
+    assert sum(len(x.refs) for x in book.chapters[0].paras) == n
+    assert all(x.backref for x in book.chapters[1].paras) and len(book.chapters[1].paras) == n
+    assert elapsed < 3, f'extract took {elapsed:.1f}s'
