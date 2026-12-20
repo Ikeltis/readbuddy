@@ -1,4 +1,5 @@
 """后台任务队列：分析、翻译、暂停和继续、出错、重启后中断、工作线程能停下。"""
+import threading
 import time
 
 import pytest
@@ -176,3 +177,84 @@ def test_book_deleted_mid_job_does_not_crash(env):
     env.q.submit_translate(env.bid, ['c1'])
     env.q.run_pending()                                           # 不抛异常
     assert not env.q.busy(env.bid)
+    assert not env.store.path(env.bid).exists()                   # pipeline 可能重建 site/，任务结束后要清掉
+
+
+def test_keyerror_with_book_present_is_generic_failure(env, capsys):
+    _analyzed(env)
+    env.responder = lambda *a: KeyError('boom')
+    env.q.submit_translate(env.bid, ['c1'])
+    env.q.run_pending()
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'error' and meta['message'].startswith('处理失败：KeyError')
+    assert 'Traceback' in capsys.readouterr().err
+
+
+def test_double_resume_enqueues_one_job(env):
+    env.store.mark_interrupted()
+    assert env.q.resume(env.bid) and not env.q.resume(env.bid)
+    assert len(env.q._queue) == 1
+
+
+def test_submit_refuses_busy_book(env):
+    assert env.q.submit_analyze(env.bid) and not env.q.submit_analyze(env.bid)
+    assert not env.q.submit_translate(env.bid, ['c1'])
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'preparing' and meta['kind'] == 'analyze' and len(env.q._queue) == 1
+
+
+def test_worker_survives_unexpected_exception(env, monkeypatch):
+    def boom(job):
+        raise RuntimeError('意外')
+    monkeypatch.setattr(env.q, '_analyze', boom)
+    env.q.start()
+    try:
+        env.q.submit_analyze(env.bid)
+        for _ in range(200):
+            if env.store.read_meta(env.bid)['status'] == 'error':
+                break
+            time.sleep(0.05)
+        assert env.store.read_meta(env.bid)['status'] == 'error'
+        assert env.q._thread.is_alive()
+    finally:
+        env.q.close()
+
+
+def test_pause_analyze_job_is_idle(env):
+    seen = []
+    orig = env.q._analyze
+
+    def spy(job):
+        seen.append(env.q.pause(env.bid))
+        orig(job)
+    env.q._analyze = spy
+    env.q.submit_analyze(env.bid)
+    env.q.run_pending()
+    assert seen == ['idle'] and env.store.read_meta(env.bid)['status'] == 'ready'
+
+
+def test_close_during_translate_pauses_and_blocks_new_jobs(env):
+    _analyzed(env)
+    started, release = threading.Event(), threading.Event()
+
+    def blocking(tier, content, schema, use_cache):
+        if schema is BatchOut:
+            started.set()
+            release.wait(10)
+        return web_responder(tier, content, schema, use_cache)
+    env.responder = blocking
+    env.q.start()
+    thread = env.q._thread
+    env.q.submit_translate(env.bid, ['c1', 'c2', 'c3'])
+    assert started.wait(10)
+    env.q.close(timeout=0.1)                                      # 超时：线程还在跑，不能丢掉引用
+    assert env.q._thread is thread and thread.is_alive()
+    env.q.start()
+    assert env.q._thread is thread                                # 不会起第二个工作线程
+    release.set()
+    env.q.close(timeout=10)
+    assert env.q._thread is None and not thread.is_alive()
+    meta = env.store.read_meta(env.bid)
+    assert meta['status'] == 'paused' and meta['chapters'] == ['c2', 'c3']
+    assert not env.q.submit_analyze(env.bid)                      # 关闭后不再收新任务
+    assert env.q.submit_rebuild_dict() is False

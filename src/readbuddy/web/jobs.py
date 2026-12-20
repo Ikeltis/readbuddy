@@ -12,6 +12,7 @@ kind 是最近一次任务的种类（analyze / translate），「继续」按�
 """
 from __future__ import annotations
 
+import shutil
 import threading
 import traceback
 from collections import deque
@@ -55,7 +56,7 @@ class JobQueue:
     # ---------- 线程 ----------
 
     def start(self) -> None:
-        if self._thread is None:
+        if self._thread is None and not self._closed:
             self._thread = threading.Thread(target=self._loop, name='readbuddy-jobs', daemon=True)
             self._thread.start()
 
@@ -68,7 +69,8 @@ class JobQueue:
             self._cv.notify_all()
         if self._thread is not None:
             self._thread.join(timeout)
-            self._thread = None
+            if not self._thread.is_alive():
+                self._thread = None         # 超时没停下就保留引用：不能再起第二个工作线程
 
     def _loop(self) -> None:
         while True:
@@ -79,11 +81,21 @@ class JobQueue:
                     return
                 job = self._queue.popleft()
                 self._current = job
-            try:
-                self._execute(job)
-            finally:
+            self._run_job(job)
+
+    def _run_job(self, job: Job) -> None:
+        try:
+            self._execute(job)
+        except Exception as e:  # noqa: BLE001  工作线程不能死：记下来，能标错就标错
+            traceback.print_exc()
+            if job.book_id == DICT_JOB:
                 with self._cv:
-                    self._current = None
+                    self.dict_status = {'state': 'error', 'message': str(e)}
+            else:
+                self._fail(job, f'处理失败：{type(e).__name__}: {e}')
+        finally:
+            with self._cv:
+                self._current = None
 
     def run_pending(self) -> None:
         """在当前线程里把队列里的任务按顺序做完（测试用；不和工作线程同时用）。"""
@@ -93,23 +105,26 @@ class JobQueue:
                     return
                 job = self._queue.popleft()
                 self._current = job
-            try:
-                self._execute(job)
-            finally:
-                with self._cv:
-                    self._current = None
+            self._run_job(job)
 
     # ---------- 入队、暂停、继续 ----------
 
-    def _push(self, job: Job) -> None:
+    def _push(self, job: Job) -> bool:
+        """入队；已关闭时拒绝。调用方要在同一个 with self._cv 里先查 busy（Condition 的锁可重入）。"""
         with self._cv:
+            if self._closed:
+                return False
             self._queue.append(job)
             self._cv.notify_all()
+            return True
+
+    def _busy_locked(self, bid: str) -> bool:
+        return (self._current is not None and self._current.book_id == bid) or any(j.book_id == bid for j in self._queue)
 
     def busy(self, bid: str) -> bool:
         """这本书有任务在排队或正在做。"""
         with self._cv:
-            return (self._current is not None and self._current.book_id == bid) or any(j.book_id == bid for j in self._queue)
+            return self._busy_locked(bid)
 
     def position(self, bid: str) -> int:
         """排在第几个（0 = 正在做或不在队列里）。"""
@@ -123,47 +138,55 @@ class JobQueue:
         with self._cv:
             return self._current is not None and self._current.book_id == bid and self._current.stop.is_set()
 
-    def submit_analyze(self, bid: str) -> None:
-        self.store.update(bid, status='preparing', kind='analyze', message='', progress={})
-        self._push(Job(bid, 'analyze'))
+    def submit_analyze(self, bid: str) -> bool:
+        """分析入队；这本书已在排队/进行中或队列已关闭时返回 False（不改 meta）。"""
+        with self._cv:
+            if self._closed or self._busy_locked(bid):
+                return False
+            self.store.update(bid, status='preparing', kind='analyze', message='', progress={})
+            return self._push(Job(bid, 'analyze'))
 
-    def submit_translate(self, bid: str, chapters: list[str]) -> None:
-        self.store.update(bid, status='queued', kind='translate', chapters=list(chapters), message='', progress={})
-        self._push(Job(bid, 'translate', list(chapters)))
+    def submit_translate(self, bid: str, chapters: list[str]) -> bool:
+        """翻译入队；返回值同 submit_analyze。"""
+        with self._cv:
+            if self._closed or self._busy_locked(bid):
+                return False
+            self.store.update(bid, status='queued', kind='translate', chapters=list(chapters), message='', progress={})
+            return self._push(Job(bid, 'translate', list(chapters)))
 
     def submit_rebuild_dict(self) -> bool:
         """重建词库入队；已经在排队或正在做时返回 False。"""
         with self._cv:
-            if self.dict_status['state'] in ('queued', 'running'):
+            if self._closed or self.dict_status['state'] in ('queued', 'running'):
                 return False
             self.dict_status = {'state': 'queued', 'message': ''}
-        self._push(Job(DICT_JOB, 'rebuild-dict'))
-        return True
+            return self._push(Job(DICT_JOB, 'rebuild-dict'))
 
     def pause(self, bid: str) -> str:
         """排队中的任务直接取消（状态 paused）；正在做的任务设置停止标志，等当前这一批翻完再变成 paused。
-        返回 'paused'、'stopping' 或 'idle'（没有任务）。"""
+        返回 'paused'、'stopping' 或 'idle'（没有任务）。
+        分析任务不能暂停（一步做完，没有批次可停），正在做的分析也返回 'idle'。"""
         with self._cv:
             for j in list(self._queue):
                 if j.book_id == bid:
                     self._queue.remove(j)
                     self.store.update(bid, status='paused', message='')
                     return 'paused'
-            if self._current is not None and self._current.book_id == bid:
+            if self._current is not None and self._current.book_id == bid and self._current.kind == 'translate':
                 self._current.stop.set()
                 return 'stopping'
         return 'idle'
 
     def resume(self, bid: str) -> bool:
         """暂停、中断、出错的书重新入队：翻译任务用还没翻完的已选章节，分析任务重新分析。"""
-        meta = self.store.read_meta(bid)
-        if self.busy(bid) or meta.get('status') not in RESUMABLE:
-            return False
-        if meta.get('kind') == 'translate' and meta.get('chapters'):
-            self.submit_translate(bid, meta['chapters'])
-        else:
-            self.submit_analyze(bid)
-        return True
+        # 出错后继续会把所有已选章节重跑一遍（翻译有缓存，已翻的很快过）
+        with self._cv:                  # 查 busy 和入队在同一把锁里，连点两次只会入一个任务
+            meta = self.store.read_meta(bid)
+            if self._busy_locked(bid) or meta.get('status') not in RESUMABLE:
+                return False
+            if meta.get('kind') == 'translate' and meta.get('chapters'):
+                return self.submit_translate(bid, meta['chapters'])
+            return self.submit_analyze(bid)
 
     # ---------- 执行 ----------
 
@@ -171,6 +194,20 @@ class JobQueue:
         if job.kind == 'rebuild-dict':
             self._rebuild_dict()
             return
+        try:
+            self._dispatch(job)
+        finally:
+            self._cleanup_deleted(job)
+
+    def _cleanup_deleted(self, job: Job) -> None:
+        """任务进行中书被删了：pipeline 可能把 site/ 等目录又建了出来，清掉。"""
+        if not self.store.exists(job.book_id):
+            try:
+                shutil.rmtree(self.store.path(job.book_id), ignore_errors=True)
+            except KeyError:
+                pass
+
+    def _dispatch(self, job: Job) -> None:
         try:
             if job.kind == 'analyze':
                 self._analyze(job)
@@ -180,11 +217,14 @@ class JobQueue:
             self._fail(job, f'大模型调用失败：{e}')
         except EpubError as e:
             self._fail(job, f'无法读取这本书：{e}')
-        except (KeyError, FileNotFoundError) as e:
-            self._fail(job, f'找不到这本书的文件：{e}')
         except Exception as e:  # noqa: BLE001  后台任务的错误必须落到状态里，否则网页会一直转圈
+            if not self.store.exists(job.book_id):
+                return                  # 书在任务进行中被删了：悄悄结束
             traceback.print_exc()
-            self._fail(job, f'处理失败：{type(e).__name__}: {e}')
+            if isinstance(e, FileNotFoundError):
+                self._fail(job, f'找不到这本书的文件：{e}')
+            else:
+                self._fail(job, f'处理失败：{type(e).__name__}: {e}')
 
     def _fail(self, job: Job, message: str) -> None:
         try:
