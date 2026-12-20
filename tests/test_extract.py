@@ -282,3 +282,85 @@ def test_subtitle_must_follow_title_directly(tmp_path):
     book, _ = extract(Epub.load(p))
     ch = book.chapters[0]
     assert ch.subtitle == '' and [x.en for x in ch.paras if x.kind == 'text'] == ['Key', 'Car', 'Body.']
+
+
+DIARY = ('<p>Day 1</p>'
+         '<p>Kharkiv<sup><a href="notes.xhtml#id_103"><span id="id_102">1</span></a></sup> has loads of places.</p>'
+         '<p>Okhtyrka <sup><a href="notes.xhtml#id_68"><span id="id_67">2</span></a></sup> was hit by a bomb '
+         '<sup><a href="notes.xhtml#id_66"><span id="id_65">3</span></a></sup></p>'
+         '<p>See page <a href="notes.xhtml#id_66">12</a> and <a href="http://example.com/#x">4</a>.</p>')
+NOTES = ('<p>Notes</p>'
+         '<p class="C355"><a href="d1.xhtml#id_102"><span id="id_103">1</span></a>. Kharkiv is the second-largest city.</p>'
+         '<p class="C355"><a href="d1.xhtml#id_67"><span id="id_68">2</span></a>. Okhtyrka is a Hero City.</p>'
+         '<p class="C355"><a href="d1.xhtml#id_65"><span id="page_232"/><span id="id_66">3</span></a>. A vacuum bomb.</p>')
+
+
+def _diary_book(tmp_path, diary=DIARY, notes=NOTES):
+    p = make_epub(tmp_path / 'b.epub', {'d1.xhtml': diary, 'notes.xhtml': notes},
+                  [('Day 1', 'd1.xhtml'), ('Notes', 'notes.xhtml')])
+    return extract(Epub.load(p))[0]
+
+
+def test_footnote_refs_removed_from_text_with_offsets(tmp_path):
+    book = _diary_book(tmp_path)
+    p1, p2, p3 = book.chapters[0].paras
+    assert p1.en == 'Kharkiv has loads of places.'
+    assert [(r.start, r.label, r.target) for r in p1.refs] == [(7, '1', 'c2-p1')]
+    assert p2.en == 'Okhtyrka was hit by a bomb'                     # 编号前的空格一起去掉，不留双空格
+    assert [(r.start, r.label, r.target) for r in p2.refs] == [(8, '2', 'c2-p2'), (len(p2.en), '3', 'c2-p3')]
+    assert p3.en == 'See page 12 and 4.' and p3.refs == []           # 不在 sup 里、目标也不链回来：普通数字链接
+    assert '1' not in p1.en and all(r.start <= len(p.en) for p in (p1, p2) for r in p.refs)
+
+
+def test_notes_strip_leading_number_and_backlink(tmp_path):
+    notes = _diary_book(tmp_path).chapters[1]
+    assert notes.title == 'Notes'
+    assert [(x.en, x.backref, x.refs) for x in notes.paras] == [
+        ('Kharkiv is the second-largest city.', 'c1-p1', []),
+        ('Okhtyrka is a Hero City.', 'c1-p2', []),
+        ('A vacuum bomb.', 'c1-p2', [])]
+
+
+def test_backlinked_ref_without_sup_counts(tmp_path):
+    diary = '<p>Day 1</p><p>Sumy<a id="r4" href="notes.xhtml#n4">4</a> is near.</p>'
+    notes = '<p>Notes</p><p id="n4"><a href="d1.xhtml#r4">4</a> Sumy is a city.</p>'
+    book = _diary_book(tmp_path, diary, notes)
+    p = book.chapters[0].paras[0]
+    assert (p.en, [(r.start, r.label, r.target) for r in p.refs]) == ('Sumy is near.', [(4, '4', 'c2-p1')])
+    assert [(x.en, x.backref) for x in book.chapters[1].paras] == [('Sumy is a city.', 'c1-p1')]
+
+
+def test_sup_link_rules(tmp_path):
+    diary = ('<p>Day 1</p><p>A<sup><a href="notes.xhtml#n1">*</a></sup> b<sup><a href="notes.xhtml#n1">1234</a></sup>'
+             ' c<sup><a href="notes.xhtml#n1">ab</a></sup> d<sup><a href="notes.xhtml">5</a></sup>.</p>')
+    book = _diary_book(tmp_path, diary, '<p>Notes</p><p id="n1">A note.</p>')
+    p = book.chapters[0].paras[0]
+    # * 算；超过 3 个字符、不是数字和符号、没有锚点的都不算
+    assert p.en == 'A b1234 cab d5.' and [(r.label, r.target) for r in p.refs] == [('*', 'c2-p1')]
+
+
+def test_ref_target_missing_keeps_label_out(tmp_path):
+    diary = '<p>Day 1</p><p>Text<sup><a href="notes.xhtml#gone">7</a></sup> here.</p>'
+    book = _diary_book(tmp_path, diary, '<p>Notes</p><p>Nothing.</p>')
+    p = book.chapters[0].paras[0]
+    assert p.en == 'Text here.' and [(r.start, r.label, r.target) for r in p.refs] == [(4, '7', '')]
+
+
+def test_ref_into_skipped_document_has_no_target(tmp_path):
+    diary = '<p>Day 1</p><p>Text<sup><a href="copyright.xhtml#c1">1</a></sup> here.</p>'
+    p = make_epub(tmp_path / 'b.epub', {'d1.xhtml': diary, 'copyright.xhtml': '<p id="c1">All rights reserved.</p>'},
+                  [('Day 1', 'd1.xhtml')])
+    para = extract(Epub.load(p))[0].chapters[0].paras[0]
+    assert para.en == 'Text here.' and [(r.label, r.target) for r in para.refs] == [('1', '')]
+
+
+def test_noteref_typed_recorded_and_mixed_container(tmp_path):
+    body = ('<h1>One</h1><p>Text <a epub:type="noteref" href="#n1">1</a> here.</p>'
+            '<aside epub:type="footnote" id="n1"><p>Note.</p></aside>'
+            '<div>Mixed<sup><a href="#m1">2</a></sup> words<p id="m1">Target para.</p></div>')
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('One', 'c1.xhtml')])
+    paras = extract(Epub.load(p))[0].chapters[0].paras
+    assert [(x.en, [(r.start, r.label, r.target) for r in x.refs]) for x in paras] == [
+        ('Text here.', [(4, '1', '')]),                     # 脚注本身被跳过 → 找不到目标
+        ('Mixed words', [(5, '2', 'c1-p3')]),
+        ('Target para.', [])]

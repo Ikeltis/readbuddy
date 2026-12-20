@@ -55,3 +55,16 @@ def test_old_book_json_without_new_fields_loads(tmp_path):
                  encoding='utf-8')
     b = Book.load(p)
     assert b.chapters[0].subtitle == '' and b.chapters[0].subtitle_zh == ''
+
+
+def test_refs_and_backref_default_and_roundtrip(tmp_path):
+    from readbuddy.model import NoteRef
+    old = Para.model_validate({'id': 'c1-p1', 'en': 'Hi.'})
+    assert old.refs == [] and old.backref == ''
+    p = Para(id='c1-p1', en='Kharkiv has loads.', refs=[NoteRef(start=7, label='1', target='c9-p3')], backref='c2-p4')
+    b = Book(title='T', chapters=[Chapter(id='c1', title='I', subtitle='A • B', paras=[p])])
+    b.save(tmp_path / 'b.json')
+    again = Book.load(tmp_path / 'b.json')
+    assert again.chapters[0].paras[0].refs == p.refs and again.chapters[0].paras[0].backref == 'c2-p4'
+    assert again.chapters[0].subtitle == 'A • B'
+    assert 'skipped_docs' not in (tmp_path / 'b.json').read_text('utf-8')     # 只在 dry-run 用，不写进 book.json

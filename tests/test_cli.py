@@ -274,3 +274,13 @@ def test_dry_run_shows_subtitle(env, capsys):
     epub = make_epub(tmp_path / 'x.epub', {'d6.xhtml': body}, [('Day 6', 'd6.xhtml')])
     assert cli.main(['translate', str(epub), '--dry-run']) == 0
     assert '  1. Day 6（副标题：A Beautiful Dream • Our Flat is Gone）　I had a wonderful dream.' in capsys.readouterr().err
+
+
+def test_dry_run_counts_footnotes(env, capsys):
+    tmp_path, _ = env
+    d1 = ('<p>Day 1</p><p>Kharkiv<sup><a id="r1" href="n.xhtml#n1">1</a></sup> is big'
+          '<sup><a href="n.xhtml#gone">2</a></sup>.</p>')
+    notes = '<p>Notes</p><p id="n1"><a href="d1.xhtml#r1">1</a>. A city.</p>'
+    epub = make_epub(tmp_path / 'x.epub', {'d1.xhtml': d1, 'n.xhtml': notes}, [('Day 1', 'd1.xhtml'), ('Notes', 'n.xhtml')])
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    assert '  脚注引用 2 处（其中 1 处找不到注释）、注释 1 条' in capsys.readouterr().err

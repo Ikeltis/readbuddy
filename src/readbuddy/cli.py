@@ -92,6 +92,11 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     if a.dry_run:
         for name, reason in book.skipped_docs:
             print(f'  跳过 {name}：{reason}', file=sys.stderr)
+        refs = [r for ch in book.chapters for p in ch.paras for r in p.refs]
+        notes = sum(1 for ch in book.chapters for p in ch.paras if p.backref)
+        if refs or notes:
+            dead = sum(1 for r in refs if not r.target)
+            print(f'  脚注引用 {len(refs)} 处（其中 {dead} 处找不到注释）、注释 {notes} 条', file=sys.stderr)
         for n, ch in enumerate(book.chapters, 1):
             para1 = next((p.en for p in ch.paras if p.kind == 'text'), '')
             sub = f'（副标题：{ch.subtitle[:40]}）' if ch.subtitle else ''

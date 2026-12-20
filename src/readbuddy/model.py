@@ -57,6 +57,13 @@ class PhraseCand(BaseModel):
     rank: int = 0                  # PHRASE List 名次，其他来源为 0
 
 
+class NoteRef(BaseModel):
+    """脚注引用。脚注编号不在 en 里；start 是编号在 en 里的位置（紧跟的那个字符之后，即编号原来所在处）。"""
+    start: int
+    label: str                     # 脚注编号（22、*）
+    target: str = ''               # 注释所在段落的 id；找不到时留空（网页只显示上标，点了没反应）
+
+
 class Para(BaseModel):
     id: str                        # c{n}-p{m}
     kind: Literal['text', 'image'] = 'text'
@@ -68,6 +75,8 @@ class Para(BaseModel):
     sents: list[tuple[int, int]] = []   # 句子起止偏移（spaCy 断句），留给第二版长难句解析
     lem: list[tuple[int, str]] = []     # [单词起始偏移, 词典词头]，只记和原文小写不同的
     status: Literal['new', 'ok', 'pending', 'suspect'] = 'new'
+    refs: list[NoteRef] = []       # 段落里的脚注引用，按 start 排序
+    backref: str = ''              # 注释段落：引用它的正文段落 id（网页在段首显示 ↩）
     phrases: list[PhraseCand] = Field(default_factory=list, exclude=True)   # 候选短语，nlp.analyze 填
 
 
