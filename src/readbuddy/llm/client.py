@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -25,7 +27,13 @@ PRICES = {
     'claude-sonnet-5': (2.0, 10.0), 'claude-opus-5': (5.0, 25.0), 'claude-fable-5-1': (10.0, 50.0),
     'claude-haiku-4-5': (1.0, 5.0), 'claude-sonnet-4-6': (3.0, 15.0), 'claude-opus-4-8': (5.0, 25.0),
 }
-BLOCK_WORDS = ('risk', 'sensitive', 'content_filter', 'content policy', 'content_policy', '审')
+BLOCK_WORDS = ('content exists risk', 'content_filter', 'content_policy', 'content policy',
+               'content management policy', '内容审核', '敏感内容')
+
+
+def _is_block(text) -> bool:
+    t = str(text).lower()
+    return any(w in t for w in BLOCK_WORDS)
 
 
 def price_of(model: str) -> tuple[float, float] | None:
@@ -79,14 +87,30 @@ class BaseLLM:
         if self.cache_dir is None:
             return None
         p = self.cache_dir / f'{key}.json'
-        return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
+        try:
+            v = json.loads(p.read_text(encoding='utf-8'))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            return None                                     # 缓存损坏 → 当作没命中
+        return v if isinstance(v, dict) else None
 
     def _put(self, key: str, value) -> None:
         if self.cache_dir is not None:
             p = self.cache_dir / f'{key}.json'
-            tmp = p.with_suffix('.tmp')
-            tmp.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
-            tmp.replace(p)
+            tmp = None
+            try:                                            # 唯一临时名：并发写同一个 key 不会互相踩
+                with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=self.cache_dir, prefix=f'{key}.',
+                                                 suffix='.tmp', delete=False) as f:
+                    tmp = f.name
+                    f.write(json.dumps(value, ensure_ascii=False))
+                os.replace(tmp, p)
+            except OSError:
+                if tmp:                                     # 缓存只是省钱用的，写不进去就算了
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
 
     # ---------- 调用 ----------
 
@@ -157,7 +181,7 @@ class AnthropicLLM(BaseLLM):
         except anthropic.AuthenticationError:
             raise LLMError('令牌无效（401），请检查 READBUDDY_LLM_* 或 ANTHROPIC_* 环境变量') from None
         except anthropic.PermissionDeniedError as e:
-            if any(w in str(e.message).lower() for w in BLOCK_WORDS):
+            if _is_block(e.message):
                 raise ContentBlocked('接口方的内容审核拦下了这条请求') from None
             raise LLMError(f'没有权限（403）：{e.message}') from None
         except anthropic.NotFoundError:
@@ -165,7 +189,7 @@ class AnthropicLLM(BaseLLM):
         except anthropic.RateLimitError:
             raise LLMError('请求太频繁或额度用完（429），稍后再试') from None
         except anthropic.BadRequestError as e:
-            if any(w in str(e.message).lower() for w in BLOCK_WORDS):
+            if _is_block(e.message):
                 raise ContentBlocked('接口方的内容审核拦下了这条请求') from None
             raise LLMError(f'请求被拒绝（400）：{e.message}') from None
         except anthropic.APIStatusError as e:
@@ -216,13 +240,18 @@ class OpenAICompatLLM(BaseLLM):
         if r.status_code == 429:
             raise LLMError('请求太频繁或额度用完（429），稍后再试')
         if r.status_code >= 400:
-            if any(w in r.text.lower() for w in BLOCK_WORDS):
+            if r.status_code in (400, 403) and _is_block(r.text):
                 raise ContentBlocked('接口方的内容审核拦下了这条请求')
             raise LLMError(f'接口出错（{r.status_code}）：{r.text[:200]}')
-        data = r.json()
+        try:
+            data = r.json()
+            choice = data['choices'][0]
+            if not isinstance(choice, dict):
+                raise TypeError
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise LLMError(f'接口返回了无法识别的内容：{r.text[:200]}') from None
         u = data.get('usage') or {}
         self._account(model, u.get('prompt_tokens', 0), u.get('completion_tokens', 0))
-        choice = data['choices'][0]
         if choice.get('finish_reason') == 'content_filter':
             raise ContentBlocked('接口方的内容审核拦下了这条请求')
         msg = (choice.get('message') or {}).get('content') or ''
@@ -234,11 +263,13 @@ class OpenAICompatLLM(BaseLLM):
 
 
 def make_llm(settings: LLMSettings, cache_dir) -> BaseLLM:
+    if settings.provider not in ('anthropic', 'openai'):
+        raise LLMError(f'READBUDDY_LLM_PROVIDER 只能是 anthropic 或 openai，现在是 {settings.provider}')
     if not settings.has_credentials:
+        if settings.provider == 'openai':
+            raise LLMError('没有配置大模型令牌：provider=openai 时请设置 READBUDDY_LLM_API_KEY')
         raise LLMError('没有配置大模型令牌：设置 ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY，'
                        '或 READBUDDY_LLM_API_KEY / READBUDDY_LLM_AUTH_TOKEN')
     if settings.provider == 'openai':
         return OpenAICompatLLM(settings, cache_dir)
-    if settings.provider != 'anthropic':
-        raise LLMError(f'READBUDDY_LLM_PROVIDER 只能是 anthropic 或 openai，现在是 {settings.provider}')
     return AnthropicLLM(settings, cache_dir)

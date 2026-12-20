@@ -32,7 +32,17 @@ class LLMSettings:
         for f in fields(cls):
             v = env.get(f'READBUDDY_LLM_{f.name.upper()}')
             if v not in (None, ''):
-                setattr(s, f.name, int(v) if f.type in ('int', int) else str(v).strip())
+                if f.type in ('int', int):
+                    try:
+                        n = int(str(v).strip())
+                    except ValueError:
+                        n = 0
+                    if n < 1:
+                        from .client import LLMError           # 延迟导入，避免循环
+                        raise LLMError(f'READBUDDY_LLM_{f.name.upper()} 必须是不小于 1 的整数，现在是 {v!r}')
+                    setattr(s, f.name, n)
+                else:
+                    setattr(s, f.name, str(v).strip())
         return s
 
     @property
