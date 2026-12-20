@@ -45,6 +45,7 @@ LABEL_RE = re.compile(r'[0-9*†‡§]{1,3}')           # 脚注编号：1~3 个
 SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')    # 外部链接（http:、mailto:）
 SENT = '\ue000'                              # 抽文字时脚注编号的占位符（私用区字符）
 BACK_PUNCT = re.compile(r'[.):\]]?\s*')             # 注释开头回链后面的「.」「)」等
+BACK_GLYPH = re.compile(r'[↩↑^][\ufe0e\ufe0f]?|back|return', re.I)   # 注释末尾的回链符号
 
 
 def _compact(name: str) -> str:
@@ -122,13 +123,33 @@ def _own_ids(a) -> set[str]:
     return ids
 
 
+def _alone(a, axis: str) -> bool:
+    """a 所在的最近一层块或容器（p、li、aside……）里，a 前面（axis='preceding'）或后面（'following'）没有别的文字。"""
+    box = next((x for x in a.iterancestors() if _ln(x) in CONTAINERS), a.getparent())
+    for t in a.xpath(f'{axis}::text()'):
+        owner = t.getparent()
+        inside = (owner is box and not t.is_tail) or any(x is box for x in owner.iterancestors())
+        if inside and t.strip():
+            return False
+    return True
+
+
+def _marked(a) -> bool:
+    """链接带脚注标记：在 sup 里（或里面有 sup），或者自己、父元素标了 noteref。"""
+    par = a.getparent()
+    return ('noteref' in _types(a) or (par is not None and 'noteref' in _types(par))
+            or any(_ln(x) == 'sup' for x in a.iterancestors()) or any(_ln(x) == 'sup' for x in a.iterdescendants()))
+
+
 class _Refs:
     """判断一个元素是不是脚注引用（见设计 §2.2）。docs：书里所有 XHTML 文档的路径。"""
 
     def __init__(self, ep: Epub, docs: set[str]):
         self.ep = ep
         self.docs = docs
+        self.order = {item.path: k for k, item in enumerate(ep.spine())}    # 文档在阅读顺序里的位置
         self._ids: dict[str, dict] = {}
+        self._pos: dict[str, dict] = {}
 
     def find(self, path: str, frag: str):
         if not frag or path not in self.docs:
@@ -156,8 +177,30 @@ class _Refs:
                 return True
         return False
 
+    def earlier(self, a, path: str, t, tpath: str) -> bool:
+        """目标 t 在阅读顺序上是否在 a 所在的块之前（前面的文档，或同一文档里更靠前的块）。"""
+        if tpath != path:
+            return self.order.get(tpath, -1) < self.order.get(path, -1)
+        if path not in self._pos:
+            self._pos[path] = {e: k for k, e in enumerate(self.ep.tree(path).iter())}
+        pos = self._pos[path]
+        return pos.get(t, -1) < pos.get(_block_of(a), -1) and not any(x is t for x in a.iterancestors())
+
+    def ref_to_line(self, a, path: str, t, tpath: str) -> bool:
+        """t 那一行里有没有带脚注标记的引用指向 a 所在的这一行（引用自己没有 id、注释只能链回整段的情形）。"""
+        line = _own_ids(a) | {d.get('id') for d in _block_of(a).iter() if isinstance(d.tag, str) and d.get('id')}
+        for x in _block_of(t).iter():
+            h = x.get('href') if _ln(x) == 'a' and x is not a else None
+            if (h and '#' in h and not SCHEME.match(h) and self.ep.resolve(tpath, h) == path
+                    and unquote(h.split('#', 1)[1]) in line and _marked(x)):
+                return True
+        return False
+
     def check(self, el, path: str) -> dict | None:
-        """el 是脚注引用时返回 {'label', 'target': (路径, 片段), 'mutual': 目标那一行是否链回来}，否则 None。"""
+        """el 是脚注引用时返回 {'label', 'target': (路径, 片段), 'back': ...}，否则 None。
+        back：el 若在段首，就是注释开头的回链——目标那一行链回来（或链回 el 这一行的带标记引用、el 在段首），
+        且目标在阅读顺序上更靠前；目标在后面的是段首的脚注引用。
+        注释末尾只有 ↩ ↑ ^ back return 的链接、指向一个脚注引用时，也当回链，另加 'tail': True。"""
         typed = 'noteref' in _types(el)
         if _ln(el) != 'a':
             if not typed:                                   # <sup epub:type="noteref"><a>1</a></sup>
@@ -171,22 +214,32 @@ class _Refs:
         par = el.getparent()
         typed = typed or 'noteref' in _types(el) or (par is not None and 'noteref' in _types(par))
         label = ''.join(''.join(el.itertext()).split())
-        if not label or (not typed and not LABEL_RE.fullmatch(label)):
-            return None
         tpath = self.ep.resolve(path, href)
         tfrag = unquote(href.split('#', 1)[1]) if '#' in href else ''
+        if label and not typed and BACK_GLYPH.fullmatch(label):
+            t = self.find(tpath, tfrag)
+            if (t is not None and _alone(el, 'following')
+                    and any(_ln(y) == 'a' and tfrag in _own_ids(y) and self.check(y, tpath) is not None
+                            for y in _block_of(t).iter())):
+                return {'label': label, 'target': (tpath, tfrag), 'back': True, 'tail': True}
+            return None
+        if not label or (not typed and not LABEL_RE.fullmatch(label)):
+            return None
         if not typed and (not tfrag or tpath not in self.docs):
             return None
         mutual = self.points_back(el, path, tpath, tfrag)
-        in_sup = any(_ln(x) == 'sup' for x in el.iterancestors()) or any(_ln(x) == 'sup' for x in el.iterdescendants())
-        if typed or in_sup or mutual:
-            return {'label': label, 'target': (tpath, tfrag), 'mutual': mutual, 'sup': in_sup}
+        t = self.find(tpath, tfrag)
+        back = (t is not None and (mutual or (self.ref_to_line(el, path, t, tpath) and _alone(el, 'preceding')))
+                and self.earlier(el, path, t, tpath))
+        if typed or mutual or back or _marked(el):
+            return {'label': label, 'target': (tpath, tfrag), 'back': back}
         return None
 
 
 def _finish(raw: str, found: list[dict]) -> tuple[str, list[tuple[int, dict]], dict | None]:
     """去掉占位符得到正文，算出每个脚注引用在正文里的位置（偏移按最终的 en 算）。
-    段首的脚注链接如果目标那一行链回来、且不在 sup 里，就是注释开头的「编号 + 回链」：连同后面的「.」一起去掉，单独返回。"""
+    段首的脚注链接如果是回链（见 _Refs.check 的 back），就是注释开头的「编号 + 回链」：连同后面的「.」一起去掉，单独返回；
+    注释末尾的 ↩ 回链也去掉，没有开头回链时把它当回链返回。"""
     s = re.sub(r'\s+', ' ', raw)
     pieces = s.split(SENT)
     if len(pieces) != len(found) + 1:                   # 原文里本来就有这个私用区字符：这段不记脚注
@@ -200,13 +253,17 @@ def _finish(raw: str, found: list[dict]) -> tuple[str, list[tuple[int, dict]], d
     lead = len(text) - len(text.lstrip())
     text = text.strip()
     marks = [(min(max(p - lead, 0), len(text)), r) for p, r in marks]
+    tails = [r for _, r in marks if r.get('tail')]
+    marks = [(p, r) for p, r in marks if not r.get('tail')]
+    text = text.rstrip()                                # 末尾的 ↩ 去掉后不留空格
+    marks = [(min(p, len(text)), r) for p, r in marks]
     back = None
-    if marks and marks[0][0] == 0 and marks[0][1]['mutual'] and not marks[0][1].get('sup'):
+    if marks and marks[0][0] == 0 and marks[0][1]['back']:
         back = marks.pop(0)[1]
         cut = BACK_PUNCT.match(text).end()
         text = text[cut:]
         marks = [(max(p - cut, 0), r) for p, r in marks]
-    return text, marks, back
+    return text, marks, back or (tails[0] if tails else None)
 
 
 def _is_leaf(el) -> bool:
@@ -352,11 +409,15 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_an
         return
     buf = [el.text or '']
     found = []
+    start = len(blocks)
 
     def flush() -> None:
         text, marks, back = _finish(''.join(buf), found)
         if text and HAS_LETTER.search(text):
             blocks.append({'kind': 'text', 'text': text, 'refs': marks, 'back': back})
+        elif (back and back.get('tail') and len(blocks) > start and blocks[-1]['kind'] == 'text'
+              and not blocks[-1].get('back')):
+            blocks[-1]['back'] = back                   # <aside><p>注释</p><a>↩</a></aside>：回链归给前面那段
         buf.clear()
         found.clear()
 

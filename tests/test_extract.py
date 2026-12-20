@@ -414,3 +414,44 @@ def test_target_in_dropped_block_at_document_end_not_next_document(tmp_path):
     book = extract(Epub.load(p))[0]
     assert [x.en for x in book.chapters[1].paras] == ['Other text.']
     assert [(r.label, r.target) for r in book.chapters[0].paras[0].refs] == [('1', '')]
+
+
+def _sumy(tmp_path, diary, notes):
+    book = _diary_book(tmp_path, diary, notes)
+    return book.chapters[0].paras[0], [(x.en, x.refs, x.backref) for x in book.chapters[1].paras]
+
+
+SUMY = '<p>Day 1</p><p>Sumy<sup><a id="r" href="notes.xhtml#n">4</a></sup> is near.</p>'
+
+
+def test_note_starting_with_sup_backlink_is_backlink(tmp_path):
+    body, notes = _sumy(tmp_path, SUMY, '<p>Notes</p><p id="n"><sup><a href="d1.xhtml#r">4</a></sup> Sumy note.</p>')
+    assert (body.en, [(r.start, r.label, r.target) for r in body.refs]) == ('Sumy is near.', [(4, '4', 'c2-p1')])
+    assert notes == [('Sumy note.', [], 'c1-p1')]
+
+
+def test_note_starting_with_sup_backlink_id_on_link(tmp_path):
+    body, notes = _sumy(tmp_path, SUMY, '<p>Notes</p><p><sup><a id="n" href="d1.xhtml#r">4</a></sup> Sumy note.</p>')
+    assert [(r.label, r.target) for r in body.refs] == [('4', 'c2-p1')]
+    assert notes == [('Sumy note.', [], 'c1-p1')]
+
+
+def test_note_backlink_to_paragraph_of_ref_without_id(tmp_path):
+    diary = '<p>Day 1</p><p id="p3">Sumy<sup><a href="notes.xhtml#n">4</a></sup> is near.</p>'
+    body, notes = _sumy(tmp_path, diary, '<p>Notes</p><p id="n"><a href="d1.xhtml#p3">4</a>. Sumy note.</p>')
+    assert (body.en, [(r.label, r.target) for r in body.refs]) == ('Sumy is near.', [('4', 'c2-p1')])
+    assert notes == [('Sumy note.', [], 'c1-p1')]
+
+
+def test_trailing_backlink_glyph_in_aside(tmp_path):
+    diary = '<p>Day 1</p><p>Sumy<a id="r" href="notes.xhtml#n">4</a> is near.</p>'
+    body, notes = _sumy(tmp_path, diary, '<p>Notes</p><aside id="n"><p>Sumy note.</p><a href="d1.xhtml#r">↩</a></aside>')
+    assert (body.en, [(r.label, r.target) for r in body.refs]) == ('Sumy is near.', [('4', 'c2-p1')])
+    assert notes == [('Sumy note.', [], 'c1-p1')]
+
+
+def test_trailing_backlink_glyph_in_list_item(tmp_path):
+    notes = '<p>Notes</p><ol><li id="n"><p>Sumy note. <a href="d1.xhtml#r">↩</a></p></li></ol>'
+    body, notes = _sumy(tmp_path, SUMY, notes)
+    assert [(r.label, r.target) for r in body.refs] == [('4', 'c2-p1')]
+    assert notes == [('Sumy note.', [], 'c1-p1')]
