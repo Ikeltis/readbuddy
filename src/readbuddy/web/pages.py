@@ -105,8 +105,13 @@ def book_page(d: dict) -> str:
                 '<div class="actions"><button type="button" class="btn" id="pauseBtn" hidden>暂停</button>'
                 '<button type="button" class="btn primary" id="resumeBtn" hidden>继续</button></div></section>')
     if pv is None:
-        body = head + progress + ('<section class="analyzing" id="analyzing"><p>正在分析……（解析全书、断句、找专名，'
-                                  '一般 20 秒左右）。页面会自动刷新。</p></section>')
+        busy = st['status'] in BUSY
+        msg = esc(st.get('message') or '') or '没有留下原因'
+        body = head + progress + (
+            f'<section class="analyzing" id="analyzing"{"" if busy else " hidden"}><p>正在分析……（解析全书、断句、找专名，'
+            '一般 20 秒左右）。页面会自动刷新。</p></section>'
+            f'<section class="panel" id="failed"{" hidden" if busy else ""}><h2>分析失败</h2>'
+            f'<p class="msg err">{msg}</p><p class="hint">点下面的「重新分析」再试一次。</p></section>')
         return layout(f'{meta["title"]} · 书搭子', 'book', body, {'id': bid, 'status': st, 'labels': STATUS_LABELS,
                                                                  'busy': list(BUSY), 'spread': spread, 'light': 0})
     rows = []
@@ -119,7 +124,7 @@ def book_page(d: dict) -> str:
                     f'<td class="num">{c["n"]}</td>'
                     f'<td class="name"><label for="ck-{esc(c["id"])}" lang="en">{esc(c["title"])}</label>{sub}</td>'
                     f'<td class="num">{c["paras"]}</td>'
-                    f'<td class="num">{esc(cost_range(c["cost"], spread)) or "—"}</td>'
+                    f'<td class="num">{cost_range(c["cost"], spread) or "—"}</td>'
                     f'<td>{chapter_state(c)}</td></tr>')
     first = not meta.get('done')
     light = (pv.get('light_cost') or 0) if first else 0

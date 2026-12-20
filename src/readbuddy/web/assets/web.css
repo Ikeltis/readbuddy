@@ -134,3 +134,5 @@ td.name small { display: block; color: var(--muted); font-family: var(--font-en)
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+[hidden] { display: none !important; }

@@ -57,7 +57,7 @@
         const r = await api('POST', '/api/books', fd);
         location.href = `/book/${encodeURIComponent(r.id)}`;
       } catch (e) {
-        msg.textContent = `上传失败：${e.message}`;
+        msg.textContent = e instanceof TypeError ? '网络错误，上传没有完成' : `上传失败：${e.message}`;
         drop.classList.remove('busy');
       }
     }
@@ -171,11 +171,21 @@
       $('#pMsg').textContent = st.status === 'error' || st.status === 'interrupted' ? (st.message || '') : '';
       pauseBtn.hidden = !active || st.stopping;
       resumeBtn.hidden = !resumable;
+      if (!rows.length) {                      // 没有章节表：分析阶段，按钮是「重新分析」
+        resumeBtn.textContent = '重新分析';
+        if ($('#analyzing')) $('#analyzing').hidden = !active;
+        if ($('#failed')) $('#failed').hidden = true;      // 有脚本时由进度面板显示失败原因和按钮，不重复
+        if (st.status === 'error' || st.status === 'interrupted') $('#pText').textContent = '分析失败';
+      }
       if (start) start.disabled = !chosen().length || active;
     }
     pauseBtn?.addEventListener('click', async () => {
       pauseBtn.disabled = true;
-      try { render(await api('POST', `${base}/pause`)); } catch (e) { toast(e.message); }
+      try {
+        const st = await api('POST', `${base}/pause`);
+        render(st);
+        if (st.status === 'paused') { location.reload(); return; }     // 排队中的任务直接暂停：刷新页面
+      } catch (e) { toast(e.message); }
       pauseBtn.disabled = false;
     });
     resumeBtn?.addEventListener('click', async () => {
@@ -212,12 +222,26 @@
     });
     const dictBtn = $('#dictBtn'), dictMsg = $('#dictMsg');
     const STATES = {idle: '', queued: '已排队，等前面的任务做完…', running: '正在下载和建库…', done: '词库已重建', error: '重建失败：'};
+    let fails = 0;
     function showDict(r) {
       dictMsg.textContent = (has(STATES, r.state) ? STATES[r.state] : '') + (r.state === 'error' ? r.message : '');
       dictBtn.disabled = r.state === 'queued' || r.state === 'running';
-      if (dictBtn.disabled) setTimeout(async () => {
-        try { showDict((await api('GET', '/api/settings')).rebuild); } catch { /* 下次再试 */ }
-      }, 3000);
+      if (dictBtn.disabled) pollDict();
+      else if (r.state === 'done') {
+        const dd = dictBtn.closest('section').querySelector('dd');
+        if (dd) dd.textContent = '正常';
+        dictBtn.classList.remove('primary');
+      }
+    }
+    function pollDict() {
+      setTimeout(async () => {
+        try { showDict((await api('GET', '/api/settings')).rebuild); fails = 0; }
+        catch {
+          fails += 1;
+          dictMsg.textContent = '暂时连不上服务，稍后自动重试…';
+          pollDict();
+        }
+      }, Math.min(3000 * 2 ** fails, 30000));
     }
     dictBtn.addEventListener('click', async () => {
       try { showDict(await api('POST', '/api/settings/rebuild-dict')); } catch (e) { toast(e.message); }

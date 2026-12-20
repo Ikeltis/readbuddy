@@ -310,8 +310,16 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
     @app.get('/book/{bid}', response_class=HTMLResponse)
     def book_page(bid: str):
         try:
-            return pages.book_page(book_detail(bid))
-        except HTTPException:
+            meta = meta_or_404(bid)
+            try:
+                pv = store.read_preview(bid)
+            except KeyError:
+                raise
+            except Exception:            # 预览文件读不了：当作没有预览（页面显示分析失败，可重新分析）
+                pv = None
+            return pages.book_page({'meta': meta, 'preview': pv, 'chapters': chapter_rows(meta, pv),
+                                    'status': status_of(bid, meta)})
+        except (HTTPException, KeyError):
             return HTMLResponse(pages.not_found_page(), status_code=404)
 
     @app.get('/settings', response_class=HTMLResponse)

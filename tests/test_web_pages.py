@@ -23,7 +23,7 @@ def web(tmp_path, dic_path):
     app = create_app(data, start_worker=False, llm_factory=lambda s, c: FakeLLM(web_responder),
                      settings_factory=lambda: SETTINGS)
     c = TestClient(app, base_url='http://127.0.0.1:8781', headers=H)
-    c.jobs = app.state.jobs
+    c.jobs, c.app = app.state.jobs, app
     toc = [(WEB_TOC[0][0] + ' &lt;b&gt;bold&lt;/b&gt;', WEB_TOC[0][1])] + WEB_TOC[1:]    # 章名来自目录
     epub = make_epub(tmp_path / 'x.epub', {'text.xhtml': WEB_BODY}, toc, title=f'Evil {EVIL}', author=EVIL)
     r = c.post('/api/books', files={'file': ('x.epub', epub.read_bytes(), 'application/epub+zip')})
@@ -100,3 +100,25 @@ def test_static_files(web):
 
 def test_cost_range():
     assert cost_range(0.1, 0.3) == '$0.07～$0.13' and cost_range(None, 0.3) == ''
+
+
+def test_css_hidden_attribute_wins(web):
+    assert '[hidden] { display: none !important; }' in web.get('/static/web.css').text
+
+
+def test_book_page_analysis_failed_not_stuck(web):
+    web.jobs.store.update(web.bid, status='error', kind='analyze', message='解析失败：坏文件')
+    html = web.get(f'/book/{web.bid}').text
+    assert '分析失败' in html and '解析失败：坏文件' in html and 'id="resumeBtn"' in html
+    assert 'id="analyzing" hidden' in html and 'id="failed" hidden' not in html
+    web.jobs.store.update(web.bid, status='preparing')
+    html = web.get(f'/book/{web.bid}').text
+    assert 'id="failed" hidden' in html and 'id="analyzing" hidden' not in html
+
+
+def test_book_page_unreadable_preview_is_not_404(web, monkeypatch):
+    def boom(bid):
+        raise OSError('坏了')
+    monkeypatch.setattr(web.app.state.store, 'read_preview', boom)
+    r = web.get(f'/book/{web.bid}')
+    assert r.status_code == 200 and '分析失败' in r.text
