@@ -1,0 +1,158 @@
+"""① EPUB → Book：按目录锚点切章，章节内按阅读顺序取段落和插图。
+
+- 先把所有 spine 文档展平成一串「块」（文字段落、标题、图片），同时记下每个 id 落在第几块；
+- 目录（nav/NCX）的每一项指向某个块，就是一章的起点；第一章之前的块（封面、扉页）丢弃；
+- 每章开头的标题块不进正文（用作章名的后备）；没有目录时退回「一个文档一章」。
+"""
+from __future__ import annotations
+
+import posixpath
+import re
+
+from lxml import etree
+
+from .epub import NS, XHTML_TYPES, Epub
+from .model import Book, Chapter, Para
+
+HEADINGS = {'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}
+TEXT_BLOCKS = HEADINGS | {'p', 'li', 'dt', 'dd', 'pre', 'div', 'blockquote', 'td', 'th', 'figcaption'}
+CONTAINERS = TEXT_BLOCKS | {'section', 'article', 'ul', 'ol', 'dl', 'table', 'thead', 'tbody', 'tr',
+                            'figure', 'aside', 'header', 'footer', 'main', 'body', 'hgroup'}
+SKIP_TAGS = {'script', 'style', 'nav', 'head', 'rt', 'rp'}
+SKIP_TYPES = {'toc', 'landmarks', 'page-list', 'loi', 'lot', 'copyright-page', 'cover', 'titlepage',
+              'halftitlepage', 'imprint', 'colophon', 'footnote', 'footnotes', 'endnote', 'endnotes',
+              'rearnote', 'rearnotes', 'noteref', 'pagebreak'}
+SKIP_IDS = {'pg-header', 'pg-footer'}
+EPUB_TYPE = f'{{{NS["epub"]}}}type'
+XLINK_HREF = '{http://www.w3.org/1999/xlink}href'
+HAS_LETTER = re.compile(r'[A-Za-z]')
+
+
+def _ln(el) -> str:
+    return etree.QName(el).localname.lower() if isinstance(el.tag, str) else ''
+
+
+def _skipped(el) -> bool:
+    if not isinstance(el.tag, str):
+        return False
+    if _ln(el) in SKIP_TAGS:
+        return True
+    types = set((el.get(EPUB_TYPE) or '').split()) | {r.removeprefix('doc-') for r in (el.get('role') or '').split()}
+    if types & SKIP_TYPES:
+        return True
+    return el.get('id') in SKIP_IDS or 'pg-boilerplate' in (el.get('class') or '')
+
+
+def _is_leaf(el) -> bool:
+    return _ln(el) in TEXT_BLOCKS and not any(_ln(d) in CONTAINERS for d in el.iterdescendants())
+
+
+def _text(el) -> str:
+    out: list[str] = []
+
+    def rec(e, top: bool = False) -> None:
+        if top or not _skipped(e):
+            if _ln(e) == 'br':
+                out.append(' ')
+            if isinstance(e.tag, str) and e.text:
+                out.append(e.text)
+            for c in e:
+                rec(c)
+        if not top and e.tail:
+            out.append(e.tail)
+
+    rec(el, top=True)
+    return re.sub(r'\s+', ' ', ''.join(out)).strip()
+
+
+def _image_src(el) -> str | None:
+    return el.get('src') or el.get(XLINK_HREF) or el.get('href')
+
+
+def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict) -> None:
+    if not isinstance(el.tag, str):
+        return
+    if el.get('id'):
+        anchors.setdefault((path, el.get('id')), len(blocks))
+    if _skipped(el):
+        return
+    tag = _ln(el)
+    if tag in ('img', 'image'):
+        src = _image_src(el)
+        if src:
+            blocks.append({'kind': 'image', 'path': ep.resolve(path, src)})
+        return
+    if _is_leaf(el):
+        for d in el.iterdescendants():
+            if not isinstance(d.tag, str):
+                continue
+            if d.get('id'):
+                anchors.setdefault((path, d.get('id')), len(blocks))
+            if _ln(d) in ('img', 'image') and _image_src(d):
+                blocks.append({'kind': 'image', 'path': ep.resolve(path, _image_src(d))})
+        text = _text(el)
+        if text and HAS_LETTER.search(text):
+            blocks.append({'kind': 'heading' if tag in HEADINGS else 'text', 'text': text})
+        return
+    for c in el:
+        _walk(c, path, ep, blocks, anchors)
+
+
+def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
+    blocks: list[dict] = []
+    anchors: dict[tuple[str, str], int] = {}
+    doc_start: dict[str, int] = {}
+    for item in ep.spine():
+        if not item.linear or item.media_type not in XHTML_TYPES or 'nav' in item.properties:
+            continue
+        root = ep.tree(item.path)
+        body = next((e for e in root.iter() if _ln(e) == 'body'), None)
+        if body is None:
+            continue
+        doc_start[item.path] = len(blocks)
+        _walk(body, item.path, ep, blocks, anchors)
+
+    starts: dict[int, str] = {}
+    for label, path, frag in ep.toc():
+        idx = anchors.get((path, frag)) if frag else doc_start.get(path)
+        if idx is None or idx >= len(blocks):
+            continue
+        starts[idx] = label or starts.get(idx, '')      # 同一位置有多个目录项（部 + 章）时取后者
+    if not starts:
+        for idx in doc_start.values():
+            if idx < len(blocks):
+                starts.setdefault(idx, '')
+
+    book = Book(title=ep.title or '未命名', author=ep.author)
+    images: dict[str, bytes] = {}
+    names: dict[str, str] = {}               # 包内路径 → 输出相对路径
+    bounds = sorted(starts)
+    for i, s in enumerate(bounds):
+        e = bounds[i + 1] if i + 1 < len(bounds) else len(blocks)
+        chunk = blocks[s:e]
+        title = starts[s]
+        while chunk and chunk[0]['kind'] == 'heading':      # 章首标题行不进正文
+            title = title or chunk[0]['text']
+            chunk = chunk[1:]
+        if not any(b['kind'] != 'image' for b in chunk):
+            continue
+        n = len(book.chapters) + 1
+        ch = Chapter(id=f'c{n}', title=title or f'Part {n}')
+        for b in chunk:
+            pid = f'c{n}-p{len(ch.paras) + 1}'
+            if b['kind'] == 'image':
+                data = ep.files.get(b['path'])
+                if data is None:
+                    continue
+                if b['path'] not in names:
+                    base = posixpath.basename(b['path'])
+                    name = f'images/{base}'
+                    if name in images:
+                        name = f'images/{len(images)}-{base}'
+                    names[b['path']] = name
+                    images[name] = data
+                ch.paras.append(Para(id=pid, kind='image', src=names[b['path']]))
+            else:
+                ch.paras.append(Para(id=pid, en=b['text']))
+        book.chapters.append(ch)
+    return book, images
