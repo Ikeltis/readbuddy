@@ -17,6 +17,17 @@ def esc(s: str) -> str:
     return html.escape(s or '', quote=True)
 
 
+_JS_ESC = (('<', '\\u003c'), ('>', '\\u003e'), ('&', '\\u0026'), ('\u2028', '\\u2028'), ('\u2029', '\\u2029'))
+
+
+def _js_json(obj, **kw) -> str:
+    """JSON 嵌入内联 <script>/.js：转义 < > & 与 U+2028/2029，浏览器解析后数据不变。"""
+    s = json.dumps(obj, ensure_ascii=False, **kw)
+    for a, b in _JS_ESC:
+        s = s.replace(a, b)
+    return s
+
+
 def _words(en: str, a: int, b: int, lem: dict[int, str]) -> str:
     out, pos = [], a
     for m in WORD_RE.finditer(en, a, b):
@@ -37,6 +48,7 @@ def render_en(p: Para) -> str:
     out, pos = [], 0
     for k, (ss, se) in enumerate(p.sents or [(0, len(en))]):
         ss = max(ss, pos)
+        se = max(se, ss)
         out.append(esc(en[pos:ss]))
         out.append(f'<span class="s" id="{p.id}-s{k}">')
         cur = ss
@@ -52,7 +64,7 @@ def render_en(p: Para) -> str:
             cur = e
         out.append(_words(en, cur, se, lem))
         out.append('</span>')
-        pos = se
+        pos = max(pos, se)
     out.append(esc(en[pos:]))
     return ''.join(out)
 
@@ -144,8 +156,7 @@ def chapter_html(book: Book, i: int, slug: str) -> str:
                  if i > 0 else '<a href="index.html">← 目录</a>')
     next_link = (f'<a href="{book.chapters[i + 1].id}.html">{esc(book.chapters[i + 1].title_zh or book.chapters[i + 1].title)} →</a>'
                  if i + 1 < len(book.chapters) else '<a href="index.html">目录 →</a>')
-    data = json.dumps({'book': slug, 'chapter': ch.id, 'notes': notes_data, 'names': names_data},
-                      ensure_ascii=False).replace('</', '<\\/')
+    data = _js_json({'book': slug, 'chapter': ch.id, 'notes': notes_data, 'names': names_data})
     ch_title = ch.title_zh or ch.title
     return (_head(f'{ch_title} · {book.title}', slug)
             + '<body>\n'
@@ -188,7 +199,7 @@ def render_book(book: Book, out_dir, slug: str) -> Path:
     for name in ('reader.css', 'reader.js'):
         text = resources.files('readbuddy').joinpath('assets', name).read_text(encoding='utf-8')
         (out / 'assets' / name).write_text(text, encoding='utf-8')
-    dict_json = json.dumps(book.dictionary, ensure_ascii=False, separators=(',', ':'))
+    dict_json = _js_json(book.dictionary, separators=(',', ':'))
     (out / 'assets' / 'dict.js').write_text(f'window.RB_DICT={dict_json};\n', encoding='utf-8')
     for i, ch in enumerate(book.chapters):
         (out / f'{ch.id}.html').write_text(chapter_html(book, i, slug), encoding='utf-8')

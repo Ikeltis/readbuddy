@@ -58,3 +58,34 @@ def test_render_book(tmp_path):
     assert (tmp_path / 'assets/reader.js').exists() and (tmp_path / 'assets/reader.css').exists()
     idx = (tmp_path / 'index.html').read_text('utf-8')
     assert 'href="c1.html"' in idx and '第一章' in idx and 'id="resume"' in idx
+
+
+def test_render_en_non_monotonic_sents_no_duplicate():
+    en = 'abcdefghij klm'
+    h = render_en(Para(id='x', en=en, sents=[(0, 10), (5, 8)]))
+    assert re.sub(r'<[^>]+>', '', h) == en
+
+
+def _evil_book():
+    en = 'Evil word here.'
+    p = Para(id='c1-p1', en=en, zh='x', sents=[(0, len(en))],
+             names=[NameRef(text='Evil', start=0, ref='A "q" <!--<script>')],
+             notes=[Note(text='word', start=5, lemma='word', kind='word', level=2,
+                         gloss='</script><img src=x onerror=alert(1)>', pos='n.')], status='ok')
+    return Book(title='T', author='A', glossary={'A "q" <!--<script>': GlossEntry(zh='甲', note='<!--<script>')},
+                chapters=[Chapter(id='c1', title='C', paras=[p])], dictionary={'a</script>': ('', 'x<!--')})
+
+
+def test_inline_json_fully_escaped(tmp_path):
+    import json
+    out = render_book(_evil_book(), tmp_path, 'b')
+    c1 = (out / 'c1.html').read_text(encoding='utf-8')
+    m = re.search(r'<script>window\.RB_CH=(.*?);</script>', c1, re.S)
+    assert m and '</script><img' not in m.group(1) and '<!--<script>' not in m.group(1)
+    assert '<' not in m.group(1)
+    assert c1.count('</script>') == 3
+    data = json.loads(m.group(1))
+    assert 'A "q" <!--<script>' in data['names']
+    assert 'data-p="A &quot;q&quot; &lt;!--&lt;script&gt;"' in c1
+    d = (out / 'assets' / 'dict.js').read_text(encoding='utf-8')
+    assert '<' not in d and json.loads(d[len('window.RB_DICT='):].rstrip(';\n'))['a</script>']

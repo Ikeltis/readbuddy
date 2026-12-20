@@ -11,6 +11,7 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const get = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } };
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* 隐私模式等无法存储时忽略 */ } };
 
   // ---- 外观设置（全局，所有书共用）----
@@ -21,10 +22,12 @@
     set(`rb.${group}`, v);
   }
   $$('.seg[data-group] button').forEach(b => b.addEventListener('click', () => setSeg(b.parentElement.dataset.group, b.dataset.v)));
-  setSeg('zh', get('rb.zh', 'on'));
-  setSeg('theme', get('rb.theme', 'paper'));
+  const pick = (k, ok, d) => { const v = get(k, d); return ok.includes(v) ? v : d; };
+  setSeg('zh', pick('rb.zh', ['on', 'blur', 'off'], 'on'));
+  setSeg('theme', pick('rb.theme', ['paper', 'white', 'night'], 'paper'));
 
-  let fs = +get('rb.fs', 19) || 19;
+  let fs = +get('rb.fs', 19);
+  if (!(fs >= 15 && fs <= 26)) fs = 19;
   const setFs = v => { fs = Math.min(26, Math.max(15, v)); root.style.setProperty('--fs', fs + 'px'); set('rb.fs', fs); };
   setFs(fs);
   $('#fsDown')?.addEventListener('click', () => setFs(fs - 1));
@@ -38,7 +41,8 @@
     if (c) c.textContent = `（${$$('.vocab tr[data-lv]:not(.off)').length} 条）`;
   }
   if (level) {
-    level.value = get('rb.level', level.value);
+    const lv = get('rb.level', level.value);
+    if ([...level.options].some(o => o.value === lv)) level.value = lv;
     level.addEventListener('change', () => { set('rb.level', level.value); applyLevel(+level.value); });
     applyLevel(+level.value);
   }
@@ -74,8 +78,8 @@
     const raw = w.textContent;
     const low = raw.toLowerCase();
     const bare = low.replace(/['’]s$/, '');
-    const key = w.dataset.l || (DICT[low] ? low : bare);
-    const d = DICT[key];
+    const key = w.dataset.l || (has(DICT, low) ? low : bare);
+    const d = has(DICT, key) ? DICT[key] : null;
     return d
       ? `<div class="hw" lang="en">${esc(key)}<span class="ph">${esc(d[0])}</span></div><div>${esc(d[1])}</div><div class="src">词典 · ECDICT</div>`
       : `<div class="hw" lang="en">${esc(raw)}</div><div class="src">词典里没有这个词</div>`;
@@ -97,9 +101,9 @@
     }
     if (!D || !pop) return;
     const v = t.closest('.v'), p = t.closest('.pn'), w = t.closest('.w');
-    if (v) { const n = D.notes[v.dataset.n]; if (n) showPop(v, noteHtml(n, v.classList.contains('off'))); return; }
+    if (v) { const n = has(D.notes, v.dataset.n) ? D.notes[v.dataset.n] : null; if (n) showPop(v, noteHtml(n, v.classList.contains('off'))); return; }
     if (p) {
-      const n = D.names[p.dataset.p];
+      const n = has(D.names, p.dataset.p) ? D.names[p.dataset.p] : null;
       if (n) showPop(p, `<div class="hw" lang="en">${esc(p.textContent)}</div><div><b>${esc(n[0])}</b>${n[1] ? '　' + esc(n[1]) : ''}</div><div class="src">专有名词 · 全书统一译名</div>`);
       return;
     }
