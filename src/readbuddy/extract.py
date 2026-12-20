@@ -163,6 +163,8 @@ class _Refs:
         self.order = {item.path: k for k, item in enumerate(ep.spine())}    # 文档在阅读顺序里的位置
         self._ids: dict[str, dict] = {}
         self._pos: dict[str, dict] = {}
+        self._blk_ids: dict = {}                  # 块元素 → 块里的 id 集合
+        self._blk_links: dict = {}                # 块元素 → 块里书内链接的索引（见 _links）
 
     def find(self, path: str, frag: str):
         if not frag or path not in self.docs:
@@ -172,23 +174,41 @@ class _Refs:
                                if isinstance(e.tag, str) and e.get('id')}
         return self._ids[path].get(frag)
 
+    def _line_ids(self, blk) -> set[str]:
+        """块里所有元素的 id（按块缓存）。"""
+        if blk not in self._blk_ids:
+            self._blk_ids[blk] = {d.get('id') for d in blk.iter() if isinstance(d.tag, str) and d.get('id')}
+        return self._blk_ids[blk]
+
+    def _links(self, blk, path: str) -> dict:
+        """块里的书内链接（按块缓存）：'to'：(目标路径, 片段) → [链接]；'own'：链接自己的 id → [(链接, 目标路径, 片段)]。
+        path：块所在的文档。"""
+        if blk not in self._blk_links:
+            to: dict[tuple[str, str], list] = {}
+            own: dict[str, list] = {}
+            for x in blk.iter():
+                h = x.get('href') if _ln(x) == 'a' else None
+                if not (h and '#' in h and not SCHEME.match(h)):
+                    continue
+                tp, f = self.ep.resolve(path, h), unquote(h.split('#', 1)[1])
+                to.setdefault((tp, f), []).append(x)
+                for i in _own_ids(x):
+                    own.setdefault(i, []).append((x, tp, f))
+            self._blk_links[blk] = {'to': to, 'own': own, 'n': sum(map(len, to.values()))}
+        return self._blk_links[blk]
+
     def points_back(self, a, path: str, tpath: str, tfrag: str) -> bool:
         """目标锚点所在的那一行里，有没有链接指回 a 这个引用：一对链接里至少有一头要落在链接自己身上——
         要么 x 指向 a 自己的 id（正文引用一侧），要么 a 指向 x 自己的 id、x 指向 a 所在的这一行（注释开头的回链一侧）。
-        两头都只落在整段的 id 上（段落互相引用、目录和章名互链）不算。"""
+        两头都只落在整段的 id 上（段落互相引用、目录和章名互链）不算。查的都是按块缓存的索引，开销与块的大小无关。"""
         t = self.find(tpath, tfrag)
         if t is None:
             return False
-        own = _own_ids(a)
-        line = own | {d.get('id') for d in _block_of(a).iter() if isinstance(d.tag, str) and d.get('id')}
-        for x in _block_of(t).iter():
-            h = x.get('href') if _ln(x) == 'a' and x is not a else None
-            if not (h and '#' in h and not SCHEME.match(h) and self.ep.resolve(tpath, h) == path):
-                continue
-            frag = unquote(h.split('#', 1)[1])
-            if frag in own or (frag in line and tfrag in _own_ids(x)):
-                return True
-        return False
+        own, ids = _own_ids(a), self._line_ids(_block_of(a))
+        links = self._links(_block_of(t), tpath)
+        if any(x is not a for f in own for x in links['to'].get((path, f), ())):
+            return True
+        return any(x is not a and tp == path and (f in own or f in ids) for x, tp, f in links['own'].get(tfrag, ()))
 
     def earlier(self, a, path: str, t, tpath: str) -> bool:
         """目标 t 在阅读顺序上是否在 a 所在的块之前（前面的文档，或同一文档里更靠前的块）。"""
@@ -200,14 +220,15 @@ class _Refs:
         return pos.get(t, -1) < pos.get(_block_of(a), -1) and not any(x is t for x in a.iterancestors())
 
     def ref_to_line(self, a, path: str, t, tpath: str) -> bool:
-        """t 那一行里有没有带脚注标记的引用指向 a 所在的这一行（引用自己没有 id、注释只能链回整段的情形）。"""
-        line = _own_ids(a) | {d.get('id') for d in _block_of(a).iter() if isinstance(d.tag, str) and d.get('id')}
-        for x in _block_of(t).iter():
-            h = x.get('href') if _ln(x) == 'a' and x is not a else None
-            if (h and '#' in h and not SCHEME.match(h) and self.ep.resolve(tpath, h) == path
-                    and unquote(h.split('#', 1)[1]) in line and _marked(x)):
-                return True
-        return False
+        """t 那一行里有没有带脚注标记的引用指向 a 所在的这一行（引用自己没有 id、注释只能链回整段的情形）。
+        从 a 这一行的 id 和 t 那一行的链接里挑少的一边去查索引。"""
+        own, ids = _own_ids(a), self._line_ids(_block_of(a))
+        links = self._links(_block_of(t), tpath)
+        if len(own) + len(ids) <= links['n']:
+            cands = (x for f in (*own, *ids) for x in links['to'].get((path, f), ()))
+        else:
+            cands = (x for (tp, f), xs in links['to'].items() if tp == path and (f in own or f in ids) for x in xs)
+        return any(x is not a and _marked(x) for x in cands)
 
     def check(self, el, path: str, glyph_ok: bool = True) -> dict | None:
         """el 是脚注引用时返回 {'label', 'target': (路径, 片段), 'back': ...}，否则 None。
@@ -324,15 +345,16 @@ def _label_hit(label: str) -> str:
     return next((''.join(k.split()) for k in NAME_KEYWORDS if _has_seq(words, k.split())), '')
 
 
-def _stem_hit(stem: str) -> str:
-    """文件名：按非字母和驼峰拆词后整词匹配（02_eCopyright → e、copyright）；ad/ads/bm 去掉数字和符号后整段相等才算。"""
+def _stem_hit(stem: str, exact: bool = True) -> str:
+    """文件名：按非字母和驼峰拆词后整词匹配（02_eCopyright → e、copyright）；ad/ads/bm 去掉数字和符号后整段相等才算。
+    exact=False：不用 ad/ads/bm 这条（文件在目录里时）。"""
     words = re.findall(r'[a-z]+', re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', stem).lower())
     for k in NAME_KEYWORDS:
         seq = k.split()
         if _has_seq(words, seq) or ''.join(seq) in words or (k in E_PREFIXED and 'e' + k in words):
             return ''.join(seq)
     bare = re.sub(r'[\d\W_]+', '', stem.lower())
-    return bare if bare in NAME_EXACT else ''
+    return bare if exact and bare in NAME_EXACT else ''
 
 
 STRONG_SIGNALS = ('All rights reserved', 'ISBN')
@@ -365,9 +387,11 @@ def _visible_text(body) -> str:
     return ' '.join(' '.join(out).split())
 
 
-def doc_skip_reason(path: str, body, labels: list[str]) -> str:
+def doc_skip_reason(path: str, body, labels: list[str], in_toc: bool = False, linked: bool = False) -> str:
     """整个文档是版权页、广告、出版社信息这类杂项时返回原因（「标记（…）」「名称（…）」「内容特征（…）」），否则返回空串。
-    labels：目录里指向整个文件（无片段）的标签；带片段的目录项不算。"""
+    labels：目录里指向整个文件（无片段）的标签；带片段的目录项不算。
+    in_toc：有目录项指向这个文件（带不带片段都算），这时文件名不用 ad/ads/bm 整段相等那条；
+    linked：别的（不跳过的）文档有书内链接指向它（如尾注），这时不按内容特征跳过。"""
     tops = [body]
     kids = [c for c in body if isinstance(c.tag, str)]
     if len(kids) == 1 and _ln(kids[0]) == 'section':          # 最外层 section
@@ -376,13 +400,13 @@ def doc_skip_reason(path: str, body, labels: list[str]) -> str:
     if marks:
         return f'标记（{"、".join(sorted(marks))}）'
     stem = posixpath.splitext(posixpath.basename(path))[0]
-    hit = _stem_hit(stem) or next((h for h in map(_label_hit, labels) if h), '')
+    hit = _stem_hit(stem, exact=not in_toc) or next((h for h in map(_label_hit, labels) if h), '')
     if hit:
         return f'名称（{hit}）'
     text = _visible_text(body)
     strong, weak = _content_signals(text)
     sig = strong + weak
-    if len(text.split()) <= MAX_BOILERPLATE_WORDS and len(sig) >= 2 and strong:
+    if not linked and len(text.split()) <= MAX_BOILERPLATE_WORDS and len(sig) >= 2 and strong:
         return f'内容特征（{"、".join(sig)}）'
     return ''
 
@@ -420,6 +444,8 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_an
         if text and HAS_LETTER.search(text):
             blocks.append({'kind': 'heading' if tag in HEADINGS else 'text', 'text': text, 'styled': _all_styled(el),
                            'refs': marks, 'back': back})
+        elif text and tag in HEADINGS:                  # 没有字母的标题（诗的编号 712）：只用来判断章首有标题，不进正文
+            blocks.append({'kind': 'heading', 'text': text, 'bare': True})
         return
     buf = [el.text or '']
     found = []
@@ -469,8 +495,11 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
     for label, path, frag in toc:
         if not frag:                                          # 只认指向整个文件的目录项
             labels.setdefault(path, []).append(label)
+    in_toc = {path for _, path, _ in toc}
     skipped_docs: list[tuple[str, str]] = []
     refs = _Refs(ep, {i.path for i in ep.spine() if i.media_type in XHTML_TYPES})
+    bodies: dict[str, object] = {}
+    linked_from: dict[str, set[str]] = {}             # 文档 → 有书内链接指向它的其他文档
     for item in ep.spine():
         if not item.linear or item.media_type not in XHTML_TYPES or 'nav' in item.properties:
             continue
@@ -478,15 +507,26 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         body = next((e for e in root.iter() if _ln(e) == 'body'), None)
         if body is None:
             continue
-        reason = doc_skip_reason(item.path, body, labels.get(item.path, []))
-        if reason:
-            skipped_docs.append((posixpath.basename(item.path), reason))
+        bodies[item.path] = body
+        for e in body.iter():
+            h = e.get('href') if _ln(e) == 'a' else None
+            if h and not SCHEME.match(h) and not h.startswith('#'):
+                t = ep.resolve(item.path, h)
+                if t != item.path:
+                    linked_from.setdefault(t, set()).add(item.path)
+    reasons = {path: doc_skip_reason(path, body, labels.get(path, []), path in in_toc) for path, body in bodies.items()}
+    for path, body in bodies.items():                 # 被不跳过的文档链接到的（尾注等）：不按内容特征跳过
+        if reasons[path] and any(not reasons[s] for s in linked_from.get(path, ())):
+            reasons[path] = doc_skip_reason(path, body, labels.get(path, []), path in in_toc, linked=True)
+    for path, body in bodies.items():
+        if reasons[path]:
+            skipped_docs.append((posixpath.basename(path), reasons[path]))
             continue
-        doc_start[item.path] = len(blocks)
-        _walk(body, item.path, ep, blocks, anchors, skipped_anchors, refs)
-        doc_end[item.path] = len(blocks)
-        if len(blocks) == doc_start[item.path]:
-            empty_docs.add(item.path)
+        doc_start[path] = len(blocks)
+        _walk(body, path, ep, blocks, anchors, skipped_anchors, refs)
+        doc_end[path] = len(blocks)
+        if all(b.get('bare') for b in blocks[doc_start[path]:]):     # 只有没字母的标题也算空文档
+            empty_docs.add(path)
 
     starts: dict[int, str] = {}
     for label, path, frag in toc:
@@ -515,24 +555,25 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         e = bounds[i + 1] if i + 1 < len(bounds) else len(blocks)
         chunk = blocks[s:e]
         title = starts[s]
-        had_text = any(b['kind'] != 'image' for b in chunk)     # 只剩章名的分部页（BEFORE）也保留，一章一页
+        had_text = any(b['kind'] != 'image' and not b.get('bare') for b in chunk)     # 只剩章名的分部页（BEFORE）也保留，一章一页
         lead = 0                                            # 章首的图片/标题串：标题不进正文，图片保留
         while lead < len(chunk) and chunk[lead]['kind'] != 'text':
             lead += 1
         heads = [b for b in chunk[:lead] if b['kind'] == 'heading']
         if heads:
-            title = title or heads[0]['text']
+            title = title or next((b['text'] for b in heads if not b.get('bare')), '')
         kept = [b for b in chunk[:lead] if b['kind'] != 'heading']
         sub_at = len(kept) if heads and chunk[lead - 1]['kind'] == 'heading' else None   # 紧跟章名的位置
-        chunk = kept + chunk[lead:]
+        chunk = kept + [b for b in chunk[lead:] if not b.get('bare')]
         first = next((k for k, b in enumerate(chunk) if b['kind'] == 'text'), None)
-        if first is not None and _compact(title) and _compact(chunk[first]['text']) == _compact(title):
-            chunk = chunk[:first] + chunk[first + 1:]           # 章名写成了普通段落
+        if (not heads and first is not None and _compact(title)
+                and _compact(chunk[first]['text']) == _compact(title)):
+            chunk = chunk[:first] + chunk[first + 1:]           # 章名写成了普通段落（已有标题块时不删：诗的首行常作题）
             sub_at = first
         subtitle = ''
         if (sub_at is not None and sub_at < len(chunk) and chunk[sub_at]['kind'] == 'text'
-                and _is_subtitle(chunk[sub_at]) and any(b['kind'] == 'text' for b in chunk[sub_at + 1:])):
-            subtitle = chunk[sub_at]['text']                    # 副标题必须紧跟章名（中间不隔图片），后面还要有正文
+                and not chunk[sub_at].get('refs') and _is_subtitle(chunk[sub_at]) and any(b['kind'] == 'text' for b in chunk[sub_at + 1:])):
+            subtitle = chunk[sub_at]['text']                    # 副标题必须紧跟章名（中间不隔图片），后面还要有正文，不带脚注
             chunk = chunk[:sub_at] + chunk[sub_at + 1:]
         if not had_text:
             continue
@@ -560,8 +601,11 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         book.chapters.append(ch)
 
     def target_pid(t: tuple[str, str]) -> str:
-        """锚点所在段落的 id；锚点落在丢掉的块上（指向本文档之后）时不越到下一个文档，留空。"""
+        """锚点所在段落的 id；锚点落在丢掉的块上（指向本文档之后）时不越到下一个文档，留空。
+        锚点在没有字母的标题上时，往后找（和这种标题不建块时一样）。"""
         idx = anchors.get(t) if t not in skipped_anchors else None
+        while idx is not None and idx < len(blocks) and blocks[idx].get('bare'):
+            idx += 1
         if idx is None or not doc_start.get(t[0], 0) <= idx < doc_end.get(t[0], 0):
             return ''
         return para_of.get(idx, '')

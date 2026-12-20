@@ -47,7 +47,7 @@ def _words(en: str, a: int, b: int, lem: dict[int, str], after_mark: bool = Fals
 def ref_html(fid: str, r: NoteRef) -> str:
     """正文里的脚注上标。fid 为空：找不到注释（或注释所在章没生成），只显示编号、点了没反应。"""
     if fid:
-        return f'<sup class="fn" data-f="{fid}">{esc(r.label)}</sup>'
+        return f'<sup class="fn" data-f="{fid}" aria-label="脚注 {esc(r.label)}">{esc(r.label)}</sup>'
     return f'<sup class="fn dead">{esc(r.label)}</sup>'
 
 

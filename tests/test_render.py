@@ -183,10 +183,14 @@ def fn_book():
 def test_render_en_footnote_superscripts():
     p = fn_book().chapters[0].paras[0]
     h = render_en(p)
-    assert ('<span class="pn" data-p="Okhtyrka">Okhtyrka</span><sup class="fn" data-f="c1-p1-f0">19</sup>'
+    assert ('<span class="pn" data-p="Okhtyrka">Okhtyrka</span><sup class="fn" data-f="c1-p1-f0" aria-label="脚注 19">19</sup>'
             ' <span class="w">was</span>') in h
     assert '<sup class="fn dead">&lt;b&gt;</sup>' in h                      # 没有目标：只显示编号，照样转义
-    assert h.endswith('vacuum bomb</span><sup class="fn" data-f="c1-p1-f1">20</sup></span>')
+    from readbuddy.model import NoteRef
+    from readbuddy.render import ref_html
+    assert ref_html('f', NoteRef(start=0, label='<b>', target='x')) == (
+        '<sup class="fn" data-f="f" aria-label="脚注 &lt;b&gt;">&lt;b&gt;</sup>')   # aria-label 也转义
+    assert h.endswith('vacuum bomb</span><sup class="fn" data-f="c1-p1-f1" aria-label="脚注 20">20</sup></span>')
     assert re.sub(r'<sup[^>]*>[^<]*</sup>', '', re.sub(r'<(?!/?sup)[^>]+>', '', h)) == p.en  # 去掉上标就是原文
     assert 'data-f' not in render_en(p, targets=set())                    # 注释所在章没生成：不弹窗
 
@@ -197,7 +201,7 @@ def test_render_en_footnote_inside_note_moves_after_it():
     p = Para(id='x', en=en, sents=[(0, len(en))], refs=[NoteRef(start=14, label='5', target='y')],
              notes=[Note(text='APCs are', start=10, lemma='x', kind='phrase', level=3, gloss='g')])
     h = render_en(p)
-    assert '<span class="v" data-n="x-n0" data-lv="3">APCs are</span><sup class="fn" data-f="x-f0">5</sup>' in h
+    assert '<span class="v" data-n="x-n0" data-lv="3">APCs are</span><sup class="fn" data-f="x-f0" aria-label="脚注 5">5</sup>' in h
 
 
 def test_render_footnote_popup_data_and_backlinks(tmp_path):

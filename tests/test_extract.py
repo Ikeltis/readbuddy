@@ -503,3 +503,69 @@ def test_many_endnotes_with_trailing_glyph_are_fast(tmp_path):
     assert sum(len(x.refs) for x in book.chapters[0].paras) == n
     assert all(x.backref for x in book.chapters[1].paras) and len(book.chapters[1].paras) == n
     assert elapsed < 3, f'extract took {elapsed:.1f}s'
+
+
+# ---- 性能护栏（阈值故意放宽，只防平方级退化）：一个 div 里几千条用 <br/> 隔开的条目 ----
+
+def _timed_extract(p):
+    import time
+    ep = Epub.load(p)
+    t0 = time.perf_counter()
+    book = extract(ep)[0]
+    return book, time.perf_counter() - t0
+
+
+def test_perf_many_links_in_one_block_are_fast(tmp_path):
+    n = 3000
+    index = '<p>Index</p><div>' + ''.join(f'term, <a href="#n{i}">{i % 999 + 1}</a><br/>' for i in range(n)) + '</div>'
+    index += ''.join(f'<p id="n{i}">Target {i}.</p>' for i in range(n))
+    book, elapsed = _timed_extract(make_epub(tmp_path / 'b.epub', {'ix.xhtml': index}, [('Index', 'ix.xhtml')]))
+    assert len(book.chapters[0].paras) == n + 1
+    assert elapsed < 2, f'extract took {elapsed:.1f}s'
+
+
+def test_perf_endnotes_in_one_div_are_fast(tmp_path):
+    n = 3000
+    diary = '<p>Day 1</p>' + ''.join(
+        f'<p>Line {i}<sup><a id="r{i}" href="notes.xhtml#n{i}">{i % 999 + 1}</a></sup>.</p>' for i in range(n))
+    notes = '<p>Notes</p><div>' + ''.join(
+        f'<a id="n{i}" href="d1.xhtml#r{i}">{i % 999 + 1}</a>. Note {i}.<br/>' for i in range(n)) + '</div>'
+    book, elapsed = _timed_extract(make_epub(tmp_path / 'b.epub', {'d1.xhtml': diary, 'notes.xhtml': notes},
+                                             [('Day 1', 'd1.xhtml'), ('Notes', 'notes.xhtml')]))
+    assert sum(len(x.refs) for x in book.chapters[0].paras) == n
+    assert elapsed < 2, f'extract took {elapsed:.1f}s'
+
+
+def test_title_paragraph_kept_when_heading_stripped(tmp_path):
+    poem = ('<h2>712</h2><p>Because I could not stop for Death –</p><p>He kindly stopped for me –</p>')
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', {'p712.xhtml': poem},
+                                    [('Because I could not stop for Death', 'p712.xhtml')]))
+    assert chs == [('Because I could not stop for Death',
+                    ['Because I could not stop for Death –', 'He kindly stopped for me –'])]
+
+
+def test_exact_stem_rule_only_for_files_not_in_toc(tmp_path):
+    docs = {'c1.xhtml': '<p>Body one.</p>', 'bm01.xhtml': '<p>1. A note.</p>',
+            '66_BM.xhtml': '<p>Bloomsbury invites readers to support the work.</p>'}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('One', 'c1.xhtml'), ('Notes', 'bm01.xhtml')]))
+    assert [t for t, _ in chs] == ['One', 'Notes']
+    assert book.skipped_docs == [('66_BM.xhtml', '名称（bm）')]
+
+
+def test_linked_doc_not_skipped_by_content(tmp_path):
+    diary = '<p>Day 1</p><p>Sumy<sup><a id="r1" href="notes.xhtml#n1">1</a></sup> is near.</p>'
+    notes = ('<p>Notes</p><p id="n1"><a href="d1.xhtml#r1">1</a>. See ISBN 978-1-0000-0000-0 '
+             'and www.example.com.</p>')
+    book = _diary_book(tmp_path, diary, notes)
+    assert book.skipped_docs == []
+    p = book.chapters[0].paras[0]
+    assert (p.en, [(r.label, r.target) for r in p.refs]) == ('Sumy is near.', [('1', 'c2-p1')])
+
+
+def test_subtitle_candidate_with_footnote_ref_stays_body(tmp_path):
+    diary = '<h2>Day 1</h2><p><em>A dream<sup><a id="r1" href="notes.xhtml#n1">1</a></sup></em></p><p>Body.</p>'
+    book = _diary_book(tmp_path, diary, '<p>Notes</p><p id="n1">A note.</p>')
+    ch = book.chapters[0]
+    assert ch.subtitle == ''
+    assert [(x.en, [(r.label, r.target) for r in x.refs]) for x in ch.paras] == [
+        ('A dream', [('1', 'c2-p1')]), ('Body.', [])]
