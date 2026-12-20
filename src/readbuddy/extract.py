@@ -109,7 +109,8 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_an
         if not isinstance(c.tag, str):
             buf.append(c.tail or '')
             continue
-        if _ln(c) in CONTAINERS or _ln(c) in ('img', 'image') or _skipped(c):
+        if (_ln(c) in CONTAINERS or _ln(c) in ('img', 'image') or _skipped(c)
+                or any(_ln(d) in CONTAINERS or _ln(d) in ('img', 'image') for d in c.iterdescendants())):
             flush()
             _walk(c, path, ep, blocks, anchors, skipped_anchors)
             buf.append(c.tail or '')
@@ -117,7 +118,7 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_an
             for d in c.iter():
                 if isinstance(d.tag, str) and d.get('id'):
                     anchors.setdefault((path, d.get('id')), len(blocks))
-            buf.append(_text(c) + ' ' + (c.tail or ''))
+            buf.append(_text(c) + (c.tail or ''))
     flush()
 
 
@@ -142,6 +143,8 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
     starts: dict[int, str] = {}
     for label, path, frag in ep.toc():
         if (path, frag) in skipped_anchors or (not frag and path in empty_docs):
+            continue
+        if frag and (path, frag) not in anchors and path in empty_docs:
             continue
         idx = anchors.get((path, frag), doc_start.get(path)) if frag else doc_start.get(path)
         if idx is None or idx >= len(blocks):

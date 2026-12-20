@@ -85,3 +85,31 @@ def test_missing_fragment_falls_back_to_document(tmp_path):
     book, _ = extract(Epub.load(p))
     assert [(c.title, [x.en for x in c.paras]) for c in book.chapters] == [
         ('Chapter 1', ['One.']), ('Chapter 2', ['Two.'])]
+
+
+def test_linked_image_in_container_kept(tmp_path):
+    body = '<h1>One</h1><div><a href="x"><img src="img/a.png"/></a><p>Hello there.</p></div>'
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('One', 'c1.xhtml')], images={'img/a.png': b'PNG'})
+    book, _ = extract(Epub.load(p))
+    assert [x.kind for x in book.chapters[0].paras] == ['image', 'text']
+
+
+def test_inline_wrapping_blocks_split(tmp_path):
+    body = '<h1>One</h1><span><p>A.</p><p>B.</p></span>'
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('One', 'c1.xhtml')])
+    book, _ = extract(Epub.load(p))
+    assert [x.en for x in book.chapters[0].paras] == ['A.', 'B.']
+
+
+def test_no_space_inside_word_split_by_inline_tag(tmp_path):
+    body = '<h1>One</h1><div>Truly un<b>believ</b>able.<p>Next.</p></div>'
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('One', 'c1.xhtml')])
+    book, _ = extract(Epub.load(p))
+    assert [x.en for x in book.chapters[0].paras] == ['Truly unbelievable.', 'Next.']
+
+
+def test_missing_fragment_in_empty_document_ignored(tmp_path):
+    docs = {'blank.xhtml': '<p>* * *</p>', 'c2.xhtml': '<p>Two.</p>'}
+    p = make_epub(tmp_path / 'b.epub', docs, [('Chapter 2', 'c2.xhtml'), ('Blank', 'blank.xhtml#gone')])
+    book, _ = extract(Epub.load(p))
+    assert [c.title for c in book.chapters] == ['Chapter 2']
