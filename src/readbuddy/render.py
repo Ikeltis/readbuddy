@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import html
 import json
+from collections.abc import Container
 from importlib import resources
 from pathlib import Path
 
 from .ecdict import LEVEL_NAMES
-from .model import WORD_RE, Book, Note, Para, Part
+from .model import WORD_RE, Book, Chapter, Note, NoteRef, Para, Part
 
 LEVEL_OPTIONS = [(2, '四级及以上'), (3, '六级及以上'), (4, '考研及以上'), (5, '雅思/托福及以上'), (6, 'GRE 及以上')]
 DEFAULT_LEVEL = 3
@@ -43,12 +44,27 @@ def _words(en: str, a: int, b: int, lem: dict[int, str], after_mark: bool = Fals
     return ''.join(out)
 
 
-def render_en(p: Para) -> str:
+def ref_html(fid: str, r: NoteRef) -> str:
+    """正文里的脚注上标。fid 为空：找不到注释（或注释所在章没生成），只显示编号、点了没反应。"""
+    if fid:
+        return f'<sup class="fn" data-f="{fid}">{esc(r.label)}</sup>'
+    return f'<sup class="fn dead">{esc(r.label)}</sup>'
+
+
+def render_en(p: Para, targets: Container[str] | None = None) -> str:
+    """targets：网页里有的段落 id（脚注弹窗要从那里取注释）；None 表示不检查。"""
     en, lem = p.en, dict(p.lem)
     marks = ([(n.start, n.start + len(n.text), 'n', i, n) for i, n in enumerate(p.notes)]
-             + [(r.start, r.start + len(r.text), 'p', 0, r) for r in p.names])
-    marks.sort(key=lambda m: m[0])
-    out, pos = [], 0
+             + [(r.start, r.start + len(r.text), 'p', 0, r) for r in p.names]
+             + [(r.start, r.start, 'r', i, r) for i, r in enumerate(p.refs)])
+    marks.sort(key=lambda m: (m[0], m[1]))         # 同一位置的脚注（零宽）排在从这里开始的词条前面
+    out, pos, done = [], 0, set()
+
+    def fn(i: int, r: NoteRef) -> str:
+        done.add(i)
+        live = r.target and (targets is None or r.target in targets)
+        return ref_html(f'{p.id}-f{i}' if live else '', r)
+
     for k, (ss, se) in enumerate(p.sents or [(0, len(en))]):
         ss = max(ss, pos)
         se = max(se, ss)
@@ -56,6 +72,12 @@ def render_en(p: Para) -> str:
         out.append(f'<span class="s" id="{p.id}-s{k}">')
         cur = ss
         for s, e, kind, i, obj in marks:
+            if kind == 'r':                            # 脚注：落在词条/专名里面的，放到它后面
+                if i not in done and s <= se:
+                    out.append(_words(en, cur, max(s, cur), lem, after_mark=cur != ss))
+                    out.append(fn(i, obj))
+                    cur = max(s, cur)
+                continue
             if s < cur or e > se:
                 continue
             out.append(_words(en, cur, s, lem, after_mark=cur != ss))
@@ -69,6 +91,7 @@ def render_en(p: Para) -> str:
         out.append('</span>')
         pos = max(pos, se)
     out.append(esc(en[pos:]))
+    out += [fn(i, r) for i, r in enumerate(p.refs) if i not in done]     # 断句没覆盖到的位置：放在段末
     return ''.join(out)
 
 
@@ -133,10 +156,21 @@ def _head(title: str, slug: str) -> str:
             f'<title>{esc(title)}</title>\n<link rel="stylesheet" href="assets/reader.css">\n</head>\n')
 
 
-def chapter_html(book: Book, i: int, slug: str) -> str:
+def para_index(book: Book) -> dict[str, tuple[Chapter, Para]]:
+    """全书文字段落 id → (所在章, 段落)：脚注弹窗取注释内容、注释段首 ↩ 链回正文都靠它。"""
+    return {p.id: (ch, p) for ch in book.chapters for p in ch.paras if p.kind == 'text'}
+
+
+def _para_href(cur: Chapter, ch: Chapter, pid: str) -> str:
+    return f'#{pid}' if ch.id == cur.id else f'{ch.id}.html#{pid}'
+
+
+def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, Para]] | None = None) -> str:
     ch = book.chapters[i]
+    paras = para_index(book) if paras is None else paras
     rows: list[str] = []
     notes_data: dict[str, dict] = {}
+    fns_data: dict[str, dict] = {}
     names_data: dict[str, list[str]] = {}
     seen_aside: set[str] = set()
     vocab: dict[str, tuple[str, Note]] = {}
@@ -166,9 +200,20 @@ def chapter_html(book: Book, i: int, slug: str) -> str:
             g = book.glossary.get(r.ref)
             if g:
                 names_data[r.ref] = [g.zh, g.note]
+        for j, r in enumerate(p.refs):                # 弹窗里的注释：从目标段落取（可能在别的章）
+            if r.target in paras:
+                tch, tp = paras[r.target]
+                fns_data[f'{p.id}-f{j}'] = {'label': r.label, 'en': tp.en, 'zh': tp.zh,
+                                            'href': _para_href(ch, tch, tp.id)}
+        back = ''
+        if p.backref in paras:                        # 注释段首的 ↩：链回引用它的正文段落
+            bch, bp = paras[p.backref]
+            label = next((r.label for r in bp.refs if r.target == p.id), '')
+            back = (f'<a class="fnback" href="{esc(_para_href(ch, bch, bp.id))}" aria-label="回到正文">↩'
+                    f'{" " + esc(label) if label else ""}</a>')
         zh = (f'<p class="zh" lang="zh-CN">{esc(p.zh)}</p>' if p.zh
               else '<p class="zh pending" lang="zh-CN">（待翻译）</p>')
-        rows.append(f'<div class="row" id="{p.id}"><div class="pair"><p class="en" lang="en">{render_en(p)}</p>{zh}</div>'
+        rows.append(f'<div class="row" id="{p.id}"><div class="pair"><p class="en" lang="en">{back}{render_en(p, paras)}</p>{zh}</div>'
                     f'<aside class="notes">{"".join(aside)}</aside></div>')
 
     opts = ''.join(f'<option value="{v}"{" selected" if v == DEFAULT_LEVEL else ""}>{t}</option>'
@@ -181,7 +226,7 @@ def chapter_html(book: Book, i: int, slug: str) -> str:
                  if i > 0 else '<a href="index.html">← 目录</a>')
     next_link = (f'<a href="{book.chapters[i + 1].id}.html">{esc(book.chapters[i + 1].title_zh or book.chapters[i + 1].title)} →</a>'
                  if i + 1 < len(book.chapters) else '<a href="index.html">目录 →</a>')
-    data = _js_json({'book': slug, 'chapter': ch.id, 'notes': notes_data, 'names': names_data})
+    data = _js_json({'book': slug, 'chapter': ch.id, 'notes': notes_data, 'names': names_data, 'fns': fns_data})
     ch_title = ch.title_zh or ch.title
     return (_head(f'{ch_title} · {book.title}', slug)
             + '<body>\n'
@@ -225,7 +270,8 @@ def render_book(book: Book, out_dir, slug: str) -> Path:
         (out / 'assets' / name).write_text(text, encoding='utf-8')
     dict_json = _js_json(book.dictionary, separators=(',', ':'))
     (out / 'assets' / 'dict.js').write_text(f'window.RB_DICT={dict_json};\n', encoding='utf-8')
+    paras = para_index(book)
     for i, ch in enumerate(book.chapters):
-        (out / f'{ch.id}.html').write_text(chapter_html(book, i, slug), encoding='utf-8')
+        (out / f'{ch.id}.html').write_text(chapter_html(book, i, slug, paras), encoding='utf-8')
     (out / 'index.html').write_text(index_html(book, slug), encoding='utf-8')
     return out

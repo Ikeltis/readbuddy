@@ -1,5 +1,5 @@
 // 书搭子阅读页交互：难度筛选、中文显示模式、底色、字号、目录、正文与边注联动、点词弹窗、阅读进度。
-// 数据：window.RB_CH（本章词条与专名，书名页没有）、window.RB_DICT（本书小词典）。
+// 数据：window.RB_CH（本章词条、专名、脚注，书名页没有）、window.RB_DICT（本书小词典）。
 (() => {
   'use strict';
   const D = window.RB_CH || null;
@@ -99,6 +99,12 @@
       + (n.key && n.us ? `<div class="src">${esc(n.us)}</div>` : '')
       + `<div class="src">${off ? '低于当前难度 · 仍可查看' : '语境释义'}</div>`;
   }
+  // 脚注弹窗：注释的英文原文和中文译文（从注释段落取），加「跳到注释」
+  function fnHtml(f) {
+    return `<div class="hw">注释 ${esc(f.label)}</div><div class="fn-en" lang="en">${esc(f.en)}</div>`
+      + (f.zh ? `<div class="fn-zh">${esc(f.zh)}</div>` : '<div class="src">（注释还没翻译）</div>')
+      + `<div class="src"><a class="fnjump" href="${esc(f.href)}">跳到注释</a></div>`;
+  }
   function wordHtml(w) {
     const raw = w.textContent;
     const low = raw.toLowerCase();
@@ -113,7 +119,8 @@
   // 查词：鼠标和键盘共用；返回 true 表示点中了可查的词
   function lookup(t) {
     if (!D || !pop) return false;
-    const v = t.closest('.v'), p = t.closest('.pn'), w = t.closest('.w');
+    const v = t.closest('.v'), p = t.closest('.pn'), w = t.closest('.w'), fn = t.closest('.fn[data-f]');
+    if (fn) { const f = D.fns && has(D.fns, fn.dataset.f) ? D.fns[fn.dataset.f] : null; if (f) showPop(fn, fnHtml(f)); return true; }
     if (v) { const n = has(D.notes, v.dataset.n) ? D.notes[v.dataset.n] : null; if (n) showPop(v, noteHtml(n, v.classList.contains('off'))); return true; }
     if (p) {
       const n = has(D.names, p.dataset.p) ? D.names[p.dataset.p] : null;
@@ -143,14 +150,14 @@
     if (!t.closest('.pop')) hidePop();
   });
   // 键盘：只让高亮词和专名进 Tab 顺序（每章几十个）；普通词每章上千个，逐个占 Tab 位反而没法用
-  if (D) $$('.v, .pn').forEach(el => { el.tabIndex = 0; el.setAttribute('role', 'button'); });
+  if (D) $$('.v, .pn, .fn[data-f]').forEach(el => { el.tabIndex = 0; el.setAttribute('role', 'button'); });
   addEventListener('keydown', e => {
     if (e.key === 'Escape') { hidePop(); setToc(false, toc?.contains(document.activeElement)); return; }
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const t = e.target;
     if (!(t instanceof Element)) return;
     if (t.matches('.zh[tabindex]')) { e.preventDefault(); toggleZh(t); }
-    else if (t.matches('.v[tabindex], .pn[tabindex]')) { e.preventDefault(); lookup(t); }
+    else if (t.matches('.v[tabindex], .pn[tabindex], .fn[tabindex]')) { e.preventDefault(); lookup(t); }
   });
   addEventListener('scroll', hidePop, {passive: true});
 

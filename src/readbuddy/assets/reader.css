@@ -77,6 +77,12 @@ main { max-width: calc(33em + 3em + 15em); margin: 0 auto; padding: 3.5rem 1.5re
 .pn { cursor: pointer; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: .22em; }
 .w { cursor: pointer; border-radius: 2px; }
 .w:hover, .pn:hover, .v:hover, .v.hot { background: var(--tint); }
+/* 脚注：正文里的上标编号（点开看注释）；找不到注释的只显示编号；注释段首的 ↩ 链回正文 */
+sup.fn { font-family: var(--font-en); font-size: .68em; line-height: 0; padding: 0 .12em; color: var(--accent); cursor: pointer; border-radius: 2px; }
+sup.fn:hover { background: var(--tint); }
+sup.fn.dead { color: var(--muted); cursor: default; background: none; }
+.fnback { color: var(--accent); text-decoration: none; font-size: .85em; margin-right: .45em; white-space: nowrap; }
+.fnback:hover { text-decoration: underline; }
 
 /* 边注 */
 .notes { font-size: .78rem; line-height: 1.5; padding-top: .3rem; }
@@ -137,6 +143,10 @@ table.vocab { width: 100%; border-collapse: collapse; font-size: .82rem; }
 .pop .src { margin-top: .35rem; font-size: 11px; color: var(--muted); }
 .pop .part { margin-top: .3rem; padding-left: .8em; color: var(--zh); }
 .pop .part b { font-family: var(--font-en); color: var(--ink); }
+.pop .fn-en { font-family: var(--font-en); margin-top: .25rem; }
+.pop .fn-zh { color: var(--zh); margin-top: .25rem; }
+.pop .src a { color: var(--accent); }
+[data-zh="off"] .pop .fn-zh { display: none; }
 
 .flash { animation: flash 1.6s ease-out; }
 @keyframes flash { 0% { background: var(--tint); } 100% { background: transparent; } }

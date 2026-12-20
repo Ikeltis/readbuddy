@@ -162,3 +162,71 @@ def test_chapter_subtitle_rendered(tmp_path):
             '<div class="zh-title">第一章</div><div class="zh-subtitle">美梦 • 消息</div></div>') in c1
     c2 = (tmp_path / 'c2.html').read_text('utf-8')
     assert 'class="subtitle"' not in c2 and 'zh-subtitle' not in c2
+
+
+def fn_book():
+    from readbuddy.model import NoteRef
+    en = 'Okhtyrka was hit by a vacuum bomb'
+    p = Para(id='c1-p1', en=en, zh='奥赫特尔卡被真空弹击中', sents=[(0, len(en))], status='ok',
+             names=[NameRef(text='Okhtyrka', start=0, ref='Okhtyrka')],
+             notes=[Note(text='vacuum bomb', start=en.index('vacuum'), lemma='vacuum bomb', kind='phrase', level=4,
+                         gloss='真空弹')],
+             refs=[NoteRef(start=8, label='19', target='c2-p1'), NoteRef(start=len(en), label='20', target='c2-p2'),
+                   NoteRef(start=12, label='<b>', target='')])
+    n1 = Para(id='c2-p1', en='Okhtyrka is a <Hero> City.', zh='奥赫特尔卡是“英雄城市”。', sents=[(0, 26)],
+              backref='c1-p1', status='ok')
+    n2 = Para(id='c2-p2', en='A vacuum bomb.', sents=[(0, 14)], backref='c1-p1')
+    return Book(title='T', glossary={'Okhtyrka': GlossEntry(zh='奥赫特尔卡')},
+                chapters=[Chapter(id='c1', title='Day 6', paras=[p]), Chapter(id='c2', title='Notes', paras=[n1, n2])])
+
+
+def test_render_en_footnote_superscripts():
+    p = fn_book().chapters[0].paras[0]
+    h = render_en(p)
+    assert ('<span class="pn" data-p="Okhtyrka">Okhtyrka</span><sup class="fn" data-f="c1-p1-f0">19</sup>'
+            ' <span class="w">was</span>') in h
+    assert '<sup class="fn dead">&lt;b&gt;</sup>' in h                      # 没有目标：只显示编号，照样转义
+    assert h.endswith('vacuum bomb</span><sup class="fn" data-f="c1-p1-f1">20</sup></span>')
+    assert re.sub(r'<sup[^>]*>[^<]*</sup>', '', re.sub(r'<(?!/?sup)[^>]+>', '', h)) == p.en  # 去掉上标就是原文
+    assert 'data-f' not in render_en(p, targets=set())                    # 注释所在章没生成：不弹窗
+
+
+def test_render_en_footnote_inside_note_moves_after_it():
+    from readbuddy.model import NoteRef
+    en = 'tanks and APCs are here'
+    p = Para(id='x', en=en, sents=[(0, len(en))], refs=[NoteRef(start=14, label='5', target='y')],
+             notes=[Note(text='APCs are', start=10, lemma='x', kind='phrase', level=3, gloss='g')])
+    h = render_en(p)
+    assert '<span class="v" data-n="x-n0" data-lv="3">APCs are</span><sup class="fn" data-f="x-f0">5</sup>' in h
+
+
+def test_render_footnote_popup_data_and_backlinks(tmp_path):
+    import json
+    render_book(fn_book(), tmp_path, 'war')
+    c1 = (tmp_path / 'c1.html').read_text('utf-8')
+    m = re.search(r'<script>window\.RB_CH=(.*?);</script>', c1, re.S)
+    assert '<' not in m.group(1)                                          # 注释原文里的 <Hero> 已转义
+    fns = json.loads(m.group(1))['fns']
+    assert fns == {'c1-p1-f0': {'label': '19', 'en': 'Okhtyrka is a <Hero> City.', 'zh': '奥赫特尔卡是“英雄城市”。',
+                                'href': 'c2.html#c2-p1'},
+                   'c1-p1-f1': {'label': '20', 'en': 'A vacuum bomb.', 'zh': '', 'href': 'c2.html#c2-p2'}}
+    c2 = (tmp_path / 'c2.html').read_text('utf-8')
+    assert '<p class="en" lang="en"><a class="fnback" href="c1.html#c1-p1" aria-label="回到正文">↩ 19</a>' in c2
+    assert '<a class="fnback" href="c1.html#c1-p1" aria-label="回到正文">↩ 20</a>' in c2
+    assert '"fns": {}' in c2
+
+
+def test_backref_to_missing_chapter_no_link(tmp_path):
+    book = fn_book()
+    book.chapters = book.chapters[1:]                       # 只生成注释那一章（--chapters 没选正文章）
+    render_book(book, tmp_path, 'war')
+    assert 'fnback' not in (tmp_path / 'c2.html').read_text('utf-8')
+
+
+def test_reader_assets_handle_footnotes():
+    from importlib import resources
+    js = resources.files('readbuddy').joinpath('assets', 'reader.js').read_text('utf-8')
+    css = resources.files('readbuddy').joinpath('assets', 'reader.css').read_text('utf-8')
+    assert "closest('.fn[data-f]')" in js and 'has(D.fns, fn.dataset.f)' in js and '跳到注释' in js
+    assert 'esc(f.en)' in js and 'esc(f.zh)' in js and 'esc(f.href)' in js
+    assert 'sup.fn {' in css and 'sup.fn.dead' in css and '.fnback' in css
