@@ -1,5 +1,6 @@
 """测试用的工具：构造 EPUB、假的大模型、ECDICT 小样本。"""
 import csv
+import re
 import zipfile
 from pathlib import Path
 
@@ -77,3 +78,23 @@ def write_ecdict_csv(path) -> None:
                     'bnc', 'frq', 'exchange', 'detail', 'audio'])
         for word, ph, tr, tag, bnc, frq, ex in ECDICT_ROWS:
             w.writerow([word, ph, '', tr, '', '', '', tag, bnc, frq, ex, '', ''])
+
+
+IDS = re.compile(r'^\[(c\d+-p\d+)\]$', re.M)
+
+
+class FakeLLM:
+    """假的大模型：responder(tier, content, schema, use_cache) 返回结果；返回异常实例则抛出。"""
+
+    def __init__(self, responder):
+        from readbuddy.llm import Usage
+        self.responder = responder
+        self.usage = Usage()
+        self.calls: list[tuple] = []
+
+    def ask(self, tier, system, content, schema, max_tokens=8000, use_cache=True):
+        self.calls.append((tier, content, schema.__name__, use_cache))
+        r = self.responder(tier, content, schema, use_cache)
+        if isinstance(r, Exception):
+            raise r
+        return r
