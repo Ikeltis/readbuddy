@@ -82,38 +82,51 @@ def _text(el) -> str:
 
 
 DOC_SKIP_TYPES = SKIP_TYPES | {'seriespage'}
-NAME_KEYWORDS = ('copyright', 'imprint', 'colophon', 'alsoby', 'aboutthepublisher', 'otherbooks', 'newsletter')
-NAME_EXACT = {'ad', 'ads', 'bm'}
+NAME_KEYWORDS = ('copyright', 'imprint', 'colophon', 'also by', 'about the publisher', 'other books', 'newsletter')
+E_PREFIXED = {'copyright', 'imprint'}                      # eCopyright、eImprint
+NAME_EXACT = {'ad', 'ads', 'bm'}                           # 只用于文件名，且要整段相等
 MAX_BOILERPLATE_WORDS = 400
 
 
-def _compact(name: str) -> str:
-    """名称规范化：转小写，只留字母和数字（also by → alsoby）。"""
-    return re.sub(r'[\W_]+', '', name.lower())
+def _has_seq(words: list[str], seq: list[str]) -> bool:
+    return any(words[i:i + len(seq)] == seq for i in range(len(words) - len(seq) + 1))
 
 
-def _name_hit(name: str) -> str:
-    """名称里含杂项关键词时返回该关键词。ad/ads/bm 只在去掉首尾序号后整段相等时才算（66_BM → bm）。"""
-    c = _compact(name)
-    hit = next((k for k in NAME_KEYWORDS if k in c), '')
-    if not hit and c.strip('0123456789') in NAME_EXACT:
-        hit = c.strip('0123456789')
-    return hit
+def _label_hit(label: str) -> str:
+    """目录标签按整词匹配：关键词的词必须连续出现（Imprinting、Mother Books 不算）。ad/ads/bm 不用于标签。"""
+    words = re.findall(r'[a-z]+', label.lower())
+    return next((''.join(k.split()) for k in NAME_KEYWORDS if _has_seq(words, k.split())), '')
 
 
-def _content_signals(text: str) -> list[str]:
-    sig = []
+def _stem_hit(stem: str) -> str:
+    """文件名：按非字母和驼峰拆词后整词匹配（02_eCopyright → e、copyright）；ad/ads/bm 去掉数字和符号后整段相等才算。"""
+    words = re.findall(r'[a-z]+', re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', stem).lower())
+    for k in NAME_KEYWORDS:
+        seq = k.split()
+        if _has_seq(words, seq) or ''.join(seq) in words or (k in E_PREFIXED and 'e' + k in words):
+            return ''.join(seq)
+    bare = re.sub(r'[\d\W_]+', '', stem.lower())
+    return bare if bare in NAME_EXACT else ''
+
+
+STRONG_SIGNALS = ('All rights reserved', 'ISBN')
+_PUBLISHER = re.compile(r'\b(Publishing|Publishers)\b(\s+(Plc|Ltd|Limited|Group|House|Inc))?|\b[A-Z][a-z]+ (Press|Books)\b')
+
+
+def _content_signals(text: str) -> tuple[list[str], list[str]]:
+    """返回 (强信号, 弱信号)。"""
+    strong, weak = [], []
     if re.search(r'all rights reserved', text, re.I):
-        sig.append('All rights reserved')
+        strong.append('All rights reserved')
     if re.search(r'\bISBN\b', text):
-        sig.append('ISBN')
+        strong.append('ISBN')
     if text.count('©') >= 2:
-        sig.append(f'©×{text.count("©")}')
+        strong.append(f'©×{text.count("©")}')
     if re.search(r'www\.|https?:', text, re.I):
-        sig.append('网址')
-    if re.search(r'\b(Publishing|Press)\b|\bBooks\s+(Ltd|Plc)\b', text):
-        sig.append('出版社')
-    return sig
+        weak.append('网址')
+    if _PUBLISHER.search(text):
+        weak.append('出版社')
+    return strong, weak
 
 
 def _visible_text(body) -> str:
@@ -128,7 +141,7 @@ def _visible_text(body) -> str:
 
 def doc_skip_reason(path: str, body, labels: list[str]) -> str:
     """整个文档是版权页、广告、出版社信息这类杂项时返回原因（「标记（…）」「名称（…）」「内容特征（…）」），否则返回空串。
-    labels：目录里指向这个文档的标签。"""
+    labels：目录里指向整个文件（无片段）的标签；带片段的目录项不算。"""
     tops = [body]
     kids = [c for c in body if isinstance(c.tag, str)]
     if len(kids) == 1 and _ln(kids[0]) == 'section':          # 最外层 section
@@ -137,13 +150,13 @@ def doc_skip_reason(path: str, body, labels: list[str]) -> str:
     if marks:
         return f'标记（{"、".join(sorted(marks))}）'
     stem = posixpath.splitext(posixpath.basename(path))[0]
-    for name in [stem] + labels:
-        hit = _name_hit(name)
-        if hit:
-            return f'名称（{hit}）'
+    hit = _stem_hit(stem) or next((h for h in map(_label_hit, labels) if h), '')
+    if hit:
+        return f'名称（{hit}）'
     text = _visible_text(body)
-    sig = _content_signals(text)
-    if len(text.split()) <= MAX_BOILERPLATE_WORDS and len(sig) >= 2:
+    strong, weak = _content_signals(text)
+    sig = strong + weak
+    if len(text.split()) <= MAX_BOILERPLATE_WORDS and len(sig) >= 2 and strong:
         return f'内容特征（{"、".join(sig)}）'
     return ''
 
@@ -213,8 +226,9 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
     empty_docs: set[str] = set()
     toc = ep.toc()
     labels: dict[str, list[str]] = {}
-    for label, path, _ in toc:
-        labels.setdefault(path, []).append(label)
+    for label, path, frag in toc:
+        if not frag:                                          # 只认指向整个文件的目录项
+            labels.setdefault(path, []).append(label)
     skipped_docs: list[tuple[str, str]] = []
     for item in ep.spine():
         if not item.linear or item.media_type not in XHTML_TYPES or 'nav' in item.properties:

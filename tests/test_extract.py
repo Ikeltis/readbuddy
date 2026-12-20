@@ -148,7 +148,6 @@ def test_spine_item_missing_from_zip_is_epuberror(tmp_path):
         extract(Epub.load(dst))
 
 
-
 def _chapters(p):
     book, _ = extract(Epub.load(p))
     return book, [(c.title, [x.en for x in c.paras]) for c in book.chapters]
@@ -198,3 +197,33 @@ def test_content_signals_need_two_and_short_doc(tmp_path):
     book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('Acknowledgments', 'ack.xhtml'),
                                                                 ('Long', 'long.xhtml')]))
     assert [t for t, _ in chs] == ['Acknowledgments', 'Long'] and book.skipped_docs == []
+
+
+def test_toc_label_with_fragment_does_not_skip_doc(tmp_path):
+    docs = {'doc.xhtml': '<h2 id="c1">Chapter 1</h2><p>First.</p><h2 id="c9">Copyright</h2><p>Nine.</p>'}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('Chapter 1', 'doc.xhtml#c1'),
+                                                                ('Copyright', 'doc.xhtml#c9')]))
+    assert [t for t, _ in chs] == ['Chapter 1', 'Copyright'] and book.skipped_docs == []
+
+
+def test_name_matching_is_word_level():
+    from readbuddy.extract import _label_hit, _stem_hit
+    for label in ['Imprinting', 'Ad Astra', 'AD 79', 'Mother Books', 'Also Byron', 'Copyrighted Love']:
+        assert _label_hit(label) == '', label
+    for label in ['Copyright', 'Also by Jane Doe', 'About the Publisher']:
+        assert _label_hit(label), label
+    for stem in ['02_eCopyright', 'imprint', '66_BM']:
+        assert _stem_hit(stem), stem
+    for stem in ['chapter_ad', 'bmw_road', 'imprinting']:
+        assert _stem_hit(stem) == '', stem
+
+
+def test_content_signals_need_a_strong_one(tmp_path):
+    ack = '<p>Thanks to Penguin Press for their help. See www.author.com for more.</p>'
+    rights = '<p>All rights reserved.</p><p>ISBN 978-1-0000-0000-0</p>'
+    marks = '<p>© 2022 Author. Art © 2022 Artist.</p><p>Visit www.example.com</p>'
+    docs = {'ack.xhtml': ack, 'r.xhtml': rights, 'm.xhtml': marks}
+    book, chs = _chapters(make_epub(tmp_path / 'b.epub', docs, [('Acknowledgments', 'ack.xhtml'),
+                                                                ('R', 'r.xhtml'), ('M', 'm.xhtml')]))
+    assert [t for t, _ in chs] == ['Acknowledgments']
+    assert [f for f, _ in book.skipped_docs] == ['r.xhtml', 'm.xhtml']

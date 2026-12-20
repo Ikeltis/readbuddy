@@ -260,7 +260,6 @@ def test_translate_without_phrase_list_hints(env, monkeypatch, capsys):
     assert '没有短语表' in err and 'fetch-dict' in err
 
 
-
 def test_dry_run_reports_skipped_docs(env, capsys):
     tmp_path, _ = env
     epub = make_epub(tmp_path / 'x.epub', {'text.xhtml': BODY, '66_BM.xhtml': '<p>Buy our other books.</p>'},

@@ -48,16 +48,15 @@
 
 ### 2.3 版权页、广告等书末杂项
 
-在**切章之前**按**文档**（spine 里的一个文件）判断。满足任一条，就整个文档跳过：
+在**切章之前**按**文档**（spine 里的一个文件）判断。满足任一条，就整个文档跳过（原则：误跳过比漏跳过更糟）：
 
 1. **标记**：文档的 body 或最外层 section 带有 epub:type 或 role 中的 `copyright-page`、`colophon`、`imprint`、`titlepage`、`halftitlepage`、`cover` 之类（v1 已有的跳过类型也算）；
-2. **名称**：文件名或指向它的目录标签，规范化后含以下关键词之一：`copyright`、`imprint`、`colophon`、`alsoby`、`also by`、`aboutthepublisher`、`about the publisher`、`otherbooks`、`newsletter`、`ad`、`ads`、`bm`（`bm` 和 `ad` 只匹配整段名称，即去掉序号和扩展名后正好等于它，避免误伤）；
-3. **内容特征**：文档的可见文字不超过 400 个词，并且下列信号命中至少 2 个：
-   - 出现 "All rights reserved"；
-   - 出现 "ISBN"；
-   - 出现 2 个及以上 ©；
-   - 出现网址（`www.` 或 `http`）；
-   - 出现 "Publishing"、"Press" 或 "Books Ltd/Plc"。
+2. **名称**（按整词匹配，不做子串匹配，宁可漏判也不误伤）：
+   - 目录标签：只采用**指向整个文件（目录项不带片段）**的标签；带 `#片段` 的目录项不算。标签转小写后按非字母拆成词，关键词的词必须连续出现，关键词为 `copyright`、`imprint`、`colophon`、`also by`、`about the publisher`、`other books`、`newsletter`（`Imprinting`、`Mother Books`、`Also Byron`、`Copyrighted Love` 都不算）。`ad`、`ads`、`bm` 完全不用于标签；
+   - 文件名：去掉扩展名后按非字母和驼峰拆成词，词等于关键词即算，`copyright`、`imprint` 另外接受 `e` 前缀（`02_eCopyright`）。`ad`、`ads`、`bm` 只在去掉数字、下划线等符号后整段相等时才算（`66_BM` 算，`chapter_ad`、`bmw_road` 不算）；
+3. **内容特征**：文档的可见文字不超过 400 个词，并且**至少命中 2 个信号，其中至少 1 个强信号**：
+   - 强信号：出现 "All rights reserved"（不分大小写）；出现 "ISBN"；出现 2 个及以上 ©；
+   - 弱信号：出现网址（`www.` 或 `http`）；出现出版社写法（`Publishing`/`Publishers`，可跟 Plc、Ltd、Limited、Group、House、Inc；或「首字母大写的词 + Press/Books」）。
 
 - **不跳过**：Acknowledgments、Afterword、About the Author 这类真正的内容。它们不在关键词表里，内容特征一般也不满足。
 - **跳过的文档**：其中的锚点不再作为章节起点（沿用 v1.1 的「指向跳过内容的目录项忽略」），文档里的文字不会混进前一章。
