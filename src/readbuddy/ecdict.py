@@ -33,6 +33,17 @@ class Entry:
     exchange: str
 
 
+def freq_level(rank: int) -> int:
+    """按词频名次分档（FREQ_BANDS）；名次 ≤0 或超出最后一档 → 超纲。单词和 PHRASE List 短语共用。"""
+    if rank > 0:
+        for limit, level in FREQ_BANDS:
+            if rank <= limit:
+                return level
+    return BEYOND
+
+
+
+
 def _int(v) -> int:
     v = (v or '').strip()
     return int(v) if v.isdigit() else 0
@@ -144,12 +155,7 @@ class Dictionary:
         if lv:
             return min(lv)
         ranks = [r for r in (e.frq, e.bnc) if r > 0]
-        if ranks:
-            r = min(ranks)
-            for limit, level in FREQ_BANDS:
-                if r <= limit:
-                    return level
-        return BEYOND
+        return freq_level(min(ranks)) if ranks else BEYOND
 
     def short_def(self, key: str, max_len: int = 60) -> str:
         e = self.entry(key)

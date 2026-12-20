@@ -21,6 +21,7 @@ from .glossary import build_glossary, locate_names, translate_titles
 from .llm import LLMError, LLMSettings, make_llm
 from .model import Book
 from .nlp import analyze
+from .phrases import fetch_list
 from .render import render_book
 from .translate import translate_book
 
@@ -159,7 +160,7 @@ def cmd_ping() -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog='readbuddy', description='书搭子：英文 EPUB → 中英对照学习网页')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    sub.add_parser('fetch-dict', help='下载 ECDICT 并建词库（只需一次）')
+    sub.add_parser('fetch-dict', help='下载 ECDICT 和 PHRASE List 并建词库（只需一次）')
     t = sub.add_parser('translate', help='翻译一本书并生成网页')
     t.add_argument('epub')
     t.add_argument('-o', '--out', help='输出目录（默认 out/<书名>）')
@@ -175,6 +176,7 @@ def main(argv=None) -> int:
     try:
         if a.cmd == 'fetch-dict':
             fetch(data)
+            fetch_list(data)
             return 0
         if a.cmd == 'render':
             return cmd_render(a)

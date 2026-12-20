@@ -1,6 +1,6 @@
 import pytest
 
-from readbuddy.ecdict import BEYOND, Dictionary
+from readbuddy.ecdict import BEYOND, Dictionary, freq_level
 
 
 def test_levels(dic):
@@ -63,3 +63,7 @@ def test_fetch_network_error_is_friendly(tmp_path, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert '错误：下载 ECDICT 失败' in err and '请检查网络后重试' in err and 'Traceback' not in err
     assert not list((tmp_path / 'd2').glob('ecdict.*'))
+
+
+def test_freq_level():
+    assert [freq_level(r) for r in (1, 3000, 3001, 6000, 10000, 15000, 25000, 25001, 0)] == [0, 0, 3, 3, 4, 5, 6, 7, 7]

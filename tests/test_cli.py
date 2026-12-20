@@ -220,3 +220,12 @@ def test_dry_run_lists_chapters(env, monkeypatch, capsys):
     assert cli.main(['translate', str(epub), '--dry-run']) == 0
     err = capsys.readouterr().err
     assert '  1. Chapter I' in err and '  2. Chapter II' in err
+
+
+def test_fetch_dict_also_fetches_phrase_list(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setenv('READBUDDY_DATA', str(tmp_path / 'd'))
+    monkeypatch.setattr(cli, 'fetch', lambda d: calls.append(('ecdict', d)))
+    monkeypatch.setattr(cli, 'fetch_list', lambda d: calls.append(('phrases', d)))
+    assert cli.main(['fetch-dict']) == 0
+    assert calls == [('ecdict', tmp_path / 'd'), ('phrases', tmp_path / 'd')]

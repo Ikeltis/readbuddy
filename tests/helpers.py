@@ -111,3 +111,13 @@ class FakeLLM:
         if isinstance(r, Exception):
             raise r
         return r
+
+
+def make_phrase_doc(rows: list[tuple[str, str, str]]) -> bytes:
+    """仿 PHRASE List 的 Word 97 .doc：表格单元格之间是不可打印字节（\\x07 是 Word 的单元格结束符），
+    抽文本后每个单元格各占一行；单个字符的单元格（X）会被丢掉，和真文件一样。"""
+    head = (b'\xd0\xcf\x11\xe0\x00\x00Integrated        \rList \rRank\x07Phrase\x07Frequency\r(per 100 million)'
+            b'\x07Spoken general\x07Example\x07')
+    body = b''.join(b'\x07'.join([r.encode(), p.encode(), f.encode(), b'* * *', b'* ', b'X',
+                                  b'An example sentence.']) + b'\x07' for r, p, f in rows)
+    return head + body + b'\x00\x00'
