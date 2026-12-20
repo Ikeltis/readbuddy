@@ -1,6 +1,6 @@
 import re
 
-from readbuddy.model import Book, Chapter, GlossEntry, NameRef, Note, Para
+from readbuddy.model import Book, Chapter, GlossEntry, NameRef, Note, Para, Part
 from readbuddy.render import render_book, render_en
 
 EN = 'Mr. Bennet had a good fortune. He was putting down roots.'
@@ -110,3 +110,43 @@ def test_no_positional_chapter_badge(tmp_path):
     render_book(sample_book(), tmp_path, 'pride')
     h = (tmp_path / 'c2.html').read_text('utf-8')
     assert 'class="no"' not in h and '>02<' not in h
+
+
+EN_P = 'He was in want of a wife.'
+
+
+def parts_book():
+    s = EN_P.index('in want')
+    w = EN_P.index('want')
+    ph = Note(text='in want of', start=s, lemma='in want of', kind='phrase', level=3, gloss='需要',
+              parts=[Part(text='want', start=w, lemma='want', level=6, gloss='缺少', pos='n.')])
+    p = Para(id='c1-p1', en=EN_P, zh='他需要一位太太。', sents=[(0, len(EN_P))], notes=[ph], status='ok')
+    return Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[p])])
+
+
+def test_render_en_phrase_with_parts():
+    h = render_en(parts_book().chapters[0].paras[0])
+    assert '<span class="v" data-n="c1-p1-n0" data-lv="6">in want of</span>' in h     # 取短语和子词里较大的级别
+    assert '<span class="w">want</span>' not in h                                    # 子词不单独划线、不单独可点
+
+
+def test_render_parts_in_margin_popup_and_vocab(tmp_path):
+    import json
+    render_book(parts_book(), tmp_path, 'b')
+    c1 = (tmp_path / 'c1.html').read_text('utf-8')
+    assert '<div class="note" data-n="c1-p1-n0" data-lv="6">' in c1
+    assert ('<div class="part" data-lv="6"><span class="hw" lang="en">want</span><span class="pos">n.</span>'
+            '<span class="gl">缺少</span><span class="tag">GRE</span></div>') in c1
+    assert '<span class="tag">六级</span>' in c1                                      # 短语标签仍是它自己的级别
+    data = json.loads(re.search(r'<script>window\.RB_CH=(.*?);</script>', c1, re.S).group(1))
+    assert data['notes']['c1-p1-n0']['parts'] == [{'hw': 'want', 'lv': 6, 'pos': 'n.', 'gl': '缺少'}]
+    rows = re.findall(r'<tr data-lv="(\d)"><td lang="en">([^<]+)</td>', c1)
+    assert rows == [('6', 'in want of'), ('6', 'want')]                               # 短语和子词各占一行
+
+
+def test_reader_assets_handle_parts():
+    from importlib import resources
+    js = resources.files('readbuddy').joinpath('assets', 'reader.js').read_text('utf-8')
+    css = resources.files('readbuddy').joinpath('assets', 'reader.css').read_text('utf-8')
+    assert '.part[data-lv]' in js and 'n.parts' in js and "0: '基础'" in js
+    assert '.part.off { display: none; }' in css

@@ -94,6 +94,11 @@ main { max-width: calc(33em + 3em + 15em); margin: 0 auto; padding: 3.5rem 1.5re
 .note summary::before { content: "▸ "; }
 .note details[open] summary::before { content: "▾ "; }
 .ex-en { font-family: var(--font-en); font-style: italic; color: var(--zh); margin-top: .25rem; }
+/* 短语的子条目：缩进列在短语释义下面，按自己的级别单独显示或隐藏 */
+.note .part { margin: .2rem 0 0 .9em; color: var(--zh); }
+.note .part .hw { font-size: .9rem; color: var(--ink); margin-right: .35em; }
+.note .part .tag { vertical-align: 1px; }
+.part.off { display: none; }
 
 /* 章末复习 */
 .review { margin-top: 4rem; padding-top: 2rem; border-top: 1px solid var(--rule); }
@@ -127,6 +132,8 @@ table.vocab { width: 100%; border-collapse: collapse; font-size: .82rem; }
 .pop .hw { font-family: var(--font-en); font-size: 1.05rem; font-weight: 600; }
 .pop .ph { color: var(--muted); font-family: var(--font-en); font-weight: 400; margin-left: .4em; }
 .pop .src { margin-top: .35rem; font-size: 11px; color: var(--muted); }
+.pop .part { margin-top: .3rem; padding-left: .8em; color: var(--zh); }
+.pop .part b { font-family: var(--font-en); color: var(--ink); }
 
 .flash { animation: flash 1.6s ease-out; }
 @keyframes flash { 0% { background: var(--tint); } 100% { background: transparent; } }

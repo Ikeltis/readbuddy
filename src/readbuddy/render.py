@@ -7,7 +7,7 @@ from importlib import resources
 from pathlib import Path
 
 from .ecdict import LEVEL_NAMES
-from .model import WORD_RE, Book, Note, Para
+from .model import WORD_RE, Book, Note, Para, Part
 
 LEVEL_OPTIONS = [(2, '四级及以上'), (3, '六级及以上'), (4, '考研及以上'), (5, '雅思/托福及以上'), (6, 'GRE 及以上')]
 DEFAULT_LEVEL = 3
@@ -61,7 +61,7 @@ def render_en(p: Para) -> str:
             out.append(_words(en, cur, s, lem, after_mark=cur != ss))
             if kind == 'n':
                 cls = 'v key' if obj.key else 'v'
-                out.append(f'<span class="{cls}" data-n="{p.id}-n{i}" data-lv="{obj.level}">{esc(en[s:e])}</span>')
+                out.append(f'<span class="{cls}" data-n="{p.id}-n{i}" data-lv="{obj.max_level()}">{esc(en[s:e])}</span>')
             else:
                 out.append(f'<span class="pn" data-p="{esc(obj.ref)}">{esc(en[s:e])}</span>')
             cur = e
@@ -72,14 +72,21 @@ def render_en(p: Para) -> str:
     return ''.join(out)
 
 
+def part_html(x: Part) -> str:
+    """短语下面缩进的子条目：词、词性、释义、级别标签；按自己的级别单独显示或隐藏。"""
+    pos = f'<span class="pos">{esc(x.pos)}</span>' if x.pos else ''
+    return (f'<div class="part" data-lv="{x.level}"><span class="hw" lang="en">{esc(x.lemma)}</span>{pos}'
+            f'<span class="gl">{esc(x.gloss)}</span><span class="tag">{LEVEL_NAMES[x.level]}</span></div>')
+
+
 def note_html(nid: str, n: Note) -> str:
     tags = (('<span class="tag k">重点</span>' if n.key else '')
             + ('<span class="tag">熟词僻义</span>' if n.rare else '')
             + f'<span class="tag">{LEVEL_NAMES[n.level]}</span>')
     pos = f'<span class="pos">{esc(n.pos)}</span>' if n.pos else ''
     cls = 'note key' if n.key else 'note'
-    h = (f'<div class="{cls}" data-n="{nid}" data-lv="{n.level}"><div class="hw" lang="en">{esc(n.lemma)}{tags}</div>'
-         f'<div class="gl">{pos}{esc(n.gloss)}</div>')
+    h = (f'<div class="{cls}" data-n="{nid}" data-lv="{n.max_level()}"><div class="hw" lang="en">{esc(n.lemma)}{tags}</div>'
+         f'<div class="gl">{pos}{esc(n.gloss)}</div>' + ''.join(part_html(x) for x in n.parts))
     if n.key:
         h += (f'<div class="us">{esc(n.usage)}</div><details><summary>例句</summary>'
               f'<div class="ex-en" lang="en">{esc(n.example_en)}</div><div lang="zh-CN">{esc(n.example_zh)}</div>'
@@ -99,7 +106,7 @@ def review_html(keys: list[tuple[str, Note]], vocab: dict[str, tuple[str, Note]]
             for pid, n in keys)
         h += f'<h2><span aria-hidden="true">■</span>本章重点表达</h2><div class="cards">{cards}</div>'
     rows = ''.join(
-        f'<tr data-lv="{n.level}"><td lang="en">{esc(n.lemma)}</td>'
+        f'<tr data-lv="{n.max_level()}"><td lang="en">{esc(n.lemma)}</td>'
         f'<td class="gl">{"<i>" + esc(n.pos) + "</i> " if n.pos else ""}{esc(n.gloss)}</td>'
         f'<td><span class="tag">{LEVEL_NAMES[n.level]}</span></td>'
         f'<td><a class="back" href="#{pid}" aria-label="回到原文">↩</a></td></tr>'
@@ -132,12 +139,16 @@ def chapter_html(book: Book, i: int, slug: str) -> str:
         for j, n in enumerate(p.notes):
             nid = f'{p.id}-n{j}'
             notes_data[nid] = {'hw': n.lemma, 'lv': n.level, 'pos': n.pos, 'gl': n.gloss, 'key': n.key,
-                               'rare': n.rare, 'us': n.usage, 'ex': [n.example_en, n.example_zh] if n.key else None}
+                               'rare': n.rare, 'us': n.usage, 'ex': [n.example_en, n.example_zh] if n.key else None,
+                               'parts': [{'hw': x.lemma, 'lv': x.level, 'pos': x.pos, 'gl': x.gloss} for x in n.parts]}
             k = n.lemma.lower()
             if k not in seen_aside:
                 seen_aside.add(k)
                 aside.append(note_html(nid, n))
             vocab.setdefault(k, (p.id, n))
+            for x in n.parts:                      # 章末词汇表里短语和子词各占一行
+                vocab.setdefault(x.lemma.lower(), (p.id, Note(text=x.text, start=x.start, lemma=x.lemma, kind='word',
+                                                              level=x.level, gloss=x.gloss, pos=x.pos)))
             if n.key and all(x[1].lemma.lower() != k for x in keys):
                 keys.append((p.id, n))
         for r in p.names:

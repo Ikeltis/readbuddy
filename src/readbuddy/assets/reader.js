@@ -4,7 +4,7 @@
   'use strict';
   const D = window.RB_CH || null;
   const DICT = window.RB_DICT || {};
-  const LV = {2: '四级', 3: '六级', 4: '考研', 5: '雅思/托福', 6: 'GRE', 7: '超纲'};
+  const LV = {0: '基础', 1: '高考', 2: '四级', 3: '六级', 4: '考研', 5: '雅思/托福', 6: 'GRE', 7: '超纲'};
   const root = document.documentElement;
   const book = root.dataset.book || 'book';
   const $ = s => document.querySelector(s);
@@ -44,7 +44,8 @@
   // ---- 难度 ----
   const level = $('#level');
   function applyLevel(t) {
-    $$('.v[data-lv], .note[data-lv], .vocab tr[data-lv]').forEach(el => el.classList.toggle('off', +el.dataset.lv < t));
+    // 短语的 data-lv 已取「短语级别」和「最高子词级别」中较大的；子条目（.part）按自己的级别单独显示或隐藏
+    $$('.v[data-lv], .note[data-lv], .part[data-lv], .vocab tr[data-lv]').forEach(el => el.classList.toggle('off', +el.dataset.lv < t));
     const c = $('#vcount');
     if (c) c.textContent = `（${$$('.vocab tr[data-lv]:not(.off)').length} 条）`;
   }
@@ -89,7 +90,12 @@
   function noteHtml(n, off) {
     const tags = `<span class="tag">${LV[n.lv] || ''}</span>` + (n.key ? '<span class="tag k">重点</span>' : '')
       + (n.rare ? '<span class="tag">熟词僻义</span>' : '');
+    // 子条目只列当前难度下可见的（和边注一致）
+    const t = level ? +level.value : 0;
+    const parts = (n.parts || []).filter(x => x.lv >= t).map(x => `<div class="part"><b lang="en">${esc(x.hw)}</b> `
+      + `${x.pos ? `<i>${esc(x.pos)}</i> ` : ''}${esc(x.gl)}<span class="tag">${LV[x.lv] || ''}</span></div>`).join('');
     return `<div class="hw" lang="en">${esc(n.hw)}${tags}</div><div>${n.pos ? `<i>${esc(n.pos)}</i> ` : ''}${esc(n.gl)}</div>`
+      + parts
       + (n.key && n.us ? `<div class="src">${esc(n.us)}</div>` : '')
       + `<div class="src">${off ? '低于当前难度 · 仍可查看' : '语境释义'}</div>`;
   }
