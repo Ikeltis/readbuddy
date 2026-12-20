@@ -46,3 +46,42 @@ def test_no_toc_falls_back_to_documents(tmp_path):
     book, _ = extract(Epub.load(make_epub(tmp_path / 'b.epub', docs, [])))
     assert [c.title for c in book.chapters] == ['The Start', 'Part 2']
     assert book.title == 'Test Book' and book.author == 'Jane Doe'
+
+
+def test_mixed_content_in_containers_kept(tmp_path):
+    body = ('<h1>One</h1><div>Intro text <i>here</i><p>Para.</p>tail words</div>'
+            '<ul><li>Item<ul><li>Sub</li></ul></li></ul>')
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('One', 'c1.xhtml')])
+    book, _ = extract(Epub.load(p))
+    assert [x.en for x in book.chapters[0].paras] == ['Intro text here', 'Para.', 'tail words', 'Item', 'Sub']
+
+
+def test_toc_entry_on_skipped_content_ignored(tmp_path):
+    docs = {'title.xhtml': '<section epub:type="titlepage" id="tp"><h1>Pride</h1></section>',
+            'c1.xhtml': '<p>Epigraph line.</p><h2 id="ch1">Chapter 1</h2><p>Body.</p>'}
+    p = make_epub(tmp_path / 'b.epub', docs, [('Titlepage', 'title.xhtml#tp'), ('Chapter 1', 'c1.xhtml#ch1')])
+    book, _ = extract(Epub.load(p))
+    assert [(c.title, [x.en for x in c.paras]) for c in book.chapters] == [('Chapter 1', ['Body.'])]
+
+
+def test_empty_document_toc_entry_ignored(tmp_path):
+    docs = {'blank.xhtml': '<p>* * *</p>', 'c1.xhtml': '<p>Body.</p>'}
+    p = make_epub(tmp_path / 'b.epub', docs, [('Blank', 'blank.xhtml')])
+    book, _ = extract(Epub.load(p))
+    assert [c.title for c in book.chapters] == ['Part 1']
+
+
+def test_heading_after_leading_image_stripped(tmp_path):
+    body = '<p><img src="img/a.png"/></p><h2>CHAPTER I.</h2><p>Text.</p>'
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('Chapter I', 'c1.xhtml')], images={'img/a.png': b'PNG'})
+    book, _ = extract(Epub.load(p))
+    paras = book.chapters[0].paras
+    assert [x.kind for x in paras] == ['image', 'text'] and [x.en for x in paras if x.kind == 'text'] == ['Text.']
+
+
+def test_missing_fragment_falls_back_to_document(tmp_path):
+    docs = {'c1.xhtml': '<p>One.</p>', 'c2.xhtml': '<p>Two.</p>'}
+    p = make_epub(tmp_path / 'b.epub', docs, [('Chapter 1', 'c1.xhtml#gone'), ('Chapter 2', 'c2.xhtml')])
+    book, _ = extract(Epub.load(p))
+    assert [(c.title, [x.en for x in c.paras]) for c in book.chapters] == [
+        ('Chapter 1', ['One.']), ('Chapter 2', ['Two.'])]

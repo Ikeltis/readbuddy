@@ -69,13 +69,16 @@ def _image_src(el) -> str | None:
     return el.get('src') or el.get(XLINK_HREF) or el.get('href')
 
 
-def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict) -> None:
+def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_anchors: set) -> None:
     if not isinstance(el.tag, str):
+        return
+    if _skipped(el):
+        for d in el.iter():
+            if isinstance(d.tag, str) and d.get('id'):
+                skipped_anchors.add((path, d.get('id')))
         return
     if el.get('id'):
         anchors.setdefault((path, el.get('id')), len(blocks))
-    if _skipped(el):
-        return
     tag = _ln(el)
     if tag in ('img', 'image'):
         src = _image_src(el)
@@ -94,14 +97,36 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict) -> None:
         if text and HAS_LETTER.search(text):
             blocks.append({'kind': 'heading' if tag in HEADINGS else 'text', 'text': text})
         return
+    buf = [el.text or '']
+
+    def flush() -> None:
+        text = re.sub(r'\s+', ' ', ''.join(buf)).strip()
+        if text and HAS_LETTER.search(text):
+            blocks.append({'kind': 'text', 'text': text})
+        buf.clear()
+
     for c in el:
-        _walk(c, path, ep, blocks, anchors)
+        if not isinstance(c.tag, str):
+            buf.append(c.tail or '')
+            continue
+        if _ln(c) in CONTAINERS or _ln(c) in ('img', 'image') or _skipped(c):
+            flush()
+            _walk(c, path, ep, blocks, anchors, skipped_anchors)
+            buf.append(c.tail or '')
+        else:
+            for d in c.iter():
+                if isinstance(d.tag, str) and d.get('id'):
+                    anchors.setdefault((path, d.get('id')), len(blocks))
+            buf.append(_text(c) + ' ' + (c.tail or ''))
+    flush()
 
 
 def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
     blocks: list[dict] = []
     anchors: dict[tuple[str, str], int] = {}
+    skipped_anchors: set[tuple[str, str]] = set()
     doc_start: dict[str, int] = {}
+    empty_docs: set[str] = set()
     for item in ep.spine():
         if not item.linear or item.media_type not in XHTML_TYPES or 'nav' in item.properties:
             continue
@@ -110,11 +135,15 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         if body is None:
             continue
         doc_start[item.path] = len(blocks)
-        _walk(body, item.path, ep, blocks, anchors)
+        _walk(body, item.path, ep, blocks, anchors, skipped_anchors)
+        if len(blocks) == doc_start[item.path]:
+            empty_docs.add(item.path)
 
     starts: dict[int, str] = {}
     for label, path, frag in ep.toc():
-        idx = anchors.get((path, frag)) if frag else doc_start.get(path)
+        if (path, frag) in skipped_anchors or (not frag and path in empty_docs):
+            continue
+        idx = anchors.get((path, frag), doc_start.get(path)) if frag else doc_start.get(path)
         if idx is None or idx >= len(blocks):
             continue
         starts[idx] = label or starts.get(idx, '')      # 同一位置有多个目录项（部 + 章）时取后者
@@ -131,9 +160,13 @@ def extract(ep: Epub) -> tuple[Book, dict[str, bytes]]:
         e = bounds[i + 1] if i + 1 < len(bounds) else len(blocks)
         chunk = blocks[s:e]
         title = starts[s]
-        while chunk and chunk[0]['kind'] == 'heading':      # 章首标题行不进正文
-            title = title or chunk[0]['text']
-            chunk = chunk[1:]
+        lead = 0                                            # 章首的图片/标题串：标题不进正文，图片保留
+        while lead < len(chunk) and chunk[lead]['kind'] != 'text':
+            lead += 1
+        heads = [b for b in chunk[:lead] if b['kind'] == 'heading']
+        if heads:
+            title = title or heads[0]['text']
+        chunk = [b for b in chunk[:lead] if b['kind'] != 'heading'] + chunk[lead:]
         if not any(b['kind'] != 'image' for b in chunk):
             continue
         n = len(book.chapters) + 1
