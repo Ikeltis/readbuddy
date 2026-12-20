@@ -26,3 +26,7 @@ def test_defaults():
 def test_word_re():
     words = [m.group() for m in WORD_RE.finditer("Don't stop—it's Mr. Bennet's post-90s.")]
     assert words == ["Don't", 'stop', "it's", 'Mr', "Bennet's", 'post', 's']
+
+
+def test_word_re_curly_apostrophe():
+    assert [m.group() for m in WORD_RE.finditer('Bennet’s don’t')] == ['Bennet’s', 'don’t']
