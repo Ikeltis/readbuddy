@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>长难句解析 · 样例</title>
+<style>
+:root {
+  --font-en: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, "Noto Serif", serif;
+  --font-zh: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+  --bg:#F7F3EA; --panel:#EFE9DC; --ink:#23201B; --zh:#47423A; --muted:#6F675C; --rule:#E2DACB; --accent:#A23B2A;
+  --c-main:#23201B; --c-sub:#2F5D8A; --c-mod:#3F7A4A; --c-ins:#8A6A2F;
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font-family:var(--font-zh); font-size:19px; }
+main { max-width: calc(33em + 3em + 15em); margin:0 auto; padding:3rem 1.5rem 5rem; }
+h1 { font-family:var(--font-en); font-weight:400; font-size:2rem; margin:0 0 .2rem; }
+.sub { color:var(--muted); margin-bottom:2.5rem; }
+.row { display:grid; grid-template-columns:minmax(0,33em) 15em; column-gap:3em; margin-bottom:2.1rem; }
+.en { font-family:var(--font-en); font-size:1.12rem; line-height:1.62; margin:0; }
+.zh { margin:.35rem 0 0; color:var(--zh); font-size:.9rem; line-height:1.85; }
+.v { text-decoration:underline; text-decoration-thickness:1px; text-decoration-color:color-mix(in srgb,var(--accent) 55%,transparent); text-underline-offset:.22em; }
+.notes { font-size:.78rem; line-height:1.5; padding-top:.3rem; color:var(--zh); }
+.notes b { font-family:var(--font-en); font-size:.98rem; color:var(--ink); }
+/* 句末标记 */
+.ls { all:unset; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;
+  font-family:var(--font-zh); font-size:.62rem; font-weight:600; color:var(--accent);
+  border:1px solid color-mix(in srgb,var(--accent) 60%,transparent); border-radius:4px;
+  padding:0 .3em; margin-left:.25em; line-height:1.4; vertical-align:.25em; }
+.ls:hover, .ls[aria-expanded="true"] { background:var(--accent); color:#fff; }
+.ls:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+/* 展开后句子本身轻微着色 */
+.s.open { background:color-mix(in srgb,var(--accent) 7%,transparent); border-radius:3px; }
+/* 解析面板 */
+.panel { grid-column:1 / -1; margin-top:.9rem; background:var(--panel); border-radius:10px; padding:1.1rem 1.3rem 1.2rem; font-size:.86rem; line-height:1.75; }
+.panel[hidden] { display:none; }
+.ph { display:flex; align-items:baseline; gap:.6rem; margin-bottom:.8rem; }
+.ph .t { font-weight:600; }
+.tag { font-size:11px; padding:0 .45em; border-radius:3px; border:1px solid var(--rule); color:var(--muted); }
+.tag.k { border-color:var(--accent); color:var(--accent); }
+.sec { margin-top:1rem; }
+.sec > .h { font-size:12px; letter-spacing:.12em; color:var(--muted); font-weight:600; margin-bottom:.35rem; }
+/* 结构：原句分块着色 */
+.struct { font-family:var(--font-en); font-size:1.02rem; line-height:1.9; }
+.ck { border-bottom:2px solid; padding-bottom:1px; }
+.ck.main { border-color:var(--c-main); font-weight:600; }
+.ck.sub  { border-color:var(--c-sub); color:var(--c-sub); }
+.ck.mod  { border-color:var(--c-mod); color:var(--c-mod); }
+.ck.ins  { border-color:var(--c-ins); color:var(--c-ins); border-bottom-style:dashed; }
+.legend { display:flex; flex-wrap:wrap; gap:.4rem 1rem; font-size:12px; color:var(--muted); margin-top:.4rem; }
+.legend i { display:inline-block; width:1.2em; height:0; border-bottom:2px solid; vertical-align:middle; margin-right:.3em; }
+/* 主干 */
+.trunk { font-family:var(--font-en); }
+.trunk .sv { font-weight:600; }
+/* 逐层意思 */
+ol.layers { margin:.2rem 0 0; padding-left:1.3em; }
+ol.layers li { margin:.25rem 0; }
+ol.layers .en { font-size:.95rem; display:block; }
+ol.layers .cn { color:var(--zh); }
+.point b { color:var(--accent); font-weight:600; }
+.how { border-left:3px solid var(--accent); padding-left:.8em; }
+.demo-note { max-width:50em; margin:0 auto; padding:0 1.5rem 3rem; font-size:12px; color:var(--muted); }
+@media (max-width:900px) { .row { grid-template-columns:minmax(0,1fr); } .notes { display:none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chapter I</h1>
+  <div class="sub">第一章　·　长难句解析样例（点句末的「析」）</div>
+
+  <div class="row">
+    <div>
+      <p class="en"><span class="s">It is a truth <span class="v">universally acknowledged</span>, that a single man in possession of a good fortune must be in want of a wife.</span></p>
+      <p class="zh">凡是有钱的单身汉，必定想要娶一位太太，这是一条举世公认的真理。</p>
+    </div>
+    <aside class="notes"><b>universally</b>　adv. 普遍地</aside>
+  </div>
+
+  <div class="row" id="p2">
+    <div>
+      <p class="en"><span class="s" id="s1">However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered as the <span class="v">rightful</span> property of some one or other of their daughters.</span><button class="ls" aria-expanded="false" aria-controls="ana1" title="长难句解析">析</button></p>
+      <p class="zh">这样的单身汉刚搬到一个地方时，他的心思和意向可能没人知道，但这条真理在周围各家人心里早已根深蒂固，所以他们总把他看作自家某个女儿理所应当的所有物。</p>
+    </div>
+    <aside class="notes"><b>rightful</b>　adj. 理所应当的</aside>
+
+    <section class="panel" id="ana1" hidden aria-label="长难句解析">
+      <div class="ph"><span class="t">长难句</span><span class="tag k">考研</span><span class="tag">让步倒装</span><span class="tag">so…that 结果状语</span><span class="tag">43 词</span></div>
+
+      <div class="sec">
+        <div class="h">结构</div>
+        <div class="struct">
+          <span class="ck sub">However little known the feelings or views of such a man may be</span>
+          <span class="ck mod">on his first entering a neighbourhood</span>,
+          <span class="ck main">this truth is so well fixed</span>
+          <span class="ck mod">in the minds of the surrounding families</span>,
+          <span class="ck sub">that he is considered as the rightful property of some one or other of their daughters</span>.
+        </div>
+        <div class="legend"><span><i style="border-color:var(--c-main)"></i>主干</span><span><i style="border-color:var(--c-sub)"></i>从句</span><span><i style="border-color:var(--c-mod)"></i>修饰成分</span><span><i style="border-color:var(--c-ins);border-bottom-style:dashed"></i>插入语</span></div>
+      </div>
+
+      <div class="sec">
+        <div class="h">主干</div>
+        <div class="trunk"><span class="sv">this truth is (so well) fixed</span>　→　这条真理（深深）扎根</div>
+      </div>
+
+      <div class="sec">
+        <div class="h">逐层意思</div>
+        <ol class="layers">
+          <li><span class="en">However little known … may be</span><span class="cn">不管（他的心思和想法）多么不为人知——让步，先放一边</span></li>
+          <li><span class="en">on his first entering a neighbourhood</span><span class="cn">在他刚搬到一个地方的时候——时间</span></li>
+          <li><span class="en">this truth is so well fixed in the minds of …</span><span class="cn">这条真理在周围人家心里扎根得如此之深——句子真正的主干</span></li>
+          <li><span class="en">that he is considered as the rightful property of …</span><span class="cn">以至于他被看作某个女儿理所当然的所有物——so…that 的结果</span></li>
+        </ol>
+      </div>
+
+      <div class="sec point">
+        <div class="h">难点</div>
+        <b>However + 形容词</b> 提到句首：However little known … may be = No matter how little known … may be，意思是「无论多么不为人知」。这是书面、古雅的让步说法，主语 the feelings or views 被挤到了后面，第一遍容易找不到。
+      </div>
+
+      <div class="sec how">
+        <div class="h">怎么读懂</div>
+        先跳过开头的 However 一大段和中间的介词短语，直接找第一个逗号后面的 <b>this truth is so well fixed</b>，再看 so…that 引出的结果；最后回头补上「无论他怎么想」这个让步条件。
+      </div>
+    </section>
+  </div>
+
+  <div class="row">
+    <div>
+      <p class="en"><span class="s">“My dear Mr. Bennet,” said his lady to him one day, “have you heard that Netherfield Park is let at last?”</span></p>
+      <p class="zh">一天，班纳特太太对她的丈夫说：“亲爱的班纳特先生，你听说了吗？尼日斐花园终于租出去了。”</p>
+    </div>
+    <aside class="notes"><b>let</b>　v. 出租　<span class="tag">熟词僻义</span></aside>
+  </div>
+</main>
+<p class="demo-note">样例说明：只有第二段这一句被判为长难句，其他句子没有标记，宁缺毋滥。解析内容是手写的示意，正式版由程序识别结构、AI 生成讲解。</p>
+<script>
+document.querySelectorAll('.ls').forEach(b => b.addEventListener('click', () => {
+  const p = document.getElementById(b.getAttribute('aria-controls'));
+  const open = p.hidden;
+  p.hidden = !open; b.setAttribute('aria-expanded', String(open));
+  b.closest('.en').querySelector('.s').classList.toggle('open', open);
+}));
+// 截图用：URL 带 #open 时默认展开
+if (location.hash === '#open') document.querySelector('.ls').click();
+</script>
+</body>
+</html>
