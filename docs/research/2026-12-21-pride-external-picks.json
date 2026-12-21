@@ -1,0 +1,4485 @@
+{
+ "picks": [
+  {
+   "ep": 1,
+   "ch": 1,
+   "pid": [
+    "c2-p2",
+    0
+   ],
+   "words": 23,
+   "cand": true,
+   "orig": "It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife.",
+   "full": "IT is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife.",
+   "expl": "这是一个 形式主语 结构：It 先占住主语位置，真正的内容放在后面的 that 从句里。英语常这样处理长主语，让句子开头更轻。 结构可以拆成： It + is + a truth + universally acknowledged + that 从句 其中 in possession of a good fortune 修饰 a single man，意思是“拥有一大笔财产的单身男子”；be in want of 是“需要、缺少”。"
+  },
+  {
+   "ep": 1,
+   "ch": 1,
+   "pid": [
+    "c2-p3",
+    0
+   ],
+   "words": 48,
+   "cand": true,
+   "orig": "However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered as the rightful property of some one or other of their daughters.",
+   "full": "However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered as the rightful property of some one or other of their daughters.",
+   "expl": "这个句子由一个让步状语从句和一个结果状语从句组成。 结构可以拆成： However + adj. + 主语 + may be（无论多么……） + 主句 + so ... that ...（如此……以至于……） 意思是：无论大家对这个男子的想法多么不了解，只要他来了，周围家庭就已经把他视为某位女儿理所应得的对象。"
+  },
+  {
+   "ep": 2,
+   "ch": 1,
+   "pid": [
+    "c2-p23",
+    1
+   ],
+   "words": 39,
+   "cand": false,
+   "orig": "for as you are as handsome as any of them, Mr. Bingley might like you the best of the party.",
+   "full": "You and the girls may go—or you may send them by themselves, which perhaps will be still better; for as you are as handsome as any of them, Mr. Bingley might like you the best of the party.”",
+   "expl": "这里的 for 表示原因，相当于 because；as ... as any of them 是同级比较，意思是“和她们任何一个一样漂亮”。 贝内特先生表面夸妻子漂亮，实际是在调侃她对宾利先生的急切关注。"
+  },
+  {
+   "ep": 3,
+   "ch": 1,
+   "pid": [
+    "c2-p29",
+    1
+   ],
+   "words": 49,
+   "cand": true,
+   "orig": "I will send a few lines by you to assure him of my hearty consent to his marrying whichever he chooses of the girls--though I must throw in a good word for my little Lizzy.",
+   "full": "I dare say Mr. Bingley will be very glad to see you; and I will send a few lines by you to assure him of my hearty consent to his marrying whichever he chooses of the girls—though I must throw in a good word for my little Lizzy.”",
+   "expl": "这句话长，但主干很清楚：I will send a few lines。后面两个重点是 to assure him of...（为了向他保证……）和 whichever he chooses（无论他选择哪一个）。 结构可以拆成： 主句 (I will send...) + 目的状语 (to assure him of...) + 动名词结构 (his marrying...) + whichever 引导的宾语从句 + though 转折补充 其中 throw in a good word for someone 是“替某人说几句好话”。贝内特先生说要替丽萃美言，表面轻描淡写，实际已经把他的偏爱说出来了。"
+  },
+  {
+   "ep": 3,
+   "ch": 1,
+   "pid": [
+    "c2-p30",
+    1
+   ],
+   "words": 28,
+   "cand": false,
+   "orig": "I am sure she is not half so handsome as Jane, nor half so good-humoured as Lydia.",
+   "full": "Lizzy is not a bit better than the others: and I am sure she is not half so handsome as Jane, nor half so good-humoured as Lydia.",
+   "expl": "not half so ... as ... 不是字面上的“不到一半”，而是强调“远不如……”。这里 Mrs. Bennet 用两个平行结构，把丽萃分别拿来和简、莉迪亚比较。 结构可以拆成： not half so + 形容词 + as + 比较对象 + nor half so + 形容词 + as + 比较对象 中文可以顺译为：“她远没有简漂亮，也远没有莉迪亚脾气好。”"
+  },
+  {
+   "ep": 4,
+   "ch": 1,
+   "pid": [
+    "c2-p33",
+    3
+   ],
+   "words": 13,
+   "cand": false,
+   "orig": "I have heard you mention them with consideration these twenty years at least.",
+   "full": "I have heard you mention them with consideration these twenty years at least.”",
+   "expl": "这里的 have heard 是现在完成时，和 these twenty years at least 搭配，表示“至少这二十年来一直如此”。them 指代前一句里的 your nerves。 结构可以拆成： 主语 (I) + have heard + 宾语 (you) + 动词原形 (mention) + 宾语 (them) + 时间状语 贝内特先生表面说“我很尊重你的神经”，实际是在说：你这套抱怨我已经听了二十年了。"
+  },
+  {
+   "ep": 4,
+   "ch": 1,
+   "pid": [
+    "c2-p38",
+    0
+   ],
+   "words": 33,
+   "cand": true,
+   "orig": "Mr. Bennet was so odd a mixture of quick parts, sarcastic humour, reserve, and caprice, that the experience of three-and-twenty years had been insufficient to make his wife understand his character.",
+   "full": "Mr. Bennet was so odd a mixture of quick parts, sarcastic humour, reserve, and caprice, that the experience of three-and-twenty years had been insufficient to make his wife understand his character.",
+   "expl": "这是 so ... that ... 结构，不过写法是 so odd a mixture，相当于 “such an odd mixture”。后面的 that 引导结果：结婚二十三年，贝内特太太仍然不能理解丈夫。 结构可以拆成： 主语 + was + so + 形容词 + a + 名词 + of... + that + 结果从句 其中 quick parts 指“敏捷的头脑”，three-and-twenty 是旧式说法，即 twenty-three。"
+  },
+  {
+   "ep": 5,
+   "ch": 2,
+   "pid": [
+    "c3-p3",
+    1
+   ],
+   "words": 35,
+   "cand": true,
+   "orig": "He had always intended to visit him, though to the last always assuring his wife that he should not go.",
+   "full": "He had always intended to visit him, though to the last always assuring his wife that he should not go; and till the evening after the visit was paid she had no knowledge of it.",
+   "expl": "主干是 He had always intended to visit him。过去完成时 had intended 表示这个打算早已存在。后面的 though... 引出让步：虽然他一直向妻子保证不会去。 结构可以拆成： 主句 (He had intended...) + though 让步补充 + 分词短语 (assuring his wife...) + that 宾语从句 读懂这句，就能看出贝内特先生一直在“演”：他不是没打算去，而是故意不让太太知道。"
+  },
+  {
+   "ep": 5,
+   "ch": 2,
+   "pid": [
+    "c3-p8",
+    0
+   ],
+   "words": 22,
+   "cand": true,
+   "orig": "I am glad to find that you do not depend on her serving you.",
+   "full": "“No more have I,” said Mr. Bennet; “and I am glad to find that you do not depend on her serving you.”",
+   "expl": "这里的 depend on 后面接动名词结构 her serving you。其中 her 是动名词 serving 的逻辑主语，可以理解为“她来帮助你们这件事”。 结构可以拆成： I am glad + to find + that 宾语从句 + depend on + her serving you 贝内特先生表面赞同妻子“不指望朗格太太”，其实仍然是在逗她。"
+  },
+  {
+   "ep": 6,
+   "ch": 2,
+   "pid": [
+    "c3-p23",
+    1
+   ],
+   "words": 16,
+   "cand": false,
+   "orig": "If I had known as much this morning, I certainly would not have called on him.",
+   "full": "If I had known as much this morning, I certainly would not have called on him.",
+   "expl": "这是典型的第三类条件句，表示与过去事实相反的假设。事实是：贝内特先生早上并不知道太太“听烦了宾利先生”，而且他已经去拜访了。 结构可以拆成： If + 主语 + had + 过去分词, 主语 + would have + 过去分词 这句话表面是后悔，实际是反讽。他当然不是认真后悔，而是在用“早知道我就不去了”继续逗太太。"
+  },
+  {
+   "ep": 6,
+   "ch": 2,
+   "pid": [
+    "c3-p19",
+    4
+   ],
+   "words": 18,
+   "cand": false,
+   "orig": "What say you, Mary? For you are a young lady of deep reflection, I know, and read great books, and make extracts.",
+   "full": "For you are a young lady of deep reflection, I know, and read great books, and make extracts.”",
+   "expl": "What say you? 是一种较旧式、较文学化的倒装问法，相当于 What do you say?。后面的 For 表示“因为”，解释为什么他要问玛丽。 结构可以拆成： 倒装问句 (What say you?) + For 原因补充 + 并列谓语 (are / read / make) 这里的夸奖并不完全严肃。贝内特先生知道玛丽喜欢显得深刻，于是故意把她推到一个需要发表高见的位置上。"
+  },
+  {
+   "ep": 7,
+   "ch": 2,
+   "pid": [
+    "c3-p24",
+    0
+   ],
+   "words": 41,
+   "cand": true,
+   "orig": "The astonishment of the ladies was just what he wished--that of Mrs. Bennet perhaps surpassing the rest.",
+   "full": "The astonishment of the ladies was just what he wished—that of Mrs. Bennet perhaps surpassing the rest; though when the first tumult of joy was over, she began to declare that it was what she had expected all the while.",
+   "expl": "这里 that 用来代替前面的 astonishment，避免重复。that of Mrs. Bennet 就是 “the astonishment of Mrs. Bennet”。 结构可以拆成： 主句 (The astonishment...was...) + what 引导的表语从句 + 破折号补充说明 (that of Mrs. Bennet...) 这句话说明贝内特先生想看的正是大家的惊讶，而贝内特太太的反应尤其强烈。"
+  },
+  {
+   "ep": 7,
+   "ch": 2,
+   "pid": [
+    "c3-p25",
+    2
+   ],
+   "words": 14,
+   "cand": false,
+   "orig": "I was sure you loved your girls too well to neglect such an acquaintance.",
+   "full": "I was sure you loved your girls too well to neglect such an acquaintance.",
+   "expl": "too ... to ... 常译为“太……以至于不能……”。这里 loved your girls too well to neglect... 可以理解为“你太爱女儿们了，所以不会忽略这样一段交情”。 结构可以拆成： I was sure + 宾语从句 (you loved...) + too + 副词 (well) + to do (to neglect...) 这句话很有讽刺感：贝内特太太刚刚还以为丈夫不会去，现在马上说自己早就相信他会为了女儿行动。"
+  },
+  {
+   "ep": 8,
+   "ch": 3,
+   "pid": [
+    "c4-p3",
+    0
+   ],
+   "words": 31,
+   "cand": false,
+   "orig": "Not all that Mrs. Bennet, however, with the assistance of her five daughters, could ask on the subject, was sufficient to draw from her husband any satisfactory description of Mr. Bingley.",
+   "full": "OT all that Mrs. Bennet, however, with the assistance of her five daughters, could ask on the subject, was sufficient to draw from her husband any satisfactory description of Mr. Bingley.",
+   "expl": "这句话的主干是：Not all ... was sufficient to draw ...。中间的 however 和 with the assistance of her five daughters 都是插入信息，读的时候可以先暂时拿开。 结构可以拆成： 否定主语 (Not all that...could ask) + 插入语 + 谓语 (was) + 表语 (sufficient) + 不定式 (to draw...) 这里的 draw from her husband 是“从丈夫那里引出、套出”。整句话就是说：她们问了再多，也没能从贝内特先生那里问出满意答案。"
+  },
+  {
+   "ep": 8,
+   "ch": 3,
+   "pid": [
+    "c4-p3",
+    6
+   ],
+   "words": 23,
+   "cand": false,
+   "orig": "To be fond of dancing was a certain step towards falling in love; and very lively hopes of Mr. Bingley's heart were entertained.",
+   "full": "To be fond of dancing was a certain step towards falling in love; and very lively hopes of Mr. Bingley’s heart were entertained.",
+   "expl": "前半句用 To be fond of dancing 作主语，意思是“喜欢跳舞这件事”。后半句 hopes ... were entertained 是被动表达，直译像“希望被怀着”，自然理解为“大家怀有希望”。 结构可以拆成： 不定式主语 (To be fond of dancing) + 系动词 (was) + 表语 ; 并列句主语 (hopes) + 被动谓语 (were entertained) 这句话带着奥斯汀式反讽：宾利只是喜欢跳舞，大家却马上把它理解成“快要恋爱了”。"
+  },
+  {
+   "ep": 9,
+   "ch": 3,
+   "pid": [
+    "c4-p6",
+    0
+   ],
+   "words": 32,
+   "cand": true,
+   "orig": "An invitation to dinner was soon afterwards despatched; and already had Mrs. Bennet planned the courses that were to do credit to her housekeeping, when an answer arrived which deferred it all.",
+   "full": "An invitation to dinner was soon afterwards despatched; and already had Mrs. Bennet planned the courses that were to do credit to her housekeeping, when an answer arrived which deferred it all.",
+   "expl": "这句话用分号连接两个动作：请柬送出；贝内特太太已经计划好菜品。第二个分句里 already had Mrs. Bennet planned... 带一点倒装感，强调“她已经早早安排好了”。后面的 when an answer arrived 表示“就在这时回信来了”。 结构可以拆成： 被动句(An invitation...was despatched) ; already + had + 主语 + 过去分词 + when 引导的时间从句 + which 定语从句 重点不是菜单本身，而是“期待刚搭好，就被一封回信推迟了”。这正好解释了 Mrs. Bennet 为什么会 disconcerted。"
+  },
+  {
+   "ep": 9,
+   "ch": 3,
+   "pid": [
+    "c4-p6",
+    4
+   ],
+   "words": 13,
+   "cand": false,
+   "orig": "Lady Lucas quieted her fears a little by starting the idea of his being gone to London only to get a large party for the ball.",
+   "full": "Lady Lucas quieted her fears a little by starting the idea of his",
+   "expl": "主干是 Lady Lucas quieted her fears。后面的 by starting the idea of... 表示“通过提出一个想法”。介词 of 后接 his being gone，这是动名词复合结构，可以理解为“他去了伦敦这件事”。 结构可以拆成： 主语(Lady Lucas) + 谓语(quieted) + 宾语(her fears) + 方式状语(by starting...) + of + 动名词复合结构(his being gone...) 这句话里的 quieted her fears 很有意思：真正让贝内特太太安心的，不是事实，而是一个听起来合她心意的解释。"
+  },
+  {
+   "ep": 10,
+   "ch": 3,
+   "pid": [
+    "c4-p11",
+    3
+   ],
+   "words": 91,
+   "cand": true,
+   "orig": "The gentlemen pronounced him to be a fine figure of a man, the ladies declared he was much handsomer than Mr. Bingley, and he was looked at with great admiration for about half the evening, till his manners gave a disgust which turned the tide of his popularity.",
+   "full": "The gentlemen pronounced him to be a fine figure of a man, the ladies declared he was much handsomer than Mr. Bingley, and he was looked at with great admiration for about half the evening, till his manners gave a disgust which turned the tide of his popularity; for he was discovered to be proud, to be above his company, and above being pleased; and not all his large estate in Derbyshire could save him from having a most forbidding, disagreeable countenance, and being unworthy to be compared with his friend.",
+   "expl": "这句话的前半部分是三个并列评价：男士称赞、女士称赞、众人仰慕。后面的 till 引出转折时间点：直到他的举止引起反感。which 指代前面的 disgust 造成的结果，也就是扭转了他的人气。 结构可以拆成： 并列分句1(The gentlemen pronounced...) + 并列分句2(the ladies declared...) + 并列分句3(he was looked at...) + till 时间状语从句 + which 定语从句 读这句时，可以抓住态度变化：admiration → disgust → popularity turns。"
+  },
+  {
+   "ep": 10,
+   "ch": 3,
+   "pid": [
+    "c4-p12",
+    6
+   ],
+   "words": 28,
+   "cand": true,
+   "orig": "Amongst the most violent against him was Mrs. Bennet, whose dislike of his general behaviour was sharpened into particular resentment by his having slighted one of her daughters.",
+   "full": "Amongst the most violent against him was Mrs. Bennet, whose dislike of his general behaviour was sharpened into particular resentment by his having slighted one of her daughters.",
+   "expl": "句首 Amongst the most violent against him 提前，后面用倒装 was Mrs. Bennet，强调贝内特太太是反对达西最激烈的人之一。whose 引导非限制性定语从句，补充说明她为什么尤其不喜欢达西。 结构可以拆成： 地点/范围状语前置(Amongst...) + 倒装谓语(was) + 主语(Mrs. Bennet) + whose 定语从句 + by + 动名词复合结构(his having slighted...) his having slighted one of her daughters 是“他怠慢了她的一个女儿这件事”。这让她对达西的一般反感升级成私人怨气。"
+  },
+  {
+   "ep": 11,
+   "ch": 3,
+   "pid": [
+    "c4-p13",
+    0
+   ],
+   "words": 56,
+   "cand": true,
+   "orig": "Elizabeth Bennet had been obliged, by the scarcity of gentlemen, to sit down for two dances; and during part of that time, Mr. Darcy had been standing near enough for her to overhear a conversation between him and Mr. Bingley, who came from the dance for a few minutes to press his friend to join it.",
+   "full": "Elizabeth Bennet had been obliged, by the scarcity of gentlemen, to sit down for two dances; and during part of that time, Mr. Darcy had been standing near enough for her to overhear a conversation between him and Mr. Bingley, who came from the dance for a few minutes to press his friend to join it.",
+   "expl": "这句话分成两层。前半句说明伊丽莎白被迫坐了两支舞，原因是男宾稀少；后半句说明在这段时间里，达西站得离她够近，让她听见了他和宾利的谈话。 结构可以拆成： Elizabeth had been obliged to sit down + 原因插入语 + and + Mr. Darcy had been standing near enough + for her to overhear... 这里的 for her to overhear 很关键：不是达西故意说给她听，而是场景距离让她听见。奥斯汀用这个安排制造了尴尬，也制造了后面的误会和偏见。"
+  },
+  {
+   "ep": 11,
+   "ch": 3,
+   "pid": [
+    "c4-p15",
+    3
+   ],
+   "words": 26,
+   "cand": true,
+   "orig": "There is not another woman in the room whom it would not be a punishment to me to stand up with.",
+   "full": "Your sisters are engaged, and there is not another woman in the room whom it would not be a punishment to me to stand up with.”",
+   "expl": "这句话看起来绕，是因为用了双重否定。字面是：屋里没有另一个女人，跟她跳舞对我来说不会是一种惩罚。换成顺一点的说法就是：屋里剩下的任何女人，跟她跳舞对我来说都是惩罚。 stand up with 在这里是“与某人跳舞”。whom 引导定语从句，修饰 another woman。 结构可以拆成： There is not another woman + whom 引导的定语从句 + it would not be a punishment to me to stand up with 这句话不是简单拒绝跳舞，而是把在场女性整体贬低了一遍。后面他评价伊丽莎白，也是在这个傲慢语境里发生的。"
+  },
+  {
+   "ep": 12,
+   "ch": 3,
+   "pid": [
+    "c4-p24",
+    3
+   ],
+   "words": 17,
+   "cand": false,
+   "orig": "Jane was as much gratified by this as her mother could be, though in a quieter way.",
+   "full": "Jane was as much gratified by this as her mother could be, though in a quieter way.",
+   "expl": "as much... as... 表示程度相同。简和母亲一样高兴，只是简的高兴更安静、更内敛。 后半句 though in a quieter way 是省略表达，可以补成：though she was gratified in a quieter way。"
+  },
+  {
+   "ep": 12,
+   "ch": 3,
+   "pid": [
+    "c4-p24",
+    5
+   ],
+   "words": 43,
+   "cand": true,
+   "orig": "Catherine and Lydia had been fortunate enough to be never without partners, which was all that they had yet learnt to care for at a ball.",
+   "full": "Mary had heard herself mentioned to Miss Bingley as the most accomplished girl in the neighbourhood; and Catherine and Lydia had been fortunate enough to be never without partners, which was all that they had yet learnt to care for at a ball.",
+   "expl": "主句是：凯瑟琳和莉迪亚足够幸运，一直不缺舞伴。 后面的 which 指代前面这件事，也就是“她们一直有舞伴”。all that they had yet learnt to care for 说明：到目前为止，她们在舞会上学会在乎的，也不过就是这个。"
+  },
+  {
+   "ep": 12,
+   "ch": 3,
+   "pid": [
+    "c4-p24",
+    8
+   ],
+   "words": 33,
+   "cand": false,
+   "orig": "With a book, he was regardless of time; and on the present occasion he had a good deal of curiosity as to the event of an evening which had raised such splendid expectations.",
+   "full": "With a book, he was regardless of time; and on the present occasion he had a good deal of curiosity as to the event of an evening which had raised such splendid expectations.",
+   "expl": "分号前后是两个并列分句。前半句写贝内特先生平时有书就忘了时间；后半句写这一次他对舞会结果确实好奇。 which had raised such splendid expectations 修饰 evening，指这个晚上承载了很高、很热烈的期待。"
+  },
+  {
+   "ep": 13,
+   "ch": 3,
+   "pid": [
+    "c4-p25",
+    2
+   ],
+   "words": 9,
+   "cand": false,
+   "orig": "Jane was so admired, nothing could be like it.",
+   "full": "Jane was so admired, nothing could be like it.",
+   "expl": "这句话更接近人物口语，而不是冷静书面叙述。so admired 表示“如此受人赞赏”，后面 nothing could be like it 把程度继续推高。 放在贝内特太太的嘴里，这句不是客观报告，而是兴奋的夸张。"
+  },
+  {
+   "ep": 13,
+   "ch": 3,
+   "pid": [
+    "c4-p26",
+    0
+   ],
+   "words": 20,
+   "cand": true,
+   "orig": "If he had had any compassion for me, he would not have danced half so much!",
+   "full": "“If he had had any compassion for me,” cried her husband impatiently, “he would not have danced half so much!",
+   "expl": "这是与过去事实相反的虚拟语气。结构是： If + 主语 + had + 过去分词, 主语 + would have + 过去分词 这里 had had 看起来重复，其实第一个 had 是虚拟语气里的助动词，第二个 had 是“拥有”。贝内特先生的幽默在于，他把自己听舞伴名单的痛苦，说成宾利缺乏同情心。"
+  },
+  {
+   "ep": 13,
+   "ch": 3,
+   "pid": [
+    "c4-p28",
+    2
+   ],
+   "words": 27,
+   "cand": false,
+   "orig": "She was therefore obliged to seek another branch of the subject, and related, with much bitterness of spirit, and some exaggeration, the shocking rudeness of Mr. Darcy.",
+   "full": "She was therefore obliged to seek another branch of the subject, and related, with much bitterness of spirit, and some exaggeration, the shocking rudeness of Mr. Darcy.",
+   "expl": "主语是 She，两个主要动作是 was obliged to seek 和 related。中间插入的 with much bitterness of spirit, and some exaggeration 说明她讲达西时带着怨气和夸张。 这一句对理解整段非常关键，因为它告诉我们：贝内特太太的复述有情绪滤镜。"
+  },
+  {
+   "ep": 14,
+   "ch": 4,
+   "pid": [
+    "c5-p11",
+    3
+   ],
+   "words": 30,
+   "cand": true,
+   "orig": "But to be candid without ostentation or design,--to take the good of everybody’s character and make it still better, and say nothing of the bad,--belongs to you alone.",
+   "full": "But to be candid without ostentation or design,—to take the good of everybody’s character and make it still better, and say nothing of the bad,—belongs to you alone.",
+   "expl": "📌 这是一个主语非常长的句子。句子使用了三个不定式短语作为并列主语，谓语动词是 belongs。 🔍 结构：[To be candid...] (不定式1) + [to take...] (不定式2) + [and say nothing...] (不定式3) + belongs (谓语) + to you alone (状语)."
+  },
+  {
+   "ep": 14,
+   "ch": 4,
+   "pid": [
+    "c5-p6",
+    0
+   ],
+   "words": 14,
+   "cand": false,
+   "orig": "I was very much flattered by his asking me to dance a second time.",
+   "full": "“I was very much flattered by his asking me to dance a second time.",
+   "expl": "📌 这句话中使用了动名词短语 'his asking me...' 作为介词 'by' 的宾语。'his' 是动名词的逻辑主语。 🔍 结构：I (主语) + was flattered (被动语态谓语) + by (介词) + [his (逻辑主语) + asking (动名词) + me to dance...] (介词宾语)."
+  },
+  {
+   "ep": 15,
+   "ch": 4,
+   "pid": [
+    "c5-p14",
+    0
+   ],
+   "words": 30,
+   "cand": false,
+   "orig": "Mr. Bingley inherited property to the amount of nearly a hundred thousand pounds from his father, who had intended to purchase an estate, but did not live to do it.",
+   "full": "Mr. Bingley inherited property to the amount of nearly a hundred thousand pounds from his father, who had intended to purchase an estate, but did not live to do it.",
+   "expl": "📌 这是一个包含非限制性定语从句的复合句。主句陈述宾利先生继承了遗产；逗号后的 'who' 引导定语从句修饰先行词 'father'，说明父亲生前的打算及未能实现的遗憾。 🔍 结构：主句 (Mr. Bingley inherited...) + 定语从句 (who had intended... but did not live...)"
+  },
+  {
+   "ep": 15,
+   "ch": 4,
+   "pid": [
+    "c5-p13",
+    3
+   ],
+   "words": 32,
+   "cand": true,
+   "orig": "They were of a respectable family in the north of England; a circumstance more deeply impressed on their memories than that their brother’s fortune and their own had been acquired by trade.",
+   "full": "They were of a respectable family in the north of England; a circumstance more deeply impressed on their memories than that their brother’s fortune and their own had been acquired by trade.",
+   "expl": "📌 分号后是一个名词性短语作为补充说明。'more... than...' 结构进行了比较，指出她们更愿意记住家族的体面，而选择性忽略财富来源于经商（因为当时经商地位低于拥有土地的绅士阶层）这一事实。 🔍 结构：主句 (They were...) + 同位语/补充说明 (a circumstance...) + 比较结构 (more impressed... than that...)"
+  },
+  {
+   "ep": 16,
+   "ch": 4,
+   "pid": [
+    "c5-p15",
+    0
+   ],
+   "words": 62,
+   "cand": true,
+   "orig": "Nor was Mrs. Hurst, who had married a man of more fashion than fortune, less disposed to consider his house as her home when it suited her.",
+   "full": "His sisters were very anxious for his having an estate of his own; but though he was now established only as a tenant, Miss Bingley was by no means unwilling to preside at his table; nor was Mrs. Hurst, who had married a man of more fashion than fortune, less disposed to consider his house as her home when it suited her.",
+   "expl": "📌 这是一个否定词位于句首引起的倒装句。'Nor' 意为'也不'，置于句首时主谓需要倒装（was Mrs. Hurst）。中间插入了一个由 'who' 引导的非限制性定语从句修饰 Mrs. Hurst。整体结构是双重否定（Nor... less disposed），表达肯定的意思：赫斯特太太也同样愿意把他的家当成自己的家。 🔍 结构：否定词(Nor) + 系动词(was) + 主语(Mrs. Hurst) + [定语从句] + 表语(less disposed to...)"
+  },
+  {
+   "ep": 16,
+   "ch": 4,
+   "pid": [
+    "c5-p16",
+    1
+   ],
+   "words": 34,
+   "cand": false,
+   "orig": "Bingley was endeared to Darcy by the easiness, openness, and ductility of his temper, though no disposition could offer a greater contrast to his own.",
+   "full": "Bingley was endeared to Darcy by the easiness, openness, and ductility of his temper, though no disposition could offer a greater contrast to his own, and though with his own he never appeared dissatisfied.",
+   "expl": "📌 这句话包含一个被动语态的主句和一个让步状语从句。'Endeared to' 表示'使...受...喜爱'。'Though' 引导的从句通过 'no... greater contrast' 的比较级否定形式表达最高级含义，强调两人性格反差极大。 🔍 结构：主语(Bingley) + 谓语(was endeared) + 介词短语(by attributes...) + 让步状语从句(though...)"
+  },
+  {
+   "ep": 17,
+   "ch": 4,
+   "pid": [
+    "c5-p17",
+    2
+   ],
+   "words": 37,
+   "cand": true,
+   "orig": "Darcy, on the contrary, had seen a collection of people in whom there was little beauty and no fashion, for none of whom he had felt the smallest interest, and from none received either attention or pleasure.",
+   "full": "Darcy, on the contrary, had seen a collection of people in whom there was little beauty and no fashion, for none of whom he had felt the smallest interest, and from none received either attention or pleasure.",
+   "expl": "📌 这句话包含三个并列的定语从句，用来修饰 'collection of people'（这群人）。介词前置（in whom, for none of whom）增加了句子的正式感。 🔍 结构：主语(Darcy) + 谓语(had seen) + 宾语(people) + [定语从句1: in whom...] + [定语从句2: for none of whom...] + [定语从句3: (from none of whom) received...]"
+  },
+  {
+   "ep": 17,
+   "ch": 4,
+   "pid": [
+    "c5-p18",
+    1
+   ],
+   "words": 24,
+   "cand": true,
+   "orig": "Miss Bennet was therefore established as a sweet girl; and their brother felt authorized by such commendation to think of her as he chose.",
+   "full": "Miss Bennet was therefore established as a sweet girl; and their brother felt authorized by such commendation to think of her as he chose.",
+   "expl": "📌 这是一个并列复合句。分号连接两个独立的分句。'Established' 在这里意为被确认为、被公认为。后半句中 'authorized' 是过去分词作补语，表示宾利觉得有了姐妹们的认可，便有了底气。 🔍 结构：分句1(Miss Bennet... established...) + 分号 + 分句2(brother felt authorized... to think...)"
+  },
+  {
+   "ep": 18,
+   "ch": 5,
+   "pid": [
+    "c6-p3",
+    4
+   ],
+   "words": 21,
+   "cand": true,
+   "orig": "For, though elated by his rank, it did not render him supercilious; on the contrary, he was all attention to everybody.",
+   "full": "For, though elated by his rank, it did not render him supercilious; on the contrary, he was all attention to everybody.",
+   "expl": "说明：这是一个包含让步状语的复合句。'though elated by his rank' 是省略了主语和系动词的让步状语从句（完整为 though he was elated...）。分号后的 'on the contrary' 表示转折，强调他虽然地位提升，但反而更加谦恭。 结构：连词(For) + 让步状语(though elated...) + 主句1(it did not render him supercilious) + 分号 + 连接词(on the contrary) + 主句2(he was all attention...)"
+  },
+  {
+   "ep": 18,
+   "ch": 5,
+   "pid": [
+    "c6-p4",
+    2
+   ],
+   "words": 16,
+   "cand": false,
+   "orig": "The eldest of them, a sensible, intelligent young woman, about twenty-seven, was Elizabeth’s intimate friend.",
+   "full": "The eldest of them, a sensible, intelligent young woman, about twenty-seven, was Elizabeth’s intimate friend.",
+   "expl": "说明：这句话的主语很长，包含多个同位语成分来修饰 'The eldest of them'。谓语动词是 'was'。 结构：主语(The eldest of them) + 同位语(a sensible, intelligent young woman) + 形容词短语作后置定语(about twenty-seven) + 系动词(was) + 表语(Elizabeth’s intimate friend)"
+  },
+  {
+   "ep": 19,
+   "ch": 5,
+   "pid": [
+    "c6-p9",
+    1
+   ],
+   "words": 32,
+   "cand": true,
+   "orig": "Mr. Robinson’s asking him how he liked our Meryton assemblies... and his answering immediately to the last question...",
+   "full": "Mr. Robinson’s asking him how he liked our Meryton assemblies, and whether he did not think there were a great many pretty women in the room, and which he thought the prettiest?",
+   "expl": "说明：这是一个省略了主谓部分的句子，实际上是Charlotte在补充说明“You mean...”的内容。句子由两个长的动名词短语组成（Mr. Robinson's asking... 和 his answering...），作为宾语。 结构：Genitive Noun (Mr. Robinson's) + Gerund (asking) + Clauses (how he liked..., whether he did not think..., and which he thought...) + and + Genitive Pronoun (his) + Gerund (answering)..."
+  },
+  {
+   "ep": 19,
+   "ch": 5,
+   "pid": [
+    "c6-p8",
+    1
+   ],
+   "words": 31,
+   "cand": true,
+   "orig": "To be sure that did seem as if he admired her.",
+   "full": "To be sure that did seem as if he admired her—indeed, I rather believe he did—I heard something about it—but I hardly know what—something about Mr. Robinson.”",
+   "expl": "说明：这句话表达了推测。'To be sure' 是插入语，表示'诚然/确实'。'as if'引导表语从句，表示'看起来好像'。 结构：Adverbial Phrase (To be sure) + Subject (that) + Verb (did seem) + Conjunction (as if) + Subject (he) + Verb (admired) + Object (her)"
+  },
+  {
+   "ep": 20,
+   "ch": 5,
+   "pid": [
+    "c6-p19",
+    1
+   ],
+   "words": 14,
+   "cand": false,
+   "orig": "If he had been so very agreeable, he would have talked to Mrs. Long.",
+   "full": "If he had been so very agreeable, he would have talked to Mrs. Long.",
+   "expl": "说明：这是一个典型的虚拟语气（Subjunctive Mood）句子，表示与过去事实相反的假设（Third Conditional）。 结构：If + 主语 + had + 过去分词 (从句), 主语 + would + have + 过去分词 (主句)"
+  },
+  {
+   "ep": 20,
+   "ch": 5,
+   "pid": [
+    "c6-p12",
+    0
+   ],
+   "words": 36,
+   "cand": true,
+   "orig": "I beg you will not put it into Lizzy’s head to be vexed by his ill-treatment, for he is such a disagreeable man that it would be quite a misfortune to be liked by him.",
+   "full": "“I beg you will not put it into Lizzy’s head to be vexed by his ill-treatment, for he is such a disagreeable man that it would be quite a misfortune to be liked by him.",
+   "expl": "说明：这是一个长难句。'put it into head' 是习惯用语，意为让某人产生某种想法；'for' 引导原因状语从句；从句中包含了 'such... that...' 结构，表示'如此...以至于...'。 结构：主句 (I beg...) + 原因状语从句 (for he is such a... that...)"
+  },
+  {
+   "ep": 21,
+   "ch": 5,
+   "pid": [
+    "c6-p23",
+    1
+   ],
+   "words": 22,
+   "cand": true,
+   "orig": "One cannot wonder that so very fine a young man, with family, fortune, everything in his favour, should think highly of himself.",
+   "full": "One cannot wonder that so very fine a young man, with family, fortune, everything in his favour, should think highly of himself.",
+   "expl": "说明：这是一个包含宾语从句的复合句。主句是'One cannot wonder'（人们不足为奇）。'that'引导宾语从句，说明不足为奇的内容。从句的主语是'so very fine a young man'，中间插入了介词短语'with family, fortune, everything in his favour'作为定语修饰young man，谓语是'should think highly of himself'。 结构：主语(One) + 谓语(cannot wonder) + 宾语从句(that...)"
+  },
+  {
+   "ep": 21,
+   "ch": 5,
+   "pid": [
+    "c6-p24",
+    0
+   ],
+   "words": 19,
+   "cand": false,
+   "orig": "I could easily forgive his pride, if he had not mortified mine.",
+   "full": "“That is very true,” replied Elizabeth, “and I could easily forgive his pride, if he had not mortified mine.”",
+   "expl": "说明：这是一个混合虚拟语气的句子。主句'I could easily forgive his pride'表示对现在的假设（本来可以原谅），从句'if he had not mortified mine'表示对过去事实的假设（如果他当时没有伤害我的话）。 结构：主句(I could...forgive...) + 条件状语从句(if he had not...)"
+  },
+  {
+   "ep": 22,
+   "ch": 6,
+   "pid": [
+    "c7-p3",
+    4
+   ],
+   "words": 94,
+   "cand": true,
+   "orig": "Jane united with great strength of feeling, a composure of temper and an uniform cheerfulness of manner, which would guard her from the suspicions of the impertinent.",
+   "full": "It was generally evident, whenever they met, that he did admire her; and to her it was equally evident that Jane was yielding to the preference which she had begun to entertain for him from the first, and was in a way to be very much in love; but she considered with pleasure that it was not likely to be discovered by the world in general, since Jane united with great strength of feeling, a composure of temper and an uniform cheerfulness of manner, which would guard her from the suspicions of the impertinent.",
+   "expl": "说明：这是一个包含非限制性定语从句的复合句。主句描述了简性格中的矛盾统一：内心强烈的情感（strength of feeling）与外表的镇定（composure）及和气（cheerfulness）结合在一起。which引导的从句修饰这种外在的性格特质，说明其作用是保护她免受猜疑。 结构：主语(Jane) + 谓语(united) + 伴随状语(with great strength of feeling) + 宾语(a composure... and an uniform cheerfulness...) + 定语从句(which would guard her...)"
+  },
+  {
+   "ep": 23,
+   "ch": 6,
+   "pid": [
+    "c7-p4",
+    2
+   ],
+   "words": 22,
+   "cand": false,
+   "orig": "There is so much of gratitude or vanity in almost every attachment, that it is not safe to leave any to itself.",
+   "full": "There is so much of gratitude or vanity in almost every attachment, that it is not safe to leave any to itself.",
+   "expl": "说明：这是一个包含 'so... that...'（如此...以至于...）结构的因果复句。 结构：There is (谓语) + so much of gratitude or vanity (主语/量词短语) ... that (引导结果状语从句) + it is not safe (形式主语+系表结构) + to leave any to itself (真正的主语)."
+  },
+  {
+   "ep": 23,
+   "ch": 6,
+   "pid": [
+    "c7-p4",
+    1
+   ],
+   "words": 39,
+   "cand": true,
+   "orig": "If a woman conceals her affection with the same skill from the object of it, she may lose the opportunity of fixing him.",
+   "full": "If a woman conceals her affection with the same skill from the object of it, she may lose the opportunity of fixing him; and it will then be but poor consolation to believe the world equally in the dark.",
+   "expl": "说明：这是一个包含条件状语从句的复合句。 结构：If (引导条件状语) + a woman (主语) + conceals (谓语) ... + she (主句主语) + may lose (主句谓语) + the opportunity of fixing him (宾语)."
+  },
+  {
+   "ep": 24,
+   "ch": 6,
+   "pid": [
+    "c7-p10",
+    1
+   ],
+   "words": 37,
+   "cand": true,
+   "orig": "Had she merely dined with him, she might only have discovered whether he had a good appetite.",
+   "full": "Had she merely dined with him, she might only have discovered whether he had a good appetite; but you must remember that four evenings have been also spent together—and four evenings may do a great deal.”",
+   "expl": "说明：这是一个省略了if的虚拟语气条件句（倒装结构）。 结构：Had she... (相当于 If she had...) 是虚拟语气过去完成时的倒装，表示对过去情况的假设；主句 she might only have discovered... 使用 might + have done 表示对过去可能结果的推测。"
+  },
+  {
+   "ep": 24,
+   "ch": 6,
+   "pid": [
+    "c7-p12",
+    3
+   ],
+   "words": 38,
+   "cand": true,
+   "orig": "It is better to know as little as possible of the defects of the person with whom you are to pass your life.",
+   "full": "They always continue to grow sufficiently unlike afterwards to have their share of vexation; and it is better to know as little as possible of the defects of the person with whom you are to pass your life.”",
+   "expl": "说明：这是一个包含形式主语和定语从句的长句。 结构：It 是形式主语，真正的主语是后面的不定式短语 to know...；with whom 引导定语从句修饰 person，be to do (are to pass) 结构在此处表示注定或计划要发生的事情（和你共度余生的人）。"
+  },
+  {
+   "ep": 25,
+   "ch": 6,
+   "pid": [
+    "c7-p14",
+    2
+   ],
+   "words": 41,
+   "cand": true,
+   "orig": "But no sooner had he made it clear to himself ... that she had hardly a good feature in her face, than he began to find it was rendered uncommonly intelligent...",
+   "full": "But no sooner had he made it clear to himself and his friends that she had hardly a good feature in her face, than he began to find it was rendered uncommonly intelligent by the beautiful expression of her dark eyes.",
+   "expl": "说明：这是一个经典的 'No sooner... than...' 句型，意为'刚……就……'。当否定词组 'No sooner' 置于句首时，主句需要使用部分倒装结构（had he made），即把助动词 had 提到主语 he 之前。 结构：No sooner + had + 主语 + 过去分词 (Past Perfect) ... than + 主语 + 一般过去时 (Simple Past)"
+  },
+  {
+   "ep": 25,
+   "ch": 6,
+   "pid": [
+    "c7-p14",
+    0
+   ],
+   "words": 30,
+   "cand": true,
+   "orig": "Occupied in observing Mr. Bingley’s attention to her sister, Elizabeth was far from suspecting that she was herself becoming an object of some interest...",
+   "full": "Occupied in observing Mr. Bingley’s attention to her sister, Elizabeth was far from suspecting that she was herself becoming an object of some interest in the eyes of his friend.",
+   "expl": "说明：句首的 'Occupied in...' 是过去分词短语作状语，表示伴随状态或原因，修饰主语 Elizabeth。说明她在做这件事的同时，处于一种'远未察觉'的状态。 结构：过去分词短语 (状语) + 主句 (主语 + 谓语 + 宾语从句)"
+  },
+  {
+   "ep": 26,
+   "ch": 6,
+   "pid": [
+    "c7-p21",
+    0
+   ],
+   "words": 40,
+   "cand": true,
+   "orig": "On his approaching them soon afterwards, though without seeming to have any intention of speaking, Miss Lucas defied her friend to mention such a subject to him.",
+   "full": "On his approaching them soon afterwards, though without seeming to have any intention of speaking, Miss Lucas defied her friend to mention such a subject to him, which immediately provoking Elizabeth to do it, she turned to him and said,—",
+   "expl": "说明：这句话包含了一个时间状语结构和一个让步插入语。'On his approaching them' 是介词短语作时间状语，表示动作发生的时间。'though without seeming...' 是让步状语，表示尽管他看起来不想说话。主句是 'Miss Lucas defied her friend'。 结构：时间状语 (On his approaching...) + 让步状语 (though without...) + 主语 (Miss Lucas) + 谓语 (defied) + 宾语 (her friend) + 不定式补语 (to mention...)"
+  },
+  {
+   "ep": 26,
+   "ch": 6,
+   "pid": [
+    "c7-p26",
+    1
+   ],
+   "words": 38,
+   "cand": true,
+   "orig": "If my vanity had taken a musical turn, you would have been invaluable; but as it is, I would really rather not sit down before those who must be in the habit of hearing the very best performers.",
+   "full": "If my vanity had taken a musical turn, you would have been invaluable; but as it is, I would really rather not sit down before those who must be in the habit of hearing the very best performers.”",
+   "expl": "说明：前半部分是一个虚拟语气条件句，表示与过去或现在的某种情况相反的假设（如果我的虚荣心在于音乐...）。后半部分 'as it is' 回到现实情况，接一个定语从句修饰 'those'。 结构：虚拟条件句 (If... had taken..., you would have been...) + 转折 (but as it is) + 主句 (I would rather not...) + 定语从句 (who must be in the habit...)"
+  },
+  {
+   "ep": 27,
+   "ch": 6,
+   "pid": [
+    "c7-p27",
+    1
+   ],
+   "words": 55,
+   "cand": true,
+   "orig": "Mary, who having, in consequence of being the only plain one in the family, worked hard for knowledge and accomplishments, was always impatient for display.",
+   "full": "After a song or two, and before she could reply to the entreaties of several that she would sing again, she was eagerly succeeded at the instrument by her sister Mary, who having, in consequence of being the only plain one in the family, worked hard for knowledge and accomplishments, was always impatient for display.",
+   "expl": "说明：这是一个包含复杂插入语的长句。主语是Mary，谓语是was。Who引导非限制性定语从句修饰Mary。在从句中，having worked hard是现在分词完成式，中间插入了in consequence of...短语来解释她努力的原因。 结构：主语(Mary) + 定语从句[who + 分词短语(having... worked hard...) + 插入语(in consequence of...)] + 系动词(was) + 表语(impatient for display)"
+  },
+  {
+   "ep": 27,
+   "ch": 6,
+   "pid": [
+    "c7-p28",
+    0
+   ],
+   "words": 37,
+   "cand": true,
+   "orig": "It had given her likewise a pedantic air and conceited manner, which would have injured a higher degree of excellence than she had reached.",
+   "full": "Mary had neither genius nor taste; and though vanity had given her application, it had given her likewise a pedantic air and conceited manner, which would have injured a higher degree of excellence than she had reached.",
+   "expl": "说明：这里使用了which引导的非限制性定语从句，修饰前面的pedantic air and conceited manner。从句中使用了虚拟语气would have injured，表示“本会损害...”，暗示这种态度甚至会破坏比她实际拥有的更高的才华。 结构：主语(It) + 谓语(had given) + 间接宾语(her) + 直接宾语(a pedantic air...) + 定语从句(which would have injured...)"
+  },
+  {
+   "ep": 28,
+   "ch": 6,
+   "pid": [
+    "c7-p42",
+    3
+   ],
+   "words": 35,
+   "cand": true,
+   "orig": "And, taking her hand, he would have given it to Mr. Darcy, who, though extremely surprised, was not unwilling to receive it, when she instantly drew back.",
+   "full": "And, taking her hand, he would have given it to Mr. Darcy, who, though extremely surprised, was not unwilling to receive it, when she instantly drew back, and said with some discomposure to Sir William,—",
+   "expl": "说明：这是一个包含插入语、定语从句和时间状语从句的复杂句。 结构：主句(he would have given it...) + 伴随状语(taking her hand) + 非限制性定语从句(who... was not unwilling to receive it) + 插入语(though extremely surprised) + 时间状语从句(when she instantly drew back)"
+  },
+  {
+   "ep": 28,
+   "ch": 6,
+   "pid": [
+    "c7-p43",
+    1
+   ],
+   "words": 18,
+   "cand": false,
+   "orig": "I entreat you not to suppose that I moved this way in order to beg for a partner.",
+   "full": "I entreat you not to suppose that I moved this way in order to beg for a partner.”",
+   "expl": "说明：这句话展示了正式的请求句型以及目的状语。 结构：主语(I) + 谓语(entreat) + 宾语(you) + 宾补(not to suppose...) + 宾语从句(that I moved this way...) + 目的状语(in order to beg for a partner)"
+  },
+  {
+   "ep": 29,
+   "ch": 6,
+   "pid": [
+    "c7-p56",
+    1
+   ],
+   "words": 19,
+   "cand": false,
+   "orig": "A lady’s imagination is very rapid; it jumps from admiration to love, from love to matrimony, in a moment.",
+   "full": "A lady’s imagination is very rapid; it jumps from admiration to love, from love to matrimony, in a moment.",
+   "expl": "说明：这句话使用了分号连接两个分句，后半句运用了排比结构增强节奏感。 结构：主语(A lady’s imagination) + 系动词(is) + 表语(very rapid); 主语(it) + 谓语(jumps) + 状语(from...to...)"
+  },
+  {
+   "ep": 29,
+   "ch": 6,
+   "pid": [
+    "c7-p51",
+    2
+   ],
+   "words": 17,
+   "cand": false,
+   "orig": "The insipidity, and yet the noise--the nothingness, and yet the self-importance, of all these people!",
+   "full": "The insipidity, and yet the noise—the nothingness, and yet the self-importance, of all these people!",
+   "expl": "说明：这是一个省略句（感叹句），省略了主语和谓语（如'It is...'），强调名词短语的对比。 结构：名词(The insipidity/noise) + 连词(and yet) + 名词(the nothingness/self-importance) + 介词短语(of all these people)"
+  },
+  {
+   "ep": 30,
+   "ch": 7,
+   "pid": [
+    "c8-p3",
+    0
+   ],
+   "words": 49,
+   "cand": true,
+   "orig": "Mr. Bennet’s property consisted almost entirely in an estate of two thousand a year, which, unfortunately for his daughters, was entailed, in default of heirs male, on a distant relation.",
+   "full": "R. BENNET’S property consisted almost entirely in an estate of two thousand a year, which, unfortunately for his daughters, was entailed, in default of heirs male, on a distant relation; and their mother’s fortune, though ample for her situation in life, could but ill supply the deficiency of his.",
+   "expl": "说明：主句是\"财产几乎全在一处庄园里\"；which 引导非限制性定语从句，补充这处庄园的关键命运——被限定继承。从句里塞了两处插入语：\"unfortunately for his daughters\"是叙述者的情感评点，\"in default of heirs male\"是法律条件（在没有男性继承人的情况下）。重磅词 entailed 被前后夹住，读起来像一句公文，落点却是女儿们的命运。 结构：主句 (property consisted in an estate) + 非限制性定语从句 (which [插入语] was entailed [插入语] on a relation)"
+  },
+  {
+   "ep": 30,
+   "ch": 7,
+   "pid": [
+    "c8-p5",
+    1
+   ],
+   "words": 65,
+   "cand": true,
+   "orig": "The two youngest of the family, Catherine and Lydia, were particularly frequent in these attentions: their minds were more vacant than their sisters’, and when nothing better offered, a walk to Meryton was necessary to amuse their morning hours.",
+   "full": "The two youngest of the family, Catherine and Lydia, were particularly frequent in these attentions: their minds were more vacant than their sisters’, and when nothing better offered, a walk to Meryton was necessary to amuse their morning hours and furnish conversation for the evening; and, however bare of news the country in general might be, they always contrived to learn some from their aunt.",
+   "expl": "说明：冒号前陈述现象（两个小女儿跑得最勤），冒号后解释原因（脑子空、需要消遣），冒号在这里等于\"因为\"。\"when nothing better offered\"是时间状语从句，直译\"当没有更好的事情出现时\"，语气里已带着调侃。 结构：陈述 (The two youngest were frequent) : 并列解释 (minds were vacant + [状语从句] a walk was necessary)"
+  },
+  {
+   "ep": 31,
+   "ch": 7,
+   "pid": [
+    "c8-p6",
+    4
+   ],
+   "words": 34,
+   "cand": true,
+   "orig": "Mr. Bingley’s large fortune, the mention of which gave animation to their mother, was worthless in their eyes when opposed to the regimentals of an ensign.",
+   "full": "They could talk of nothing but officers; and Mr. Bingley’s large fortune, the mention of which gave animation to their mother, was worthless in their eyes when opposed to the regimentals of an ensign.",
+   "expl": "说明：主干很短——“宾利先生的财产……一文不值”。中间用一个非限制性定语从句 the mention of which gave animation to their mother 插进来，补一句“一提起就让母亲眉飞色舞”，顺手把母女两代人的价值观对立起来：母亲盯着财产，女儿盯着军装。结尾 when opposed to… 是省略了主语的状语，相当于 when it is opposed to（当把它拿来和……相比时）。 结构：主语(Mr. Bingley’s large fortune) + 插入定语从句(the mention of which gave animation to their mother) + 系动词(was) + 表语(worthless) + 状语(when opposed to the regimentals of an ensign)"
+  },
+  {
+   "ep": 31,
+   "ch": 7,
+   "pid": [
+    "c8-p9",
+    0
+   ],
+   "words": 41,
+   "cand": true,
+   "orig": "Catherine was disconcerted, and made no answer; but Lydia, with perfect indifference, continued to express her admiration of Captain Carter.",
+   "full": "Catherine was disconcerted, and made no answer; but Lydia, with perfect indifference, continued to express her admiration of Captain Carter, and her hope of seeing him in the course of the day, as he was going the next morning to London.",
+   "expl": "说明：一个分号加一个 but，把两姐妹的反应并排放。前半是“被扎到”——disconcerted 加 made no answer；后半用插入语 with perfect indifference（毫不在意）先给莉迪亚定性，再让她 continued（照旧往下说）。同一句批评，两种回应，奥斯汀不评点，光靠句子结构就把对比递到你眼前。 结构：分句A(Catherine was disconcerted, and made no answer) + 分号 + but + 分句B(Lydia, [with perfect indifference], continued to express her admiration…)"
+  },
+  {
+   "ep": 32,
+   "ch": 7,
+   "pid": [
+    "c8-p13",
+    1
+   ],
+   "words": 27,
+   "cand": true,
+   "orig": "I had hoped that our sentiments coincided in every particular, but I must so far differ from you as to think our two youngest daughters uncommonly foolish.",
+   "full": "I had hoped that our sentiments coincided in every particular, but I must so far differ from you as to think our two youngest daughters uncommonly foolish.”",
+   "expl": "说明：前半用过去完成时 had hoped，表示\"过去曾抱有、如今已落空\"的期望，是贝内特先生反讽的口气。后半的关键结构是 so far ... as to ...，意为\"程度到了……以至于……\"，把\"不同意\"说得极其正式，反差之下更显讥诮。 结构：主句(I had hoped) + 宾语从句(that our sentiments coincided...) + 转折(but) + 主句(I must so far differ from you) + 结果状语(as to think... uncommonly foolish)"
+  },
+  {
+   "ep": 32,
+   "ch": 7,
+   "pid": [
+    "c8-p10",
+    0
+   ],
+   "words": 20,
+   "cand": true,
+   "orig": "I am astonished that you should be so ready to think your own children silly.",
+   "full": "“I am astonished, my dear,” said Mrs. Bennet, “that you should be so ready to think your own children silly.",
+   "expl": "说明：这里的 should 不表\"应该\"，而表惊讶、不以为然的语气；be ready to 也不是\"准备好\"，而是\"动辄、张口就……\"。合起来是太太在嗔怪：\"你怎么张口就说自己孩子傻。\" 结构：主语(I) + 系动词(am) + 表语(astonished) + 宾语从句(that you should be so ready to think... silly)"
+  },
+  {
+   "ep": 33,
+   "ch": 7,
+   "pid": [
+    "c8-p16",
+    0
+   ],
+   "words": 28,
+   "cand": false,
+   "orig": "Mrs. Bennet was prevented replying by the entrance of the footman with a note for Miss Bennet.",
+   "full": "Mrs. Bennet was prevented replying by the entrance of the footman with a note for Miss Bennet; it came from Netherfield, and the servant waited for an answer.",
+   "expl": "说明：这是一个被动句。was prevented 是被动结构，后面直接跟动名词 replying 作宾语（prevent sb. from doing / prevent doing）。by the entrance of the footman 是状语，交代\"被什么打断了\"。奥斯汀用一个被动句，把母亲话头被硬生生截断的那一下写得很利落。 结构：主语 (Mrs. Bennet) + 被动谓语 (was prevented) + 动名词 (replying) + 介词状语 (by the entrance of the footman...)"
+  },
+  {
+   "ep": 33,
+   "ch": 7,
+   "pid": [
+    "c8-p20",
+    0
+   ],
+   "words": 47,
+   "cand": true,
+   "orig": "If you are not so compassionate as to dine to-day with Louisa and me, we shall be in danger of hating each other for the rest of our lives.",
+   "full": "“If you are not so compassionate as to dine to-day with Louisa and me, we shall be in danger of hating each other for the rest of our lives; for a whole day’s tête-à-tête between two women can never end without a quarrel.",
+   "expl": "说明：核心是 so + 形容词 + as to + do 结构，意为\"到了……的程度以至于……\"。这里 not so compassionate as to dine 直译是\"没有慈悲到愿意来吃饭\"，卡罗琳用这个略显正式的句型开玩笑，再接一句夸张的后果（否则要恨一辈子），撒娇的味道全在这份\"小题大做\"里。 结构：条件从句 (If you are not so compassionate as to dine...) + 主句 (we shall be in danger of hating each other...)"
+  },
+  {
+   "ep": 34,
+   "ch": 7,
+   "pid": [
+    "c8-p34",
+    0
+   ],
+   "words": 39,
+   "cand": true,
+   "orig": "She did at last extort from her father an acknowledgment that the horses were engaged.",
+   "full": "She did at last extort from her father an acknowledgment that the horses were engaged; Jane was therefore obliged to go on horseback, and her mother attended her to the door with many cheerful prognostics of a bad day.",
+   "expl": "说明：这句用了强调句式和同位语从句。助动词 did 放在实义动词 extort 前，是对谓语的强调，可译作\"到底还是逼出了……\"。后面 that the horses were engaged 是 acknowledgment 的同位语从句，说明\"承认的内容\"。注意 from her father 这个状语被插在动词和宾语中间，读时先把主干 extort an acknowledgment 抓出来。 结构：主语(She) + 强调(did) + 谓语(extort) + 状语(from her father) + 宾语(an acknowledgment) + 同位语从句(that the horses were engaged)"
+  },
+  {
+   "ep": 34,
+   "ch": 7,
+   "pid": [
+    "c8-p32",
+    0
+   ],
+   "words": 13,
+   "cand": false,
+   "orig": "They are wanted in the farm much oftener than I can get them.",
+   "full": "“They are wanted in the farm much oftener than I can get them.”",
+   "expl": "说明：贝内特先生这句是全段最干的冷幽默。are wanted 是被动语态，字面是\"（马）被需要\"。much oftener than 是 often 的比较级加强，把\"农活要用马的次数\"和\"我能牵到马的次数\"一比——言下之意是：这些马名义上是我的，可我自己都难得使唤得上。 结构：主语(They) + 被动谓语(are wanted) + 地点状语(in the farm) + 比较级(much oftener than I can get them)"
+  },
+  {
+   "ep": 35,
+   "ch": 7,
+   "pid": [
+    "c8-p37",
+    0
+   ],
+   "words": 20,
+   "cand": true,
+   "orig": "I find myself very unwell this morning, which, I suppose, is to be imputed to my getting wet through yesterday.",
+   "full": "“I find myself very unwell this morning, which, I suppose, is to be imputed to my getting wet through yesterday.",
+   "expl": "说明：which 引导一个非限制性定语从句，指代前面\"我今早很不舒服\"这整件事，而不是某个名词。从句主干是 which is to be imputed to...（这……应归咎于……），is to be + 过去分词是被动结构，读作\"应当被归因于\"；插入语 I suppose（我想）让语气变得试探、不肯把话说死。介词 to 后面接的是动名词短语 my getting wet through，意思是\"我淋了个透\"。 结构：主句 (I find myself very unwell) + 非限制性定语从句 (which, [I suppose], is to be imputed to + 动名词短语)"
+  },
+  {
+   "ep": 35,
+   "ch": 7,
+   "pid": [
+    "c8-p39",
+    0
+   ],
+   "words": 47,
+   "cand": true,
+   "orig": "It would be a comfort to know that it was all in pursuit of Mr. Bingley, and under your orders.",
+   "full": "“Well, my dear,” said Mr. Bennet, when Elizabeth had read the note aloud, “if your daughter should have a dangerous fit of illness—if she should die—it would be a comfort to know that it was all in pursuit of Mr. Bingley, and under your orders.”",
+   "expl": "说明：句首的 It 是形式主语，真正的主语是后面的不定式 to know that...（得知……这件事）。that 引导宾语从句，作 know 的内容。贝内特先生正是借这个冷静、正式的句式说反话：\"万一女儿病死，只要想到这全是为追求宾利、又是奉你之命，倒也算是一种安慰\"——句式越像在陈述事实，反讽就越锋利。 结构：形式主语 (It) + would be + 表语 (a comfort) + 真正主语 (to know that... and under your orders)"
+  },
+  {
+   "ep": 36,
+   "ch": 7,
+   "pid": [
+    "c8-p41",
+    0
+   ],
+   "words": 28,
+   "cand": true,
+   "orig": "Elizabeth, feeling really anxious, determined to go to her, though the carriage was not to be had.",
+   "full": "Elizabeth, feeling really anxious, determined to go to her, though the carriage was not to be had: and as she was no horsewoman, walking was her only alternative.",
+   "expl": "说明：主干是 Elizabeth determined to go to her（伊丽莎白下定决心要去看她）。feeling really anxious 是现在分词短语作状语，交代她做决定时的心境；though 引导让步状语从句，was not to be had 是\"be + 不定式\"结构，表示\"弄不到、没法用\"（马车用不上）。奥斯汀把\"心境—决定—障碍\"一句写尽，语序上却让 determined 稳稳落在正中：障碍再多，决心不动。 结构：主语(Elizabeth) + 分词状语(feeling really anxious) + 谓语(determined) + 不定式宾语(to go to her) + 让步状语从句(though the carriage was not to be had)"
+  },
+  {
+   "ep": 36,
+   "ch": 7,
+   "pid": [
+    "c8-p45",
+    2
+   ],
+   "words": 12,
+   "cand": false,
+   "orig": "The distance is nothing, when one has a motive.",
+   "full": "The distance is nothing, when one has a motive; only three miles.",
+   "expl": "说明：主句 The distance is nothing（距离算不了什么），when 引导条件/时间状语从句 when one has a motive（当一个人有了动机时）。one 是泛指人称代词，把\"我\"抬升成一句人人适用的格言。短短一句是全篇的钥匙：衡量远近的从来不是里程，而是心里那个 motive。 结构：主句(The distance is nothing) + 条件/时间状语从句(when one has a motive)"
+  },
+  {
+   "ep": 37,
+   "ch": 7,
+   "pid": [
+    "c8-p50",
+    1
+   ],
+   "words": 40,
+   "cand": false,
+   "orig": "That she should have walked three miles so early in the day in such dirty weather, and by herself, was almost incredible to Mrs. Hurst and Miss Bingley.",
+   "full": "That she should have walked three miles so early in the day in such dirty weather, and by herself, was almost incredible to Mrs. Hurst and Miss Bingley; and Elizabeth was convinced that they held her in contempt for it.",
+   "expl": "说明：这是一个主语从句。句首 That 引导的一整句\"she should have walked...\"整体作主语，真正的谓语是后面的 was。这里的 should have walked 不是\"本该走\"，而是表达对\"她竟然这样做了\"的惊讶。主语和谓语之间塞进了三层状语——so early、in such dirty weather、by herself——一层层堆上去，把宾利姐妹的难以置信写得步步升级。 结构：[That she should have walked...] (主语从句) + was (系动词) + almost incredible (表语) + to Mrs. Hurst and Miss Bingley"
+  },
+  {
+   "ep": 37,
+   "ch": 7,
+   "pid": [
+    "c8-p50",
+    4
+   ],
+   "words": 28,
+   "cand": true,
+   "orig": "The former was divided between admiration of the brilliancy which exercise had given to her complexion and doubt as to the occasion’s justifying her coming so far alone.",
+   "full": "The former was divided between admiration of the brilliancy which exercise had given to her complexion and doubt as to the occasion’s justifying her coming so far alone.",
+   "expl": "说明：divided between A and B = 在 A 与 B 之间两分、拿不定主意。A 是 admiration（倾慕她运动后红润的光彩），B 是 doubt（怀疑这点事是否值得她独自跑这么远）。admiration 后面跟一个 which 引导的定语从句修饰 brilliancy；doubt 后面用 as to（关于）引出所疑之事。一句话就把达西\"既动心、又端着\"的矛盾写全了。 结构：The former (主语) + was divided (谓语) + between [admiration...which...] and [doubt as to...] (介词短语)"
+  },
+  {
+   "ep": 38,
+   "ch": 7,
+   "pid": [
+    "c8-p51",
+    2
+   ],
+   "words": 42,
+   "cand": true,
+   "orig": "Jane, who had only been withheld by the fear of giving alarm or inconvenience, from expressing in her note how much she longed for such a visit, was delighted at her entrance.",
+   "full": "Elizabeth was glad to be taken to her immediately; and Jane, who had only been withheld by the fear of giving alarm or inconvenience, from expressing in her note how much she longed for such a visit, was delighted at her entrance.",
+   "expl": "说明：主干其实很短——\"Jane was delighted at her entrance\"（简见她进来很高兴）。中间夹了一长段非限制性定语从句 who... 来补充简之前的心理：她一直被克制着（had been withheld），没在信里写出自己多盼妹妹来，原因是怕惊动家人或添麻烦。把主干先拎出来，长句就散开了。 结构：主语 (Jane) + [非限制性定语从句: who had been withheld by fear... from expressing how much she longed...] + 谓语 (was delighted) + 状语 (at her entrance)"
+  },
+  {
+   "ep": 38,
+   "ch": 7,
+   "pid": [
+    "c8-p55",
+    1
+   ],
+   "words": 47,
+   "cand": true,
+   "orig": "...she only wanted a little pressing to accept it, when Jane testified such concern at parting with her that Miss Bingley was obliged to convert the offer of the chaise into an invitation to remain at Netherfield.",
+   "full": "Miss Bingley offered her the carriage, and she only wanted a little pressing to accept it, when Jane testified such concern at parting with her that Miss Bingley was obliged to convert the offer of the chaise into an invitation to remain at Netherfield for the present.",
+   "expl": "说明：这句是本段的转折枢纽。前半句说伊丽莎白只差一点相劝就答应（only wanted a little pressing to accept）；when 在这里不是\"当……时\"，而是\"正在此时，却……\"，带出意外。核心是 such... that... 的因果结构：简的不安大到那种程度（such concern），以致宾利小姐\"不得不\"（was obliged to）把借车（chaise）改成了留宿邀请。 结构：主句 (she only wanted a little pressing to accept) + when 从句 (Jane testified such concern... that Miss Bingley was obliged to convert A into B)"
+  },
+  {
+   "ep": 39,
+   "ch": 8,
+   "pid": [
+    "c9-p3",
+    1
+   ],
+   "words": 32,
+   "cand": false,
+   "orig": "To the civil inquiries which then poured in, and amongst which she had the pleasure of distinguishing the much superior solicitude of Mr. Bingley, she could not make a very favourable answer.",
+   "full": "To the civil inquiries which then poured in, and amongst which she had the pleasure of distinguishing the much superior solicitude of Mr. Bingley, she could not make a very favourable answer.",
+   "expl": "说明：这句把介词短语 To the civil inquiries... 整段提到句首，正常语序其实是\"She could not make a very favourable answer to the civil inquiries...\"。前置是为了先铺开\"问候\"这个场面，再落到伊丽莎白答不上什么好消息。中间套了两个定语从句修饰 inquiries：which then poured in（纷至沓来），以及 amongst which she had the pleasure of distinguishing...（她从中欣慰地分辨出宾利先生的关切）。 结构：前置介词短语 (To the civil inquiries [which... poured in] [amongst which... distinguishing...]) + 主语 (she) + 谓语 (could not make) + 宾语 (answer)"
+  },
+  {
+   "ep": 39,
+   "ch": 8,
+   "pid": [
+    "c9-p4",
+    3
+   ],
+   "words": 54,
+   "cand": true,
+   "orig": "...as for Mr. Hurst, by whom Elizabeth sat, he was an indolent man, who lived only to eat, drink, and play at cards, who, when he found her prefer a plain dish to a ragout, had nothing to say to her.",
+   "full": "Miss Bingley was engrossed by Mr. Darcy, her sister scarcely less so; and as for Mr. Hurst, by whom Elizabeth sat, he was an indolent man, who lived only to eat, drink, and play at cards, who, when he found her prefer a plain dish to a ragout, had nothing to say to her.",
+   "expl": "说明：主句很短——\"he was an indolent man\"；后面挂了两个 who 引导的定语从句层层补充。第一个 who 说他\"只为吃喝打牌而活\"；第二个 who 里又嵌了一个时间状语从句 when he found her prefer a plain dish to a ragout（当他发现她宁愿吃清淡菜也不要炖肉时）。注意 prefer A to B 意为\"喜欢 A 胜过 B\"，to 不是\"给\"。 结构：as for Mr. Hurst [by whom Elizabeth sat] + 主句 (he was an indolent man) + 定语从句1 (who lived only to...) + 定语从句2 (who, [when 状语从句], had nothing to say)"
+  },
+  {
+   "ep": 40,
+   "ch": 8,
+   "pid": [
+    "c9-p12",
+    2
+   ],
+   "words": 19,
+   "cand": false,
+   "orig": "It seems to me to show an abominable sort of conceited independence, a most country-town indifference to decorum.",
+   "full": "It seems to me to show an abominable sort of conceited independence, a most country-town indifference to decorum.”",
+   "expl": "说明：这是宾利小姐对伊丽莎白徒步的\"定性\"，也是全段的判词。句首 It 是形式主语，真正的主语是后面的不定式 to show...；show 之后跟着两个并列的名词短语，都用来给这种行为贴标签——先是\"一种可恶的自负独立\"，再是\"一种最乡气的、对体统的漠视\"。两个短语层层加码，把\"走了几英里泥路\"这件小事，硬说成品性问题。 结构：It（形式主语）+ seems to me + to show（真正主语·不定式）+ [conceited independence（并列宾语一）, indifference to decorum（并列宾语二）]"
+  },
+  {
+   "ep": 40,
+   "ch": 8,
+   "pid": [
+    "c9-p10",
+    0
+   ],
+   "words": 30,
+   "cand": true,
+   "orig": "I am inclined to think that you would not wish to see your sister make such an exhibition.",
+   "full": "“You observed it, Mr. Darcy, I am sure,” said Miss Bingley; “and I am inclined to think that you would not wish to see your sister make such an exhibition.”",
+   "expl": "说明：宾利小姐用这句话给达西设套。主干是 I am inclined to think（我倒是认为），后接 that 引导的宾语从句；从句里又是 see sb. do sth.（看见某人做某事）的结构——see your sister make。make an exhibition 是固定表达，意为\"出洋相、当众丢丑\"。她拿达西的妹妹作筹码，逼他站队否定伊丽莎白，而他只用\"Certainly not.\"轻轻卸掉了这一击。 结构：I am inclined to think + that + [you would not wish to see + your sister（宾语）+ make such an exhibition（宾语补足语）]"
+  },
+  {
+   "ep": 41,
+   "ch": 8,
+   "pid": [
+    "c9-p20",
+    0
+   ],
+   "words": 20,
+   "cand": true,
+   "orig": "If they had uncles enough to fill all Cheapside, it would not make them one jot less agreeable.",
+   "full": "“If they had uncles enough to fill all Cheapside,” cried Bingley, “it would not make them one jot less agreeable.”",
+   "expl": "说明：这是一个与现在事实相反的虚拟条件句（第二类条件句）。宾利用夸张的假设——\"舅舅多到能塞满整条齐普赛街\"——来反衬自己的态度：哪怕真是这样，也 \"not one jot less agreeable\"（不减一丝一毫的可爱）。one jot 意为\"一点点\"，多用于否定，加重了\"丝毫不受影响\"的语气。 结构：If + 主语 + 过去式(had...), 主语(it) + would + 动词原形(make) + 宾语 + 宾补(less agreeable)"
+  },
+  {
+   "ep": 41,
+   "ch": 8,
+   "pid": [
+    "c9-p16",
+    1
+   ],
+   "words": 20,
+   "cand": false,
+   "orig": "But with such a father and mother, and such low connections, I am afraid there is no chance of it.",
+   "full": "But with such a father and mother, and such low connections, I am afraid there is no chance of it.”",
+   "expl": "说明：赫斯特太太先用一长串 with 引导的介词短语，把\"这样的父母\"\"这样低微的亲戚\"一口气摆在前面，最后才落到主句\"恐怕没什么指望\"。信息顺序本身就是态度：她把定罪的理由前置，结论反倒像顺理成章的宣判。 结构：But + with(原因状语：such a father and mother + such low connections) + 主句(I am afraid there is no chance of it)"
+  },
+  {
+   "ep": 42,
+   "ch": 8,
+   "pid": [
+    "c9-p23",
+    1
+   ],
+   "words": 44,
+   "cand": true,
+   "orig": "When it appeared to her rather right than pleasant that she should go down stairs herself.",
+   "full": "She was still very poorly, and Elizabeth would not quit her at all, till late in the evening, when she had the comfort of seeing her asleep, and when it appeared to her rather right than pleasant that she should go down stairs herself.",
+   "expl": "说明：这是一个用 it 作形式主语的句子，真正的主语是后面的 that 从句。rather ... than ... 表示\"与其说……不如说……\"，这里说下楼\"与其说是乐意，不如说是分内该做\"，透出伊丽莎白的责任感多过兴致。 结构：It（形式主语）+ appeared（系动词）+ rather right than pleasant（表语）+ that she should go down stairs herself（真正的主语从句）"
+  },
+  {
+   "ep": 42,
+   "ch": 8,
+   "pid": [
+    "c9-p23",
+    2
+   ],
+   "words": 51,
+   "cand": true,
+   "orig": "Suspecting them to be playing high, she declined it, and making her sister the excuse, said she would amuse herself with a book.",
+   "full": "On entering the drawing-room, she found the whole party at loo, and was immediately invited to join them; but suspecting them to be playing high, she declined it, and making her sister the excuse, said she would amuse herself, for the short time she could stay below, with a book.",
+   "expl": "说明：句首 Suspecting ... 是现在分词短语作原因状语，playing high 指赌注下得很大。后半句又用 making her sister the excuse 这一分词结构，说明她拿姐姐当推辞的借口。 结构：Suspecting them to be playing high（分词状语）+ she（主语）+ declined（谓语）+ it（宾语）..."
+  },
+  {
+   "ep": 43,
+   "ch": 8,
+   "pid": [
+    "c9-p31",
+    0
+   ],
+   "words": 18,
+   "cand": false,
+   "orig": "I am astonished that my father should have left so small a collection of books.",
+   "full": "“I am astonished,” said Miss Bingley, “that my father should have left so small a collection of books.",
+   "expl": "说明：that 引导宾语从句，从句里用 should have left 表达\"惊讶、本不该如此\"的情绪；注意 so small a collection 这种 so + 形容词 + a + 名词的语序，是把 small 提前强调\"竟这么小\"。 结构：主语(I) + 系动词(am) + 表语(astonished) + that 宾语从句(my father should have left so small a collection)"
+  },
+  {
+   "ep": 43,
+   "ch": 8,
+   "pid": [
+    "c9-p40",
+    0
+   ],
+   "words": 18,
+   "cand": false,
+   "orig": "I should think it more possible to get Pemberley by purchase than by imitation.",
+   "full": "“Upon my word, Caroline, I should think it more possible to get Pemberley by purchase than by imitation.”",
+   "expl": "说明：这里用了 think it + 形容词 + to do 的结构，it 是形式宾语，真正的宾语是后面的不定式 to get Pemberley；再套一个 more...than... 的比较，把 by purchase 和 by imitation 摆在一起对比。 结构：主语(I) + 谓语(should think) + 形式宾语(it) + 宾语补足语(more possible) + 真正宾语(to get Pemberley by purchase) + 比较状语(than by imitation)"
+  },
+  {
+   "ep": 44,
+   "ch": 8,
+   "pid": [
+    "c9-p41",
+    0
+   ],
+   "words": 44,
+   "cand": true,
+   "orig": "Elizabeth was so much caught by what passed, as to leave her very little attention for her book.",
+   "full": "Elizabeth was so much caught by what passed, as to leave her very little attention for her book; and, soon laying it wholly aside, she drew near the card-table, and stationed herself between Mr. Bingley and his eldest sister, to observe the game.",
+   "expl": "说明：这是 “so ... as to ...” 结构，表示“如此……以至于……”。它一句话交代了伊丽莎白为什么会放下书凑到牌桌旁。 结构：主语(Elizabeth) + was + so + 过去分词短语(much caught by what passed) + as to + 不定式(leave her very little attention for her book)"
+  },
+  {
+   "ep": 44,
+   "ch": 8,
+   "pid": [
+    "c9-p47",
+    2
+   ],
+   "words": 34,
+   "cand": true,
+   "orig": "I am sure I never heard a young lady spoken of for the first time, without being informed that she was very accomplished.",
+   "full": "I scarcely know any one who cannot do all this; and I am sure I never heard a young lady spoken of for the first time, without being informed that she was very accomplished.”",
+   "expl": "说明：这是 “never ... without ...” 双重否定，用来表达强烈的“每一次都……”。宾利这句话本身就是证据：正因为这句夸奖成了张口就来的套话，accomplished 才被用得越来越廉价。 结构：主语(I) + never + 谓语(heard) + 宾语(a young lady) + 补语(spoken of ...) + without + 动名词(being informed that ...)"
+  },
+  {
+   "ep": 45,
+   "ch": 8,
+   "pid": [
+    "c9-p52",
+    0
+   ],
+   "words": 23,
+   "cand": true,
+   "orig": "No one can be really esteemed accomplished who does not greatly surpass what is usually met with.",
+   "full": "“Oh, certainly,” cried his faithful assistant, “no one can be really esteemed accomplished who does not greatly surpass what is usually met with.",
+   "expl": "说明：这是“no one ... who does not ...”的双重否定，等于“只有远远胜过常人的，才配称才女”。定语从句 who does not... 修饰的是 no one，被谓语 esteemed accomplished 隔开了，读时要把 who 接回 no one。奥斯汀用这个绕口的否定句，正好写出这套标准“先排除、再定义”的排他底色。 结构：主语(No one) + 谓语被动(can be esteemed) + 补语(accomplished) + 定语从句(who does not greatly surpass what is usually met with)"
+  },
+  {
+   "ep": 45,
+   "ch": 8,
+   "pid": [
+    "c9-p56",
+    1
+   ],
+   "words": 15,
+   "cand": false,
+   "orig": "I never saw such capacity, and taste, and application, and elegance, as you describe, united.",
+   "full": "I never saw such capacity, and taste, and application, and elegance, as you describe, united.”",
+   "expl": "说明：句子用“such ... as ...”结构（这样的……正如你们所描述的那样）；末尾的 united 是后置的宾语补足语，回指前面并列的四个名词，意思是“集于一身”。一连四个 and 把要求逐样堆叠，再用一个 united 收口——伊丽莎白是在用句式本身，演示这份清单有多难凑齐。 结构：主语(I) + never + 谓语(saw) + 宾语(such capacity, and taste, and application, and elegance) + 比较状语(as you describe) + 宾语补足语(united)"
+  },
+  {
+   "ep": 46,
+   "ch": 8,
+   "pid": [
+    "c9-p58",
+    0
+   ],
+   "words": 52,
+   "cand": true,
+   "orig": "Eliza Bennet is one of those young ladies who seek to recommend themselves to the other sex by undervaluing their own.",
+   "full": "“Eliza Bennet,” said Miss Bingley, when the door was closed on her, “is one of those young ladies who seek to recommend themselves to the other sex by undervaluing their own; and with many men, I daresay, it succeeds; but, in my opinion, it is a paltry device, a very mean art.”",
+   "expl": "说明：这句话的主干是 “Eliza Bennet is one of those young ladies”，后面跟一个由 who 引导的定语从句修饰 young ladies；从句里的 “by undervaluing their own” 是方式状语，说明“靠什么手段”。宾利小姐把伊丽莎白归进“那一类小姐”，一句话就完成了贴标签。 结构：主句(Eliza Bennet is one of those young ladies) + 定语从句(who seek to recommend themselves to the other sex) + 方式状语(by undervaluing their own)"
+  },
+  {
+   "ep": 46,
+   "ch": 8,
+   "pid": [
+    "c9-p60",
+    0
+   ],
+   "words": 15,
+   "cand": false,
+   "orig": "Miss Bingley was not so entirely satisfied with this reply as to continue the subject.",
+   "full": "Miss Bingley was not so entirely satisfied with this reply as to continue the subject.",
+   "expl": "说明：这是 “not so ... as to ...” 结构，意思是“没有……到足以做某事的地步”。达西的回答没让她满意到愿意把话题接下去——一句克制的叙述，其实点出她被将了一军、只好收声。 结构：主语(Miss Bingley) + was + not so + 形容词(entirely satisfied with this reply) + as to + 不定式(continue the subject)"
+  },
+  {
+   "ep": 47,
+   "ch": 9,
+   "pid": [
+    "c10-p4",
+    0
+   ],
+   "words": 46,
+   "cand": true,
+   "orig": "She had no wish of her recovering immediately, as her restoration to health would probably remove her from Netherfield.",
+   "full": "Had she found Jane in any apparent danger, Mrs. Bennet would have been very miserable; but being satisfied on seeing her that her illness was not alarming, she had no wish of her recovering immediately, as her restoration to health would probably remove her from Netherfield.",
+   "expl": "说明：as 在这里引导原因状语从句（因为……）。\"her recovering\" 是动名词复合结构，her 是动名词的逻辑主语。主句 \"her restoration to health\"（她恢复健康）用一个抽象名词短语作主语，读起来冷静克制，正好配合叙述者那种置身事外、点到为止的反讽语气——一句轻描淡写的因果，就把母亲的动机交代得清清楚楚。 结构：主句 (had no wish of + 动名词复合结构) + as (因为) + 原因状语从句 (restoration would remove her from...)"
+  },
+  {
+   "ep": 48,
+   "ch": 9,
+   "pid": [
+    "c10-p15",
+    1
+   ],
+   "words": 21,
+   "cand": false,
+   "orig": "It does not necessarily follow that a deep, intricate character is more or less estimable than such a one as yours.",
+   "full": "It does not necessarily follow that a deep, intricate character is more or less estimable than such a one as yours.”",
+   "expl": "说明：这是全段最关键的一句，用了形式主语。It 是形式主语，does not necessarily follow 意为\"并不必然得出\"，真正的主语是后面的 that 从句。从句内部是一处比较：a deep, intricate character（深沉复杂的性格）与 such a one as yours（您这样的性格）相比，more or less estimable（更值得或更不值得尊敬）。伊丽莎白用一句冷静的逻辑，把\"复杂\"和\"可敬\"这两件事分开。 结构：It（形式主语）+ does not necessarily follow（谓语）+ that a deep, intricate character is more or less estimable than such a one as yours（主语从句，内含比较结构 more/less ... than ...）"
+  },
+  {
+   "ep": 48,
+   "ch": 9,
+   "pid": [
+    "c10-p9",
+    3
+   ],
+   "words": 14,
+   "cand": false,
+   "orig": "I do not know a place in the country that is equal to Netherfield.",
+   "full": "I do not know a place in the country that is equal to Netherfield.",
+   "expl": "说明：这是贝内特太太奉承话里的一句，带一个定语从句。主干是 I do not know a place（我不知道有哪个地方），in the country 是地点状语，that is equal to Netherfield 是定语从句，修饰先行词 place。她用双重否定式的夸张（\"没有一个地方比得上\"）把恭维推到顶点。 结构：I（主语）+ do not know（谓语）+ a place（宾语）+ in the country（状语）+ that is equal to Netherfield（定语从句，修饰 place）"
+  },
+  {
+   "ep": 49,
+   "ch": 9,
+   "pid": [
+    "c10-p19",
+    0
+   ],
+   "words": 15,
+   "cand": false,
+   "orig": "The country can in general supply but few subjects for such a study.",
+   "full": "“The country,” said Darcy, “can in general supply but few subjects for such a study.",
+   "expl": "说明：这里的 but 不是\"但是\"，而是副词，等于 only（仅仅、只）。所以整句是\"乡下大体上只能提供很少的研究对象\"，语气比\"but=但是\"要冷淡、克制得多。 结构：主语(The country) + 情态动词(can) + 状语(in general) + 谓语(supply) + 副词(but=only) + 宾语(few subjects) + 后置定语(for such a study)"
+  },
+  {
+   "ep": 49,
+   "ch": 9,
+   "pid": [
+    "c10-p23",
+    0
+   ],
+   "words": 21,
+   "cand": false,
+   "orig": "I cannot see that London has any great advantage over the country, for my part, except the shops and public places.",
+   "full": "“I cannot see that London has any great advantage over the country, for my part, except the shops and public places.",
+   "expl": "说明：for my part 是插入语，意思是\"就我而言、依我看\"；advantage over 是固定搭配，表示\"比……更占优势\"。主句 I cannot see 后面接了一个 that 宾语从句。 结构：主语(I) + 谓语(cannot see) + 宾语从句(that London has any great advantage over the country) + 插入语(for my part) + 排除状语(except the shops and public places)"
+  },
+  {
+   "ep": 50,
+   "ch": 9,
+   "pid": [
+    "c10-p28",
+    0
+   ],
+   "words": 12,
+   "cand": false,
+   "orig": "Nothing but concern for Elizabeth could enable Bingley to keep his countenance.",
+   "full": "Nothing but concern for Elizabeth could enable Bingley to keep his countenance.",
+   "expl": "说明：Nothing but... 是\"除了……之外没有别的\"，等于强调\"只有……才\"。整句意思是：只有出于对伊丽莎白的顾念，宾利才勉强绷住脸没笑出来——反过来说明贝内特太太的话有多失态。 结构：主语(Nothing but concern for Elizabeth) + 谓语(could enable) + 宾语(Bingley) + 宾语补足语(to keep his countenance)"
+  },
+  {
+   "ep": 50,
+   "ch": 9,
+   "pid": [
+    "c10-p29",
+    5
+   ],
+   "words": 24,
+   "cand": false,
+   "orig": "Those persons who fancy themselves very important and never open their mouths quite mistake the matter.",
+   "full": "That is my idea of good breeding; and those persons who fancy themselves very important and never open their mouths quite mistake the matter.”",
+   "expl": "说明：主干是 those persons ... quite mistake the matter；中间的 who 引导定语从句，一口气给\"那种人\"贴了两个标签。表面在讲道理，实则指桑骂槐，戳的正是在场沉默的达西。 结构：主语(Those persons) + 定语从句(who fancy themselves very important and never open their mouths) + 谓语(quite mistake) + 宾语(the matter)"
+  },
+  {
+   "ep": 51,
+   "ch": 9,
+   "pid": [
+    "c10-p36",
+    2
+   ],
+   "words": 23,
+   "cand": true,
+   "orig": "But if it be only a slight, thin sort of inclination, I am convinced that one good sonnet will starve it entirely away.",
+   "full": "But if it be only a slight, thin sort of inclination, I am convinced that one good sonnet will starve it entirely away.”",
+   "expl": "说明：if it be 用的是较古旧的虚拟语气（今天通常说 if it is / if it were），表示假设、未定的情形，语气比 if it is 更含推测。主句 I am convinced 后面跟 that 引导的宾语从句；starve...away 把 inclination 当成会被饿死的活物，意思是\"让它挨饿、直到彻底消失\"。 结构：条件从句(But if it be only ... inclination) + 主句(I am convinced) + that 宾语从句(that one good sonnet will starve it entirely away)"
+  },
+  {
+   "ep": 51,
+   "ch": 9,
+   "pid": [
+    "c10-p33",
+    5
+   ],
+   "words": 38,
+   "cand": true,
+   "orig": "There was a gentleman at my brother Gardiner’s in town so much in love with her, that my sister-in-law was sure he would make her an offer before we came away.",
+   "full": "When she was only fifteen there was a gentleman at my brother Gardiner’s in town so much in love with her, that my sister-in-law was sure he would make her an offer before we came away.",
+   "expl": "说明：这是一个 so ... that ... \"如此……以至于……\"的结果状语从句：so much in love（爱得如此之深）引出结果 that my sister-in-law was sure（弟媳因此确信……）。make her an offer 意为\"向她求婚\"。 结构：There be 句型(There was a gentleman) + 后置定语(at my brother Gardiner’s in town) + 程度状语(so much in love with her) + 结果从句(that my sister-in-law was sure ...)"
+  },
+  {
+   "ep": 52,
+   "ch": 9,
+   "pid": [
+    "c10-p37",
+    0
+   ],
+   "words": 20,
+   "cand": true,
+   "orig": "The general pause which ensued made Elizabeth tremble lest her mother should be exposing herself again.",
+   "full": "Darcy only smiled; and the general pause which ensued made Elizabeth tremble lest her mother should be exposing herself again.",
+   "expl": "说明：主干是 the pause made Elizabeth tremble（冷场让伊丽莎白发抖）。which ensued 是修饰 pause 的定语从句；lest 引导的从句表示“唯恐、生怕”，后面照旧式语法配 should，写出伊丽莎白提心吊胆、就怕母亲再出丑的心理。lest 是理解伊丽莎白这一刻处境的关键词。 结构：主语(The general pause [which ensued]) + 谓语(made) + 宾语(Elizabeth) + 宾补(tremble) + 状语从句(lest her mother should be exposing herself again)"
+  },
+  {
+   "ep": 52,
+   "ch": 9,
+   "pid": [
+    "c10-p38",
+    1
+   ],
+   "words": 35,
+   "cand": false,
+   "orig": "She had high animal spirits, and a sort of natural self-consequence, which the attentions of the officers... had increased into assurance.",
+   "full": "She had high animal spirits, and a sort of natural self-consequence, which the attentions of the officers, to whom her uncle’s good dinners and her own easy manners recommended her, had increased into assurance.",
+   "expl": "说明：这是给莉迪亚“立传”的核心句。主干很短：She had A and B（她有旺盛的精力和天生的自视）。which 引导非限制性定语从句，回指 self-consequence，说明是军官们的殷勤（the attentions of the officers）把这份自视 increased into assurance（助长成了盲目自信）。一个 increase into，就把“性格如何被养大”写清楚了。 结构：主语(She) + 谓语(had) + 宾语(high animal spirits and a sort of natural self-consequence) + 非限制定语从句(which the attentions of the officers had increased into assurance)"
+  },
+  {
+   "ep": 53,
+   "ch": 9,
+   "pid": [
+    "c10-p41",
+    0
+   ],
+   "words": 57,
+   "cand": false,
+   "orig": "The latter of whom, however, could not be prevailed on to join in their censure of her, in spite of all Miss Bingley’s witticisms on fine eyes.",
+   "full": "Mrs. Bennet and her daughters then departed, and Elizabeth returned instantly to Jane, leaving her own and her relations’ behaviour to the remarks of the two ladies and Mr. Darcy; the latter of whom, however, could not be prevailed on to join in their censure of her, in spite of all Miss Bingley’s witticisms on fine eyes.",
+   "expl": "说明：这是一个非限制性定语从句。the latter of whom 指代前面\"那两位女士和达西先生\"里的\"后者\"（达西）。谓语用了被动＋否定 could not be prevailed on（怎么劝都劝不动），后接不定式 to join in their censure（加入她们的贬损）；in spite of 引出让步状语，说明连宾利小姐一句句俏皮话都没能撼动他。 结构：主语(The latter of whom) + 谓语(could not be prevailed on) + 不定式补语(to join in their censure of her) + 让步状语(in spite of all Miss Bingley’s witticisms on fine eyes)"
+  },
+  {
+   "ep": 53,
+   "ch": 9,
+   "pid": [
+    "c10-p39",
+    0
+   ],
+   "words": 29,
+   "cand": true,
+   "orig": "When your sister is recovered, you shall, if you please, name the very day of the ball.",
+   "full": "“I am perfectly ready, I assure you, to keep my engagement; and, when your sister is recovered, you shall, if you please, name the very day of the ball.",
+   "expl": "说明：主句是 you shall name the very day of the ball（就由你来定舞会的日子）。when 引导时间状语从句，用一般现在时 is recovered 表将来（\"等……康复了\"）；if you please 是插进主句里的礼貌用语。宾利把\"定日子\"的主动权交到对方手里，既守住承诺，又显得体贴得体。 结构：时间状语从句(When your sister is recovered) + 主语(you) + 情态动词(shall) + 插入语(if you please) + 谓语(name) + 宾语(the very day of the ball)"
+  },
+  {
+   "ep": 54,
+   "ch": 10,
+   "pid": [
+    "c11-p4",
+    1
+   ],
+   "words": 49,
+   "cand": true,
+   "orig": "The perpetual commendations of the lady either on his hand-writing, or on the evenness of his lines, or on the length of his letter, with the perfect unconcern with which her praises were received, formed a curious dialogue.",
+   "full": "The perpetual commendations of the lady either on his hand-writing, or on the evenness of his lines, or on the length of his letter, with the perfect unconcern with which her praises were received, formed a curious dialogue, and was exactly in unison with her opinion of each.",
+   "expl": "说明：这是一个主语非常复杂的句子。主语由两部分组成：一是女士无休止的'commendations'（赞扬），中间用'either... or... or...'结构列举了赞扬的三个方面（字迹、行距、长度）；二是达西接受赞扬时的'unconcern'（冷漠），后面紧跟'with which'引导的定语从句修饰这种冷漠。这两个截然相反的态度共同构成了谓语'formed'的主语。 结构：主语(The perpetual commendations... + with the perfect unconcern...) + 谓语(formed) + 宾语(a curious dialogue)"
+  },
+  {
+   "ep": 54,
+   "ch": 10,
+   "pid": [
+    "c11-p6",
+    0
+   ],
+   "words": 4,
+   "cand": false,
+   "orig": "He made no answer.",
+   "full": "He made no answer.",
+   "expl": "说明：句子很短，却是人物态度。奥斯汀不写达西生气，也不写他礼貌回应，只用不回答让奉承落空。 结构：主语(He) + 谓语(made) + 宾语(no answer)"
+  }
+ ],
+ "covered": [
+  [
+   "c4-p24",
+   1
+  ],
+  [
+   "c4-p11",
+   3
+  ],
+  [
+   "c5-p13",
+   0
+  ],
+  [
+   "c7-p9",
+   4
+  ],
+  [
+   "c10-p36",
+   0
+  ],
+  [
+   "c10-p33",
+   1
+  ],
+  [
+   "c60-p45",
+   21
+  ],
+  [
+   "c11-p13",
+   2
+  ],
+  [
+   "c7-p8",
+   0
+  ],
+  [
+   "c2-p26",
+   0
+  ],
+  [
+   "c9-p14",
+   0
+  ],
+  [
+   "c10-p12",
+   0
+  ],
+  [
+   "c2-p33",
+   3
+  ],
+  [
+   "c8-p4",
+   0
+  ],
+  [
+   "c9-p28",
+   1
+  ],
+  [
+   "c7-p12",
+   1
+  ],
+  [
+   "c9-p8",
+   0
+  ],
+  [
+   "c10-p3",
+   2
+  ],
+  [
+   "c8-p6",
+   0
+  ],
+  [
+   "c4-p5",
+   0
+  ],
+  [
+   "c10-p11",
+   0
+  ],
+  [
+   "c9-p11",
+   0
+  ],
+  [
+   "c5-p12",
+   0
+  ],
+  [
+   "c3-p22",
+   0
+  ],
+  [
+   "c5-p17",
+   2
+  ],
+  [
+   "c4-p12",
+   0
+  ],
+  [
+   "c8-p34",
+   3
+  ],
+  [
+   "c7-p55",
+   2
+  ],
+  [
+   "c9-p10",
+   0
+  ],
+  [
+   "c6-p26",
+   1
+  ],
+  [
+   "c2-p28",
+   3
+  ],
+  [
+   "c9-p3",
+   0
+  ],
+  [
+   "c3-p7",
+   1
+  ],
+  [
+   "c3-p31",
+   0
+  ],
+  [
+   "c3-p17",
+   3
+  ],
+  [
+   "c10-p38",
+   3
+  ],
+  [
+   "c2-p6",
+   0
+  ],
+  [
+   "c4-p24",
+   5
+  ],
+  [
+   "c2-p22",
+   2
+  ],
+  [
+   "c7-p28",
+   1
+  ],
+  [
+   "c10-p4",
+   2
+  ],
+  [
+   "c9-p5",
+   1
+  ],
+  [
+   "c10-p33",
+   5
+  ],
+  [
+   "c9-p61",
+   3
+  ],
+  [
+   "c2-p23",
+   0
+  ],
+  [
+   "c10-p21",
+   0
+  ],
+  [
+   "c8-p54",
+   1
+  ],
+  [
+   "c10-p40",
+   3
+  ],
+  [
+   "c8-p50",
+   4
+  ],
+  [
+   "c9-p47",
+   1
+  ],
+  [
+   "c2-p31",
+   0
+  ],
+  [
+   "c4-p16",
+   0
+  ],
+  [
+   "c8-p6",
+   4
+  ],
+  [
+   "c2-p4",
+   0
+  ],
+  [
+   "c9-p58",
+   0
+  ],
+  [
+   "c5-p11",
+   2
+  ],
+  [
+   "c11-p9",
+   0
+  ],
+  [
+   "c5-p9",
+   1
+  ],
+  [
+   "c7-p37",
+   0
+  ],
+  [
+   "c8-p45",
+   1
+  ],
+  [
+   "c10-p37",
+   1
+  ],
+  [
+   "c5-p15",
+   0
+  ],
+  [
+   "c7-p46",
+   0
+  ],
+  [
+   "c11-p16",
+   0
+  ],
+  [
+   "c4-p11",
+   2
+  ],
+  [
+   "c7-p9",
+   3
+  ],
+  [
+   "c10-p33",
+   0
+  ],
+  [
+   "c9-p39",
+   0
+  ],
+  [
+   "c11-p13",
+   1
+  ],
+  [
+   "c9-p56",
+   1
+  ],
+  [
+   "c6-p9",
+   2
+  ],
+  [
+   "c7-p49",
+   0
+  ],
+  [
+   "c7-p26",
+   2
+  ],
+  [
+   "c9-p28",
+   0
+  ],
+  [
+   "c7-p12",
+   0
+  ],
+  [
+   "c6-p7",
+   0
+  ],
+  [
+   "c11-p3",
+   1
+  ],
+  [
+   "c9-p48",
+   1
+  ],
+  [
+   "c8-p37",
+   2
+  ],
+  [
+   "c5-p17",
+   1
+  ],
+  [
+   "c11-p8",
+   0
+  ],
+  [
+   "c8-p34",
+   2
+  ],
+  [
+   "c8-p32",
+   0
+  ],
+  [
+   "c8-p48",
+   0
+  ],
+  [
+   "c10-p19",
+   0
+  ],
+  [
+   "c3-p19",
+   4
+  ],
+  [
+   "c6-p26",
+   0
+  ],
+  [
+   "c2-p28",
+   2
+  ],
+  [
+   "c10-p37",
+   5
+  ],
+  [
+   "c8-p27",
+   0
+  ],
+  [
+   "c3-p7",
+   0
+  ],
+  [
+   "c8-p44",
+   0
+  ],
+  [
+   "c3-p17",
+   2
+  ],
+  [
+   "c7-p48",
+   0
+  ],
+  [
+   "c7-p29",
+   0
+  ],
+  [
+   "c7-p43",
+   1
+  ],
+  [
+   "c7-p28",
+   0
+  ],
+  [
+   "c7-p31",
+   0
+  ],
+  [
+   "c4-p27",
+   3
+  ],
+  [
+   "c10-p4",
+   1
+  ],
+  [
+   "c9-p5",
+   0
+  ],
+  [
+   "c10-p33",
+   4
+  ],
+  [
+   "c7-p8",
+   3
+  ],
+  [
+   "c9-p61",
+   2
+  ],
+  [
+   "c10-p34",
+   2
+  ],
+  [
+   "c3-p26",
+   0
+  ],
+  [
+   "c6-p12",
+   1
+  ],
+  [
+   "c6-p11",
+   0
+  ],
+  [
+   "c8-p54",
+   0
+  ],
+  [
+   "c9-p9",
+   1
+  ],
+  [
+   "c10-p40",
+   2
+  ],
+  [
+   "c8-p50",
+   3
+  ],
+  [
+   "c9-p12",
+   2
+  ],
+  [
+   "c9-p47",
+   0
+  ],
+  [
+   "c4-p6",
+   3
+  ],
+  [
+   "c9-p35",
+   2
+  ],
+  [
+   "c10-p6",
+   1
+  ],
+  [
+   "c6-p19",
+   1
+  ],
+  [
+   "c8-p19",
+   0
+  ],
+  [
+   "c10-p13",
+   0
+  ],
+  [
+   "c8-p6",
+   3
+  ],
+  [
+   "c8-p5",
+   1
+  ],
+  [
+   "c3-p25",
+   0
+  ],
+  [
+   "c9-p4",
+   2
+  ],
+  [
+   "c7-p15",
+   2
+  ],
+  [
+   "c6-p4",
+   0
+  ],
+  [
+   "c2-p38",
+   1
+  ],
+  [
+   "c8-p45",
+   0
+  ],
+  [
+   "c10-p9",
+   1
+  ],
+  [
+   "c10-p37",
+   0
+  ],
+  [
+   "c10-p8",
+   0
+  ],
+  [
+   "c9-p55",
+   0
+  ],
+  [
+   "c2-p13",
+   0
+  ],
+  [
+   "c8-p46",
+   0
+  ],
+  [
+   "c10-p29",
+   2
+  ],
+  [
+   "c5-p4",
+   1
+  ],
+  [
+   "c4-p28",
+   2
+  ],
+  [
+   "c7-p47",
+   0
+  ],
+  [
+   "c9-p56",
+   0
+  ],
+  [
+   "c6-p9",
+   1
+  ],
+  [
+   "c5-p18",
+   1
+  ],
+  [
+   "c7-p26",
+   1
+  ],
+  [
+   "c2-p8",
+   0
+  ],
+  [
+   "c9-p37",
+   1
+  ],
+  [
+   "c6-p23",
+   2
+  ],
+  [
+   "c11-p3",
+   0
+  ],
+  [
+   "c9-p27",
+   0
+  ],
+  [
+   "c10-p25",
+   1
+  ],
+  [
+   "c1-p47",
+   0
+  ],
+  [
+   "c10-p28",
+   2
+  ],
+  [
+   "c8-p17",
+   0
+  ],
+  [
+   "c2-p30",
+   2
+  ],
+  [
+   "c9-p48",
+   0
+  ],
+  [
+   "c3-p25",
+   4
+  ],
+  [
+   "c9-p15",
+   1
+  ],
+  [
+   "c5-p16",
+   0
+  ],
+  [
+   "c3-p19",
+   3
+  ],
+  [
+   "c4-p10",
+   2
+  ],
+  [
+   "c9-p44",
+   3
+  ],
+  [
+   "c7-p43",
+   0
+  ],
+  [
+   "c11-p4",
+   1
+  ],
+  [
+   "c4-p27",
+   2
+  ],
+  [
+   "c10-p15",
+   1
+  ],
+  [
+   "c9-p6",
+   2
+  ],
+  [
+   "c9-p61",
+   1
+  ],
+  [
+   "c10-p34",
+   1
+  ],
+  [
+   "c6-p12",
+   0
+  ],
+  [
+   "c9-p9",
+   0
+  ],
+  [
+   "c9-p12",
+   1
+  ],
+  [
+   "c4-p6",
+   2
+  ],
+  [
+   "c9-p35",
+   1
+  ],
+  [
+   "c10-p6",
+   0
+  ],
+  [
+   "c10-p26",
+   1
+  ],
+  [
+   "c6-p19",
+   0
+  ],
+  [
+   "c11-p3",
+   4
+  ],
+  [
+   "c4-p4",
+   0
+  ],
+  [
+   "c11-p6",
+   0
+  ],
+  [
+   "c4-p25",
+   4
+  ],
+  [
+   "c8-p12",
+   0
+  ],
+  [
+   "c8-p5",
+   0
+  ],
+  [
+   "c9-p18",
+   0
+  ],
+  [
+   "c6-p25",
+   3
+  ],
+  [
+   "c9-p4",
+   1
+  ],
+  [
+   "c18-p6",
+   2
+  ],
+  [
+   "c7-p15",
+   1
+  ],
+  [
+   "c4-p29",
+   5
+  ],
+  [
+   "c2-p38",
+   0
+  ],
+  [
+   "c5-p16",
+   4
+  ],
+  [
+   "c7-p14",
+   1
+  ],
+  [
+   "c1-p50",
+   0
+  ],
+  [
+   "c10-p9",
+   0
+  ],
+  [
+   "c7-p36",
+   0
+  ],
+  [
+   "c9-p23",
+   3
+  ],
+  [
+   "c2-p20",
+   1
+  ],
+  [
+   "c8-p35",
+   2
+  ],
+  [
+   "c10-p29",
+   1
+  ],
+  [
+   "c7-p42",
+   0
+  ],
+  [
+   "c8-p29",
+   1
+  ],
+  [
+   "c7-p3",
+   4
+  ],
+  [
+   "c5-p4",
+   0
+  ],
+  [
+   "c4-p28",
+   1
+  ],
+  [
+   "c8-p51",
+   0
+  ],
+  [
+   "c6-p11",
+   3
+  ],
+  [
+   "c5-p18",
+   0
+  ],
+  [
+   "c2-p37",
+   0
+  ],
+  [
+   "c7-p45",
+   0
+  ],
+  [
+   "c9-p37",
+   0
+  ],
+  [
+   "c6-p23",
+   1
+  ],
+  [
+   "c10-p31",
+   4
+  ],
+  [
+   "c8-p40",
+   2
+  ],
+  [
+   "c9-p41",
+   0
+  ],
+  [
+   "c10-p25",
+   0
+  ],
+  [
+   "c3-p27",
+   0
+  ],
+  [
+   "c4-p25",
+   8
+  ],
+  [
+   "c2-p30",
+   1
+  ],
+  [
+   "c4-p3",
+   2
+  ],
+  [
+   "c3-p25",
+   3
+  ],
+  [
+   "c3-p3",
+   3
+  ],
+  [
+   "c4-p26",
+   2
+  ],
+  [
+   "c6-p3",
+   2
+  ],
+  [
+   "c4-p29",
+   0
+  ],
+  [
+   "c9-p15",
+   0
+  ],
+  [
+   "c1-p43",
+   0
+  ],
+  [
+   "c2-p38",
+   4
+  ],
+  [
+   "c6-p18",
+   1
+  ],
+  [
+   "c7-p14",
+   5
+  ],
+  [
+   "c6-p14",
+   0
+  ],
+  [
+   "c7-p27",
+   1
+  ],
+  [
+   "c4-p10",
+   1
+  ],
+  [
+   "c7-p51",
+   3
+  ],
+  [
+   "c8-p41",
+   0
+  ],
+  [
+   "c8-p47",
+   1
+  ],
+  [
+   "c9-p44",
+   2
+  ],
+  [
+   "c60-p15",
+   0
+  ],
+  [
+   "c10-p9",
+   4
+  ],
+  [
+   "c10-p5",
+   3
+  ],
+  [
+   "c2-p19",
+   1
+  ],
+  [
+   "c10-p15",
+   0
+  ],
+  [
+   "c10-p29",
+   5
+  ],
+  [
+   "c9-p6",
+   1
+  ],
+  [
+   "c4-p18",
+   2
+  ],
+  [
+   "c8-p51",
+   4
+  ],
+  [
+   "c5-p6",
+   0
+  ],
+  [
+   "c7-p7",
+   0
+  ],
+  [
+   "c9-p12",
+   0
+  ],
+  [
+   "c4-p6",
+   1
+  ],
+  [
+   "c10-p26",
+   0
+  ],
+  [
+   "c4-p23",
+   0
+  ],
+  [
+   "c4-p25",
+   3
+  ],
+  [
+   "c6-p10",
+   0
+  ],
+  [
+   "c8-p17",
+   3
+  ],
+  [
+   "c9-p19",
+   0
+  ],
+  [
+   "c7-p23",
+   0
+  ],
+  [
+   "c4-p3",
+   6
+  ],
+  [
+   "c3-p4",
+   0
+  ],
+  [
+   "c7-p4",
+   4
+  ],
+  [
+   "c9-p43",
+   0
+  ],
+  [
+   "c6-p25",
+   2
+  ],
+  [
+   "c9-p4",
+   0
+  ],
+  [
+   "c7-p15",
+   0
+  ],
+  [
+   "c50-p54",
+   7
+  ],
+  [
+   "c4-p29",
+   4
+  ],
+  [
+   "c5-p16",
+   3
+  ],
+  [
+   "c7-p14",
+   0
+  ],
+  [
+   "c3-p20",
+   0
+  ],
+  [
+   "c5-p5",
+   1
+  ],
+  [
+   "c8-p35",
+   1
+  ],
+  [
+   "c10-p29",
+   0
+  ],
+  [
+   "c7-p3",
+   3
+  ],
+  [
+   "c4-p28",
+   0
+  ],
+  [
+   "c8-p39",
+   0
+  ],
+  [
+   "c2-p7",
+   0
+  ],
+  [
+   "c10-p23",
+   0
+  ],
+  [
+   "c5-p8",
+   0
+  ],
+  [
+   "c3-p12",
+   1
+  ],
+  [
+   "c6-p23",
+   0
+  ],
+  [
+   "c10-p31",
+   3
+  ],
+  [
+   "c8-p40",
+   1
+  ],
+  [
+   "c5-p7",
+   5
+  ],
+  [
+   "c9-p7",
+   2
+  ],
+  [
+   "c2-p5",
+   0
+  ],
+  [
+   "c4-p25",
+   7
+  ],
+  [
+   "c4-p3",
+   1
+  ],
+  [
+   "c3-p3",
+   2
+  ],
+  [
+   "c9-p20",
+   0
+  ],
+  [
+   "c8-p55",
+   0
+  ],
+  [
+   "c4-p15",
+   0
+  ],
+  [
+   "c4-p26",
+   1
+  ],
+  [
+   "c6-p3",
+   1
+  ],
+  [
+   "c6-p18",
+   0
+  ],
+  [
+   "c10-p41",
+   0
+  ],
+  [
+   "c7-p14",
+   4
+  ],
+  [
+   "c8-p31",
+   0
+  ],
+  [
+   "c7-p27",
+   0
+  ],
+  [
+   "c7-p51",
+   2
+  ],
+  [
+   "c2-p16",
+   0
+  ],
+  [
+   "c2-p32",
+   2
+  ],
+  [
+   "c9-p52",
+   0
+  ],
+  [
+   "c7-p56",
+   1
+  ],
+  [
+   "c10-p5",
+   2
+  ],
+  [
+   "c2-p19",
+   0
+  ],
+  [
+   "c9-p31",
+   1
+  ],
+  [
+   "c10-p17",
+   1
+  ],
+  [
+   "c7-p30",
+   2
+  ],
+  [
+   "c4-p18",
+   1
+  ],
+  [
+   "c8-p51",
+   3
+  ],
+  [
+   "c6-p17",
+   0
+  ],
+  [
+   "c5-p7",
+   0
+  ],
+  [
+   "c4-p12",
+   4
+  ],
+  [
+   "c8-p20",
+   3
+  ],
+  [
+   "c2-p24",
+   1
+  ],
+  [
+   "c3-p27",
+   3
+  ],
+  [
+   "c4-p3",
+   5
+  ],
+  [
+   "c9-p42",
+   0
+  ],
+  [
+   "c7-p4",
+   3
+  ],
+  [
+   "c8-p13",
+   1
+  ],
+  [
+   "c6-p3",
+   5
+  ],
+  [
+   "c4-p24",
+   0
+  ],
+  [
+   "c4-p24",
+   9
+  ],
+  [
+   "c9-p30",
+   0
+  ],
+  [
+   "c10-p22",
+   1
+  ],
+  [
+   "c3-p11",
+   0
+  ],
+  [
+   "c9-p21",
+   0
+  ],
+  [
+   "c2-p33",
+   2
+  ],
+  [
+   "c3-p21",
+   0
+  ],
+  [
+   "c7-p3",
+   2
+  ],
+  [
+   "c7-p13",
+   1
+  ],
+  [
+   "c9-p13",
+   0
+  ],
+  [
+   "c10-p3",
+   1
+  ],
+  [
+   "c10-p24",
+   1
+  ],
+  [
+   "c6-p24",
+   0
+  ],
+  [
+   "c10-p20",
+   0
+  ],
+  [
+   "c7-p52",
+   2
+  ],
+  [
+   "c7-p53",
+   1
+  ],
+  [
+   "c3-p12",
+   0
+  ],
+  [
+   "c2-p18",
+   2
+  ],
+  [
+   "c2-p29",
+   1
+  ],
+  [
+   "c3-p29",
+   0
+  ],
+  [
+   "c5-p7",
+   4
+  ],
+  [
+   "c6-p16",
+   2
+  ],
+  [
+   "c9-p7",
+   1
+  ],
+  [
+   "c7-p35",
+   0
+  ],
+  [
+   "c7-p55",
+   1
+  ],
+  [
+   "c8-p16",
+   1
+  ],
+  [
+   "c4-p3",
+   0
+  ],
+  [
+   "c9-p33",
+   0
+  ],
+  [
+   "c3-p8",
+   0
+  ],
+  [
+   "c8-p11",
+   0
+  ],
+  [
+   "c10-p38",
+   2
+  ],
+  [
+   "c4-p24",
+   4
+  ],
+  [
+   "c2-p22",
+   1
+  ],
+  [
+   "c5-p13",
+   3
+  ],
+  [
+   "c2-p32",
+   1
+  ],
+  [
+   "c7-p56",
+   0
+  ],
+  [
+   "c10-p5",
+   1
+  ],
+  [
+   "c10-p17",
+   0
+  ],
+  [
+   "c9-p31",
+   0
+  ],
+  [
+   "c7-p30",
+   1
+  ],
+  [
+   "c6-p6",
+   1
+  ],
+  [
+   "c7-p10",
+   1
+  ],
+  [
+   "c4-p12",
+   3
+  ],
+  [
+   "c5-p11",
+   1
+  ],
+  [
+   "c5-p7",
+   8
+  ],
+  [
+   "c9-p49",
+   0
+  ],
+  [
+   "c5-p9",
+   0
+  ],
+  [
+   "c8-p20",
+   2
+  ],
+  [
+   "c2-p24",
+   0
+  ],
+  [
+   "c7-p16",
+   0
+  ],
+  [
+   "c7-p4",
+   2
+  ],
+  [
+   "c8-p13",
+   0
+  ],
+  [
+   "c9-p3",
+   3
+  ],
+  [
+   "c3-p24",
+   0
+  ],
+  [
+   "c4-p11",
+   1
+  ],
+  [
+   "c7-p9",
+   2
+  ],
+  [
+   "c4-p24",
+   8
+  ],
+  [
+   "c11-p13",
+   0
+  ],
+  [
+   "c4-p22",
+   1
+  ],
+  [
+   "c10-p33",
+   8
+  ],
+  [
+   "c2-p33",
+   1
+  ],
+  [
+   "c11-p10",
+   0
+  ],
+  [
+   "c5-p14",
+   1
+  ],
+  [
+   "c3-p15",
+   0
+  ],
+  [
+   "c10-p3",
+   0
+  ],
+  [
+   "c10-p24",
+   0
+  ],
+  [
+   "c3-p9",
+   0
+  ],
+  [
+   "c6-p28",
+   0
+  ],
+  [
+   "c7-p52",
+   1
+  ],
+  [
+   "c3-p5",
+   0
+  ],
+  [
+   "c8-p37",
+   1
+  ],
+  [
+   "c3-p23",
+   2
+  ],
+  [
+   "c5-p17",
+   0
+  ],
+  [
+   "c2-p18",
+   1
+  ],
+  [
+   "c5-p7",
+   3
+  ],
+  [
+   "c6-p16",
+   1
+  ],
+  [
+   "c8-p34",
+   1
+  ],
+  [
+   "c9-p7",
+   0
+  ],
+  [
+   "c5-p11",
+   5
+  ],
+  [
+   "c8-p14",
+   2
+  ],
+  [
+   "c7-p55",
+   0
+  ],
+  [
+   "c9-p51",
+   0
+  ],
+  [
+   "c11-p5",
+   0
+  ],
+  [
+   "c2-p28",
+   1
+  ],
+  [
+   "c10-p37",
+   4
+  ],
+  [
+   "c3-p17",
+   1
+  ],
+  [
+   "c10-p38",
+   1
+  ],
+  [
+   "c4-p24",
+   3
+  ],
+  [
+   "c2-p22",
+   0
+  ],
+  [
+   "c5-p13",
+   2
+  ],
+  [
+   "c10-p36",
+   2
+  ],
+  [
+   "c10-p4",
+   0
+  ],
+  [
+   "c8-p43",
+   0
+  ],
+  [
+   "c7-p25",
+   1
+  ],
+  [
+   "c7-p8",
+   2
+  ],
+  [
+   "c7-p41",
+   0
+  ],
+  [
+   "c7-p32",
+   1
+  ],
+  [
+   "c8-p28",
+   0
+  ],
+  [
+   "c10-p33",
+   3
+  ],
+  [
+   "c10-p40",
+   1
+  ],
+  [
+   "c8-p50",
+   2
+  ],
+  [
+   "c9-p60",
+   0
+  ],
+  [
+   "c7-p12",
+   3
+  ],
+  [
+   "c6-p6",
+   0
+  ],
+  [
+   "c8-p6",
+   2
+  ],
+  [
+   "c4-p5",
+   2
+  ],
+  [
+   "c2-p15",
+   0
+  ],
+  [
+   "c4-p12",
+   2
+  ],
+  [
+   "c5-p11",
+   0
+  ],
+  [
+   "c8-p33",
+   0
+  ],
+  [
+   "c6-p21",
+   0
+  ],
+  [
+   "c8-p22",
+   0
+  ],
+  [
+   "c3-p18",
+   1
+  ],
+  [
+   "c9-p16",
+   1
+  ],
+  [
+   "c9-p3",
+   2
+  ],
+  [
+   "c3-p28",
+   0
+  ],
+  [
+   "c4-p11",
+   0
+  ],
+  [
+   "c7-p9",
+   1
+  ],
+  [
+   "c9-p38",
+   0
+  ],
+  [
+   "c8-p49",
+   0
+  ],
+  [
+   "c9-p57",
+   1
+  ],
+  [
+   "c4-p22",
+   0
+  ],
+  [
+   "c10-p33",
+   7
+  ],
+  [
+   "c1-p40",
+   0
+  ],
+  [
+   "c6-p9",
+   0
+  ],
+  [
+   "c10-p32",
+   0
+  ],
+  [
+   "c8-p54",
+   3
+  ],
+  [
+   "c7-p58",
+   0
+  ],
+  [
+   "c5-p14",
+   0
+  ],
+  [
+   "c5-p3",
+   0
+  ],
+  [
+   "c7-p26",
+   0
+  ],
+  [
+   "c1-p51",
+   0
+  ],
+  [
+   "c10-p28",
+   1
+  ],
+  [
+   "c11-p7",
+   0
+  ],
+  [
+   "c8-p37",
+   0
+  ],
+  [
+   "c8-p34",
+   0
+  ],
+  [
+   "c10-p27",
+   1
+  ],
+  [
+   "c11-p9",
+   2
+  ],
+  [
+   "c2-p25",
+   0
+  ],
+  [
+   "c7-p5",
+   1
+  ],
+  [
+   "c8-p45",
+   3
+  ],
+  [
+   "c3-p19",
+   2
+  ],
+  [
+   "c7-p54",
+   0
+  ],
+  [
+   "c9-p45",
+   0
+  ],
+  [
+   "c2-p28",
+   0
+  ],
+  [
+   "c10-p37",
+   3
+  ],
+  [
+   "c10-p39",
+   1
+  ],
+  [
+   "c3-p17",
+   0
+  ],
+  [
+   "c5-p15",
+   2
+  ],
+  [
+   "c11-p4",
+   0
+  ],
+  [
+   "c60-p45",
+   4
+  ],
+  [
+   "c10-p38",
+   0
+  ],
+  [
+   "c11-p12",
+   0
+  ],
+  [
+   "c8-p15",
+   0
+  ],
+  [
+   "c5-p13",
+   1
+  ],
+  [
+   "c7-p9",
+   5
+  ],
+  [
+   "c4-p27",
+   1
+  ],
+  [
+   "c10-p33",
+   2
+  ],
+  [
+   "c10-p36",
+   1
+  ],
+  [
+   "c7-p25",
+   0
+  ],
+  [
+   "c7-p8",
+   1
+  ],
+  [
+   "c9-p46",
+   1
+  ],
+  [
+   "c7-p32",
+   0
+  ],
+  [
+   "c9-p61",
+   0
+  ],
+  [
+   "c10-p34",
+   0
+  ],
+  [
+   "c9-p29",
+   0
+  ],
+  [
+   "c10-p40",
+   0
+  ],
+  [
+   "c8-p50",
+   1
+  ],
+  [
+   "c9-p35",
+   0
+  ],
+  [
+   "c8-p8",
+   1
+  ],
+  [
+   "c9-p17",
+   0
+  ],
+  [
+   "c7-p34",
+   1
+  ],
+  [
+   "c7-p12",
+   2
+  ],
+  [
+   "c8-p42",
+   1
+  ],
+  [
+   "c11-p3",
+   3
+  ],
+  [
+   "c8-p6",
+   1
+  ],
+  [
+   "c8-p23",
+   0
+  ],
+  [
+   "c8-p21",
+   0
+  ],
+  [
+   "c5-p12",
+   1
+  ],
+  [
+   "c5-p17",
+   3
+  ],
+  [
+   "c7-p24",
+   0
+  ],
+  [
+   "c9-p23",
+   2
+  ],
+  [
+   "c2-p21",
+   0
+  ],
+  [
+   "c3-p18",
+   0
+  ],
+  [
+   "c9-p3",
+   1
+  ],
+  [
+   "c2-p20",
+   0
+  ],
+  [
+   "c3-p7",
+   2
+  ],
+  [
+   "c7-p57",
+   1
+  ],
+  [
+   "c8-p29",
+   0
+  ],
+  [
+   "c9-p57",
+   0
+  ],
+  [
+   "c10-p33",
+   6
+  ],
+  [
+   "c8-p18",
+   0
+  ],
+  [
+   "c9-p5",
+   2
+  ],
+  [
+   "c9-p61",
+   4
+  ],
+  [
+   "c2-p23",
+   1
+  ],
+  [
+   "c10-p4",
+   3
+  ],
+  [
+   "c7-p50",
+   0
+  ],
+  [
+   "c6-p11",
+   2
+  ],
+  [
+   "c8-p54",
+   2
+  ],
+  [
+   "c8-p50",
+   5
+  ],
+  [
+   "c9-p26",
+   0
+  ],
+  [
+   "c10-p6",
+   3
+  ],
+  [
+   "c10-p28",
+   0
+  ],
+  [
+   "c9-p50",
+   0
+  ],
+  [
+   "c2-p30",
+   0
+  ],
+  [
+   "c3-p25",
+   2
+  ],
+  [
+   "c6-p8",
+   1
+  ],
+  [
+   "c6-p4",
+   2
+  ],
+  [
+   "c7-p44",
+   1
+  ],
+  [
+   "c11-p9",
+   1
+  ],
+  [
+   "c2-p38",
+   3
+  ],
+  [
+   "c5-p16",
+   7
+  ],
+  [
+   "c7-p5",
+   0
+  ],
+  [
+   "c3-p19",
+   1
+  ],
+  [
+   "c3-p16",
+   0
+  ],
+  [
+   "c8-p45",
+   2
+  ],
+  [
+   "c10-p9",
+   3
+  ],
+  [
+   "c4-p10",
+   0
+  ],
+  [
+   "c8-p47",
+   0
+  ],
+  [
+   "c10-p37",
+   2
+  ],
+  [
+   "c7-p21",
+   0
+  ],
+  [
+   "c5-p15",
+   1
+  ],
+  [
+   "c9-p44",
+   1
+  ],
+  [
+   "c10-p39",
+   0
+  ],
+  [
+   "c4-p27",
+   0
+  ],
+  [
+   "c7-p42",
+   3
+  ],
+  [
+   "c10-p29",
+   4
+  ],
+  [
+   "c3-p6",
+   0
+  ],
+  [
+   "c9-p6",
+   0
+  ],
+  [
+   "c9-p46",
+   0
+  ],
+  [
+   "c2-p3",
+   0
+  ],
+  [
+   "c3-p10",
+   2
+  ],
+  [
+   "c8-p50",
+   0
+  ],
+  [
+   "c7-p26",
+   3
+  ],
+  [
+   "c4-p6",
+   0
+  ],
+  [
+   "c8-p8",
+   0
+  ],
+  [
+   "c7-p34",
+   0
+  ],
+  [
+   "c8-p42",
+   0
+  ],
+  [
+   "c11-p3",
+   2
+  ],
+  [
+   "c7-p6",
+   0
+  ],
+  [
+   "c3-p14",
+   0
+  ],
+  [
+   "c4-p25",
+   2
+  ],
+  [
+   "c8-p17",
+   2
+  ],
+  [
+   "c9-p48",
+   2
+  ],
+  [
+   "c6-p25",
+   1
+  ],
+  [
+   "c7-p18",
+   1
+  ],
+  [
+   "c11-p8",
+   1
+  ],
+  [
+   "c4-p29",
+   3
+  ],
+  [
+   "c5-p16",
+   2
+  ],
+  [
+   "c10-p19",
+   1
+  ],
+  [
+   "c8-p36",
+   0
+  ],
+  [
+   "c5-p5",
+   0
+  ],
+  [
+   "c7-p33",
+   0
+  ],
+  [
+   "c9-p23",
+   1
+  ],
+  [
+   "c9-p53",
+   0
+  ],
+  [
+   "c7-p48",
+   1
+  ],
+  [
+   "c7-p57",
+   0
+  ],
+  [
+   "c8-p35",
+   0
+  ],
+  [
+   "c7-p20",
+   0
+  ],
+  [
+   "c8-p25",
+   0
+  ],
+  [
+   "c7-p38",
+   0
+  ],
+  [
+   "c4-p27",
+   4
+  ],
+  [
+   "c6-p11",
+   1
+  ],
+  [
+   "c9-p59",
+   1
+  ],
+  [
+   "c9-p9",
+   2
+  ],
+  [
+   "c4-p14",
+   2
+  ],
+  [
+   "c55-p32",
+   0
+  ],
+  [
+   "c4-p6",
+   4
+  ],
+  [
+   "c1-p54",
+   0
+  ],
+  [
+   "c10-p6",
+   2
+  ],
+  [
+   "c10-p31",
+   2
+  ],
+  [
+   "c6-p19",
+   2
+  ],
+  [
+   "c8-p40",
+   0
+  ],
+  [
+   "c9-p54",
+   1
+  ],
+  [
+   "c1-p52",
+   0
+  ],
+  [
+   "c2-p17",
+   0
+  ],
+  [
+   "c4-p25",
+   6
+  ],
+  [
+   "c8-p5",
+   2
+  ],
+  [
+   "c3-p25",
+   1
+  ],
+  [
+   "c8-p24",
+   0
+  ],
+  [
+   "c3-p3",
+   1
+  ],
+  [
+   "c4-p26",
+   0
+  ],
+  [
+   "c10-p30",
+   0
+  ],
+  [
+   "c6-p3",
+   0
+  ],
+  [
+   "c9-p4",
+   3
+  ],
+  [
+   "c6-p8",
+   0
+  ],
+  [
+   "c6-p4",
+   1
+  ],
+  [
+   "c7-p44",
+   0
+  ],
+  [
+   "c2-p38",
+   2
+  ],
+  [
+   "c5-p16",
+   6
+  ],
+  [
+   "c7-p14",
+   3
+  ],
+  [
+   "c3-p19",
+   0
+  ],
+  [
+   "c10-p18",
+   1
+  ],
+  [
+   "c7-p51",
+   1
+  ],
+  [
+   "c1-p53",
+   0
+  ],
+  [
+   "c10-p9",
+   2
+  ],
+  [
+   "c9-p44",
+   0
+  ],
+  [
+   "c6-p27",
+   0
+  ],
+  [
+   "c10-p35",
+   0
+  ],
+  [
+   "c10-p29",
+   3
+  ],
+  [
+   "c2-p36",
+   0
+  ],
+  [
+   "c7-p42",
+   2
+  ],
+  [
+   "c2-p14",
+   0
+  ],
+  [
+   "c10-p10",
+   1
+  ],
+  [
+   "c4-p8",
+   0
+  ],
+  [
+   "c4-p18",
+   0
+  ],
+  [
+   "c2-p2",
+   0
+  ],
+  [
+   "c8-p51",
+   2
+  ],
+  [
+   "c3-p10",
+   1
+  ],
+  [
+   "c9-p36",
+   0
+  ],
+  [
+   "c4-p20",
+   0
+  ],
+  [
+   "c8-p40",
+   4
+  ],
+  [
+   "c4-p25",
+   1
+  ],
+  [
+   "c6-p5",
+   0
+  ],
+  [
+   "c8-p17",
+   1
+  ],
+  [
+   "c3-p27",
+   2
+  ],
+  [
+   "c4-p3",
+   4
+  ],
+  [
+   "c6-p25",
+   0
+  ],
+  [
+   "c7-p18",
+   0
+  ],
+  [
+   "c4-p15",
+   3
+  ],
+  [
+   "c10-p14",
+   0
+  ],
+  [
+   "c6-p3",
+   4
+  ],
+  [
+   "c4-p29",
+   2
+  ],
+  [
+   "c5-p16",
+   1
+  ],
+  [
+   "c10-p22",
+   0
+  ],
+  [
+   "c9-p23",
+   0
+  ],
+  [
+   "c7-p3",
+   1
+  ],
+  [
+   "c7-p13",
+   0
+  ],
+  [
+   "c7-p22",
+   0
+  ],
+  [
+   "c9-p59",
+   0
+  ],
+  [
+   "c4-p17",
+   0
+  ],
+  [
+   "c4-p14",
+   1
+  ],
+  [
+   "c7-p53",
+   0
+  ],
+  [
+   "c2-p9",
+   0
+  ],
+  [
+   "c9-p25",
+   1
+  ],
+  [
+   "c10-p26",
+   2
+  ],
+  [
+   "c10-p31",
+   1
+  ],
+  [
+   "c2-p29",
+   0
+  ],
+  [
+   "c4-p23",
+   2
+  ],
+  [
+   "c9-p54",
+   0
+  ],
+  [
+   "c10-p7",
+   0
+  ],
+  [
+   "c8-p16",
+   0
+  ],
+  [
+   "c4-p25",
+   5
+  ],
+  [
+   "c8-p7",
+   0
+  ],
+  [
+   "c3-p3",
+   0
+  ],
+  [
+   "c6-p25",
+   4
+  ],
+  [
+   "c7-p11",
+   0
+  ],
+  [
+   "c8-p38",
+   0
+  ],
+  [
+   "c5-p16",
+   5
+  ],
+  [
+   "c7-p14",
+   2
+  ],
+  [
+   "c10-p18",
+   0
+  ],
+  [
+   "c7-p51",
+   0
+  ],
+  [
+   "c2-p34",
+   0
+  ],
+  [
+   "c2-p32",
+   0
+  ],
+  [
+   "c10-p5",
+   0
+  ],
+  [
+   "c7-p42",
+   1
+  ],
+  [
+   "c7-p40",
+   0
+  ],
+  [
+   "c7-p3",
+   5
+  ],
+  [
+   "c10-p10",
+   0
+  ],
+  [
+   "c7-p30",
+   0
+  ],
+  [
+   "c8-p3",
+   1
+  ],
+  [
+   "c8-p51",
+   1
+  ],
+  [
+   "c3-p10",
+   0
+  ],
+  [
+   "c7-p10",
+   0
+  ],
+  [
+   "c9-p24",
+   0
+  ],
+  [
+   "c10-p31",
+   5
+  ],
+  [
+   "c8-p40",
+   3
+  ],
+  [
+   "c5-p7",
+   7
+  ],
+  [
+   "c14-p6",
+   0
+  ],
+  [
+   "c4-p25",
+   0
+  ],
+  [
+   "c9-p7",
+   4
+  ],
+  [
+   "c8-p10",
+   1
+  ],
+  [
+   "c8-p20",
+   1
+  ],
+  [
+   "c3-p27",
+   1
+  ],
+  [
+   "c4-p3",
+   3
+  ],
+  [
+   "c7-p4",
+   1
+  ],
+  [
+   "c9-p22",
+   0
+  ],
+  [
+   "c8-p55",
+   2
+  ],
+  [
+   "c4-p15",
+   2
+  ],
+  [
+   "c6-p3",
+   3
+  ],
+  [
+   "c8-p26",
+   0
+  ],
+  [
+   "c4-p29",
+   1
+  ],
+  [
+   "c4-p24",
+   7
+  ],
+  [
+   "c8-p41",
+   1
+  ],
+  [
+   "c2-p33",
+   0
+  ],
+  [
+   "c11-p11",
+   0
+  ],
+  [
+   "c7-p3",
+   0
+  ],
+  [
+   "c8-p9",
+   0
+  ],
+  [
+   "c3-p13",
+   0
+  ],
+  [
+   "c5-p6",
+   1
+  ],
+  [
+   "c4-p14",
+   0
+  ],
+  [
+   "c6-p22",
+   0
+  ],
+  [
+   "c4-p13",
+   0
+  ],
+  [
+   "c7-p52",
+   0
+  ],
+  [
+   "c9-p25",
+   0
+  ],
+  [
+   "c3-p23",
+   1
+  ],
+  [
+   "c10-p31",
+   0
+  ],
+  [
+   "c2-p18",
+   0
+  ],
+  [
+   "c4-p23",
+   1
+  ],
+  [
+   "c5-p7",
+   2
+  ],
+  [
+   "c6-p16",
+   0
+  ],
+  [
+   "c4-p12",
+   6
+  ],
+  [
+   "c5-p11",
+   4
+  ],
+  [
+   "c8-p14",
+   1
+  ],
+  [
+   "c5-p9",
+   3
+  ],
+  [
+   "c6-p10",
+   1
+  ],
+  [
+   "c7-p4",
+   5
+  ],
+  [
+   "c9-p43",
+   1
+  ],
+  [
+   "c4-p24",
+   2
+  ],
+  [
+   "c11-p14",
+   0
+  ],
+  [
+   "c8-p3",
+   0
+  ],
+  [
+   "c10-p3",
+   3
+  ],
+  [
+   "c4-p5",
+   1
+  ],
+  [
+   "c10-p23",
+   1
+  ],
+  [
+   "c6-p20",
+   0
+  ],
+  [
+   "c10-p16",
+   0
+  ],
+  [
+   "c7-p39",
+   0
+  ],
+  [
+   "c4-p12",
+   1
+  ],
+  [
+   "c5-p7",
+   6
+  ],
+  [
+   "c9-p7",
+   3
+  ],
+  [
+   "c8-p10",
+   0
+  ],
+  [
+   "c2-p35",
+   0
+  ],
+  [
+   "c1-p123",
+   0
+  ],
+  [
+   "c7-p55",
+   3
+  ],
+  [
+   "c8-p20",
+   0
+  ],
+  [
+   "c7-p4",
+   0
+  ],
+  [
+   "c2-p27",
+   0
+  ],
+  [
+   "c9-p16",
+   0
+  ],
+  [
+   "c8-p55",
+   1
+  ],
+  [
+   "c4-p15",
+   1
+  ],
+  [
+   "c1-p132",
+   0
+  ],
+  [
+   "c7-p9",
+   0
+  ],
+  [
+   "c4-p24",
+   6
+  ],
+  [
+   "c9-p32",
+   0
+  ],
+  [
+   "c10-p21",
+   1
+  ],
+  [
+   "c9-p52",
+   1
+  ],
+  [
+   "c7-p56",
+   2
+  ],
+  [
+   "c9-p47",
+   2
+  ],
+  [
+   "c4-p16",
+   1
+  ],
+  [
+   "c5-p10",
+   0
+  ],
+  [
+   "c9-p40",
+   0
+  ],
+  [
+   "c8-p53",
+   0
+  ],
+  [
+   "c7-p17",
+   0
+  ],
+  [
+   "c3-p23",
+   0
+  ],
+  [
+   "c5-p7",
+   1
+  ],
+  [
+   "c10-p27",
+   0
+  ],
+  [
+   "c4-p12",
+   5
+  ],
+  [
+   "c5-p11",
+   3
+  ],
+  [
+   "c8-p14",
+   0
+  ],
+  [
+   "c5-p9",
+   2
+  ],
+  [
+   "c2-p24",
+   2
+  ],
+  [
+   "c9-p34",
+   0
+  ],
+  [
+   "c1-p44",
+   0
+  ],
+  [
+   "c11-p15",
+   0
+  ]
+ ]
+}
