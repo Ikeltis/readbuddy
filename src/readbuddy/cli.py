@@ -136,8 +136,12 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     judge = make_judge(jev, data / 'llm-cache') if not a.no_long else None
     slug = book_slug(a.epub, book.title)
     out = Path(a.out) if a.out else Path('out') / slug
-    res = run(prep, out, out / 'book.json', chosen_ids, llm, dic, slug=slug, workers=settings.max_workers,
-              merge=False, log=lambda s: print(s, file=sys.stderr), long=not a.no_long, judge=judge)
+    try:
+        res = run(prep, out, out / 'book.json', chosen_ids, llm, dic, slug=slug, workers=settings.max_workers,
+                  merge=False, log=lambda s: print(s, file=sys.stderr), long=not a.no_long, judge=judge)
+    finally:
+        if judge is not None:
+            judge.close()
     report = res.report
     u = usage_of(llm, judge)
     summary = {'seconds': res.seconds, 'usage': u.to_dict(), 'pending': report.pending,
@@ -202,8 +206,12 @@ def _long(a, data: Path, dic: Dictionary) -> int:
             return 0
     llm = make_llm(settings, data / 'llm-cache')
     judge = make_judge(jev, data / 'llm-cache')
-    res = run_long(prep, out, path, [ch.id for ch in todo], llm, dic, slug=stored.slug or out.name,
-                   workers=settings.max_workers, judge=judge, log=lambda s: print(s, file=sys.stderr))
+    try:
+        res = run_long(prep, out, path, [ch.id for ch in todo], llm, dic, slug=stored.slug or out.name,
+                       workers=settings.max_workers, judge=judge, log=lambda s: print(s, file=sys.stderr))
+    finally:
+        if judge is not None:
+            judge.close()
     u = usage_of(llm, judge)
     print(f'完成：{len(res.done)} 章，全书共标出长难句 {sum((res.book or stored).long_counts().values())} 句；用时 {res.seconds} 秒；'
           f'调用 {u.calls} 次（缓存命中 {u.cached}）；输入 {u.input_tokens:,} / 输出 {u.output_tokens:,} tokens；'

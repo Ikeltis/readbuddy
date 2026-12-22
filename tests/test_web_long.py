@@ -217,3 +217,24 @@ def test_pause_during_long_phase_of_translate_resumes_long(web):
     web.jobs.run_pending()
     m = meta(web)
     assert m['status'] == 'done' and m['long_counts'] == {'c1': 1, 'c3': 1}
+
+
+def test_jobs_close_jev_client(tmp_path, dic_path, monkeypatch):
+    import readbuddy.web.jobs as jobs
+    from readbuddy.jev import JevJudge
+    made = []
+
+    def fake_make_judge(settings, cache_dir):
+        ok = {'answers': {'worth': {'noul': 0.9}, 'level': {'score': 3.0}}, 'usage': {'input_tokens': 400}}
+        made.append(JevJudge(settings, None, transport=httpx.MockTransport(lambda req: httpx.Response(200, json=ok))))
+        return made[-1]
+    monkeypatch.setattr(jobs, 'make_judge', fake_make_judge)
+    web = client(tmp_path, dic_path, jev=JEV)
+    web.post(f'/api/books/{web.bid}/translate', json={'chapters': ['c1']})
+    web.jobs.run_pending()
+    web.post(f'/api/books/{web.bid}/translate', json={'chapters': ['c3'], 'long': False})
+    web.jobs.run_pending()
+    web.post(f'/api/books/{web.bid}/long')
+    web.jobs.run_pending()
+    assert meta(web)['long_counts'] == {'c1': 1, 'c3': 1}
+    assert len(made) == 2 and all(j.http.is_closed for j in made)

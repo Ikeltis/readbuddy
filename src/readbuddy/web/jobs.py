@@ -324,6 +324,8 @@ class JobQueue:
                 raise
             finally:
                 self._add_usage(bid, llm, judge)
+                if judge is not None:
+                    judge.close()
         finally:
             dic.close()
         meta = self.store.read_meta(bid)
@@ -377,6 +379,8 @@ class JobQueue:
                 raise
             finally:
                 self._add_usage(bid, llm, judge)
+                if judge is not None:
+                    judge.close()
         finally:
             dic.close()
         meta = self.store.read_meta(bid)

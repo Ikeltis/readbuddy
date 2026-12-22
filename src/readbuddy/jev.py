@@ -193,6 +193,16 @@ class JevJudge:
         with ThreadPoolExecutor(max_workers=min(JEV_WORKERS, len(sentences))) as ex:
             return list(ex.map(self.try_judge, sentences))
 
+    def close(self) -> None:
+        """关掉 HTTP 连接池（用完一次任务就关）。"""
+        self.http.close()
+
+    def __enter__(self) -> 'JevJudge':
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
     def take_notice(self) -> bool:
         """停用后第一次调用返回 True（进度信息里只提示一次）。"""
         with self._lock:
@@ -203,7 +213,7 @@ class JevJudge:
 
 
 def make_judge(settings: JevSettings, cache_dir, transport=None) -> JevJudge | None:
-    """没配置 Jev 时返回 None（完全不调用 Jev）。"""
+    """没配置 Jev 时返回 None（完全不调用 Jev）。用完要 close()（或用 with）。"""
     return JevJudge(settings, cache_dir, transport) if settings.enabled else None
 
 
@@ -211,7 +221,8 @@ def jev_ping(settings: JevSettings, transport=None) -> tuple[bool, str]:
     """测试 Jev 连接（不走缓存），返回（是否正常, 中文说明）。说明里只有模型名和主机名。"""
     t0 = time.time()
     try:
-        v = JevJudge(settings, None, transport).judge(PING_SENTENCE, use_cache=False)
+        with JevJudge(settings, None, transport) as j:
+            v = j.judge(PING_SENTENCE, use_cache=False)
     except JevError as e:
         return False, f'Jev 连接失败：{e}（{settings.model} @ {settings.host}）'
     return True, (f'Jev 连接正常：{settings.model} @ {settings.host}，{time.time() - t0:.1f} 秒'

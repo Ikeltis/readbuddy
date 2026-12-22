@@ -174,3 +174,27 @@ def test_total_usage_adds_up():
     t = total_usage(a, None, b)
     assert (t.calls, t.cached, t.input_tokens, t.cost) == (3, 1, 15, 0.75)
     assert (a.calls, b.calls) == (1, 2)                                 # 不改原来的
+
+
+def test_judge_closes_http_client():
+    with judge_with(lambda req: httpx.Response(200, json=ok_body())) as j:
+        j.judge('One.')
+    assert j.http.is_closed
+    j2 = judge_with(lambda req: httpx.Response(200, json=ok_body()))
+    j2.close()
+    assert j2.http.is_closed
+
+
+def test_ping_closes_http_client(monkeypatch):
+    import readbuddy.jev as jev
+    made = []
+    real = jev.JevJudge
+
+    class Spy(real):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            made.append(self)
+    monkeypatch.setattr(jev, 'JevJudge', Spy)
+    jev_ping(S, transport=httpx.MockTransport(lambda req: httpx.Response(200, json=ok_body())))
+    jev_ping(S, transport=httpx.MockTransport(lambda req: httpx.Response(401)))
+    assert len(made) == 2 and all(j.http.is_closed for j in made)
