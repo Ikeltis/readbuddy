@@ -332,3 +332,26 @@ def test_print_estimate_notes_unpriced_light_model(capsys):
     assert capsys.readouterr().err.rstrip().endswith('（不含轻量模型）')
     cli.print_estimate(estimate(book, LLMSettings(model_heavy='claude-sonnet-5-5', model_light='claude-haiku-5-5')))
     assert '不含轻量模型' not in capsys.readouterr().err
+
+
+def test_render_relevels_words(env, monkeypatch):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(responder))
+    out = tmp_path / 'out'
+    assert cli.main(['translate', str(epub), '-o', str(out), '--yes', '--chapters', '1']) == 0
+    book = Book.load(out / 'book.json')
+    book.chapters[0].paras[0].notes[0].level = 7                     # 按旧规则定的等级
+    book.save(out / 'book.json')
+    assert cli.main(['render', str(out / 'book.json')]) == 0
+    assert 'data-n="c1-p1-n0" data-lv="4"' in (out / 'c1.html').read_text('utf-8')   # 重新生成时按现在的规则重算
+
+
+def test_render_without_dictionary_still_renders(env, monkeypatch, capsys):
+    tmp_path, epub = env
+    monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(responder))
+    out = tmp_path / 'out'
+    assert cli.main(['translate', str(epub), '-o', str(out), '--yes', '--chapters', '1']) == 0
+    monkeypatch.setenv('READBUDDY_DATA', str(tmp_path / 'empty'))
+    (out / 'c1.html').unlink()
+    assert cli.main(['render', str(out / 'book.json')]) == 0
+    assert (out / 'c1.html').exists() and '没有词库' in capsys.readouterr().err

@@ -6,11 +6,13 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import sys
 from pathlib import Path
 
 from .cost import estimate, estimate_long, long_counts
 from .ecdict import Dictionary, fetch, fetch_cefrj
+from .enrich import relevel
 from .epub import EpubError
 from .jev import JevSettings, jev_ping, make_judge
 from .llm import LLMError, LLMSettings, make_llm
@@ -227,7 +229,8 @@ def _long(a, data: Path, dic: Dictionary) -> int:
     return 0
 
 
-def cmd_render(a) -> int:
+def cmd_render(a, data: Path) -> int:
+    """用 book.json 重新生成网页（不调用大模型）；和翻译、补做一样，先按现在的规则重算全书单词等级（enrich.relevel）。"""
     path = Path(a.book_json)
     try:
         book = Book.load(path)
@@ -236,6 +239,16 @@ def cmd_render(a) -> int:
         print(f'错误：book.json 无法读取：{msg[:300]}', file=sys.stderr)
         return 1
     out = Path(a.out) if a.out else path.parent
+    try:
+        dic = Dictionary(data / 'ecdict.db')
+    except (OSError, sqlite3.Error):            # 没有词库或打不开：照原样生成
+        print(f'提示：没有词库 {data / "ecdict.db"}，单词等级照 book.json 原样、没有按现在的规则重算；'
+              f'运行 python -m readbuddy fetch-dict 可以补上', file=sys.stderr)
+    else:
+        try:
+            relevel(book, dic)
+        finally:
+            dic.close()
     render_book(book, out, book.slug or slugify(out.name))
     print(f'网页：{out / "index.html"}', file=sys.stderr)
     return 0
@@ -293,7 +306,7 @@ def main(argv=None) -> int:
             fetch_cefrj(data)
             return 0
         if a.cmd == 'render':
-            return cmd_render(a)
+            return cmd_render(a, data)
         if a.cmd == 'ping':
             return cmd_ping()
         if a.cmd == 'serve':
