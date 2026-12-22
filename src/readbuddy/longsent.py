@@ -92,7 +92,12 @@ class Item:
 
     @property
     def id(self) -> str:
+        """给大模型看的句子编号（只在提示词和回答里用）。"""
         return f'{self.p.id}-s{self.c.sent}'
+
+    @property
+    def key(self) -> tuple[str, int]:
+        return self.p.id, self.c.sent
 
     @property
     def text(self) -> str:
@@ -163,8 +168,8 @@ class LongAnalyzer:
     def halted(self) -> bool:
         return self.stop is not None and self.stop.is_set()
 
-    def _ask(self, items: list[Item], explain: bool) -> dict[str, Analysis]:
-        """一批：问主模型，返回 {句子 id: 解析}（只含值得解析、且通过校验的）。拿不到合格回答时重问一次（不走缓存）。"""
+    def _ask(self, items: list[Item], explain: bool) -> dict[tuple[str, int], Analysis]:
+        """一批：问主模型，返回 {(段落 id, 句子下标): 解析}（只含值得解析、且通过校验的）。拿不到合格回答时重问一次（不走缓存）。"""
         system = SYSTEM_EXPLAIN if explain else SYSTEM_JUDGE
         content, key = build_long_prompt(items), build_long_prompt(items, with_zh=False)
         out = None
@@ -180,14 +185,14 @@ class LongAnalyzer:
         if not isinstance(out, LongOut):
             return {}
         by_id = {it.id: it for it in items}
-        found: dict[str, Analysis] = {}
+        found: dict[tuple[str, int], Analysis] = {}
         for o in out.items:
             it = by_id.get(_norm_id(o.id))
-            if it is None or it.id in found or not o.worth:     # 讲解时主模型也可以说「否」
+            if it is None or it.key in found or not o.worth:    # 讲解时主模型也可以说「否」
                 continue
             a = make_analysis(it, o)
             if a is not None:
-                found[it.id] = a
+                found[it.key] = a
         return found
 
     def analyze_chapter(self, ch: Chapter) -> bool:
@@ -206,15 +211,18 @@ class LongAnalyzer:
                 elif v.worth:
                     it.level = v.level
                     explain.append(it)
-        found: dict[str, Analysis] = {}
+        found: dict[tuple[str, int], Analysis] = {}
         for group, is_explain in ((explain, True), (rest, False)):
             for i in range(0, len(group), MAX_LONG_BATCH):
                 if self.halted():
                     return False
                 found.update(self._ask(group[i:i + MAX_LONG_BATCH], is_explain))
+        by_para: dict[str, list[Analysis]] = {}
+        for (pid, _), a in found.items():
+            by_para.setdefault(pid, []).append(a)
         for p in ch.paras:
             if p.kind == 'text':
-                p.analyses = sorted((a for k, a in found.items() if k.rsplit('-s', 1)[0] == p.id), key=lambda a: a.sent)
+                p.analyses = sorted(by_para.get(p.id, []), key=lambda a: a.sent)
         ch.long_done = True
         return True
 
