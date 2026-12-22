@@ -122,3 +122,11 @@ def test_long_command_reports_chapter_that_no_longer_matches(env, capsys):
     assert cli.main(['long', str(epub), '-o', str(out), '--yes']) == 0
     assert longs(out) == {'c1': 1}
     assert '第 3 章原文和已译版本对不上，跳过；请重新翻译这一章' in capsys.readouterr().err
+
+
+def test_long_command_checks_book_json_before_analysis(env, monkeypatch, capsys):
+    import readbuddy.pipeline as pipeline
+    tmp_path, epub, _ = env
+    monkeypatch.setattr(pipeline, 'analyze', NO_LLM)                         # 全书分析（spaCy，约 20 秒）不该跑
+    assert cli.main(['long', str(epub), '-o', str(tmp_path / 'none')]) == 1
+    assert '先用 translate 翻译，再补做长难句' in capsys.readouterr().err

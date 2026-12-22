@@ -171,12 +171,19 @@ def cmd_long(a, data: Path) -> int:
 
 def _long(a, data: Path, dic: Dictionary) -> int:
     """补做长难句：读 -o 目录（默认 out/<书名>）里的 book.json，只处理已翻译、还没做过长难句的章节。"""
-    prep = prepare(a.epub, data, dic)
+    where: list[Path] = []
+
+    def parsed(book: Book, has_list: bool) -> None:
+        """解析完、全书分析（约 20 秒）之前先查 book.json 在不在。"""
+        out = Path(a.out) if a.out else Path('out') / book_slug(a.epub, book.title)
+        if not (out / 'book.json').exists():
+            raise EpubError(f'没有 {out / "book.json"}：先用 translate 翻译，再补做长难句')
+        where.append(out)
+
+    prep = prepare(a.epub, data, dic, on_parsed=parsed)
     book = prep.book
-    out = Path(a.out) if a.out else Path('out') / book_slug(a.epub, book.title)
+    out = where[0]
     path = out / 'book.json'
-    if not path.exists():
-        raise EpubError(f'没有 {path}：先用 translate 翻译，再补做长难句')
     try:
         stored = Book.load(path)
     except (ValueError, OSError) as e:
