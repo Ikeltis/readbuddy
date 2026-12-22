@@ -216,9 +216,12 @@ WEB_TOC = [('Chapter I', 'text.xhtml#ch1'), ('Chapter II', 'text.xhtml#ch2'), ('
 
 
 def web_responder(tier, content, schema, use_cache):
-    """术语表、标题、正文都给出合格的回答（正文每段一个词条 universally）。"""
+    """术语表、标题、正文、长难句都给出合格的回答（正文每段一个词条 universally）。"""
     from readbuddy.glossary import NameOut, NamesOut, TitleOut, TitlesOut
+    from readbuddy.longsent import LongOut
     from readbuddy.translate import BatchOut, NoteOut, ParaOut
+    if schema is LongOut:
+        return long_answer(content)
     if schema is NamesOut:
         return NamesOut(items=[NameOut(term=t, is_name=True, zh='某名', note='')
                                for t in re.findall(r'^(.+?) ｜ \d+ ｜', content, re.M)])
@@ -227,3 +230,22 @@ def web_responder(tier, content, schema, use_cache):
     return BatchOut(paras=[ParaOut(id=i, zh=WEB_ZH, notes=[NoteOut(text='universally', lemma='universally',
                                                                    kind='word', gloss='普遍地')])
                            for i in IDS.findall(content)])
+
+
+# ---------- 长难句测试用：带一句真长难句的小书 + 假主模型的解析 ----------
+PRIDE_LONG = ('However little known the feelings or views of such a man may be on his first entering a neighbourhood, '
+              'this truth is so well fixed in the minds of the surrounding families, that he is considered as the '
+              'rightful property of some one or other of their daughters.')
+LONG_BODY = ('<h2 id="ch1">CHAPTER I.</h2><p>It is a truth universally acknowledged.</p><p>' + PRIDE_LONG + '</p>'
+             '<h2 id="ch2">CHAPTER II.</h2><p>Mr. Bennet was among the earliest.</p>'
+             '<h2 id="ch3">CHAPTER III.</h2><p>Mr. Bennet went home. ' + PRIDE_LONG + '</p>')
+LONG_SENT = re.compile(r'^\[(c\d+-p\d+-s\d+)\]\n(.+)$', re.M)
+
+
+def long_answer(content: str):
+    """主模型的长难句回答：每句都值得解析，整句作为一块主干。"""
+    from readbuddy.longsent import ChunkOut, LayerOut, LongOut, SentOut
+    return LongOut(items=[SentOut(id=i, worth=True, level=4, tags=['让步倒装'], chunks=[ChunkOut(text=t, role='main')],
+                                  trunk_en='this truth is fixed', trunk_zh='这条真理扎根',
+                                  layers=[LayerOut(en='However …', zh='不管', role='让步')], point='难点', how='读法')
+                          for i, t in LONG_SENT.findall(content)])
