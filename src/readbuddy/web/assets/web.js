@@ -214,7 +214,43 @@
       }
       if (start) start.disabled = !chosen().length || active;
       if (longBtn && active) longBtn.disabled = true;
+      renderAudio(st);
     }
+
+    // 有声：生成、停止、进度（状态在 st.audio，和翻译状态分开）
+    const audioBtn = $('#audioBtn'), audioStop = $('#audioStop');
+    const audioBusy = st => ['queued', 'running'].includes((st.audio || {}).state) || !!st.audio_stopping;
+    function renderAudio(st) {
+      if (!audioBtn) return;
+      const a = st.audio || {}, p = a.progress || {};
+      const busy = audioBusy(st);
+      const labels = W.audioLabels || {};
+      let text = has(labels, a.state) ? labels[a.state] : '';
+      if (a.state === 'running' && p.stage === 'm4b') text = '合成整本 m4b…';
+      else if (a.state === 'running' && p.total) text = `正在生成 · 第 ${(p.chapters_done || 0) + 1} / ${p.chapters_total} 章`;
+      if (st.audio_stopping) text += '（正在停止）';
+      const show = busy || ['stopped', 'error', 'interrupted'].includes(a.state);
+      const t = $('#aText'), bar = $('#aBar');
+      t.hidden = !show;
+      t.textContent = text;
+      bar.hidden = !busy;
+      const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+      bar.setAttribute('aria-valuenow', String(pct));
+      bar.firstElementChild.style.width = `${pct}%`;
+      $('#aMsg').textContent = a.message || '';
+      audioBtn.disabled = busy || isBusy(st.status);
+      audioStop.hidden = !busy || !!st.audio_stopping;
+    }
+    audioBtn?.addEventListener('click', async () => {
+      audioBtn.disabled = true;
+      try { render(await api('POST', `${base}/audio`, {voice: $('#voice').value})); schedule(); }
+      catch (e) { toast(e.message); audioBtn.disabled = false; }
+    });
+    audioStop?.addEventListener('click', async () => {
+      audioStop.disabled = true;
+      try { render(await api('POST', `${base}/audio/stop`)); schedule(); } catch (e) { toast(e.message); }
+      audioStop.disabled = false;
+    });
     pauseBtn?.addEventListener('click', async () => {
       pauseBtn.disabled = true;
       try {
@@ -236,14 +272,14 @@
     async function poll() {
       let st;
       try { st = await api('GET', `${base}/status`); } catch { schedule(); return; }
-      const was = isBusy(status.status) || status.stopping;
+      const was = isBusy(status.status) || status.stopping || audioBusy(status);
       render(st);
-      if (isBusy(st.status) || st.stopping) schedule();
+      if (isBusy(st.status) || st.stopping || audioBusy(st)) schedule();
       else if (was) location.reload();
     }
     render(status);
     updateSum();
-    if (isBusy(status.status) || status.stopping) schedule();
+    if (isBusy(status.status) || status.stopping || audioBusy(status)) schedule();
   }
 
   // ---------- 设置 ----------

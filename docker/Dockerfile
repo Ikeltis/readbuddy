@@ -1,5 +1,8 @@
-# 常驻运行的网页服务镜像（compose.yml 用）：和开发镜像同样的 Python + spaCy 小模型，不装 chromium、pytest
+# 常驻运行的网页服务镜像（compose.yml 用）：和开发镜像同样的 Python + spaCy 小模型 + ffmpeg，不装 chromium、pytest
 FROM python:3.13-slim-trixie
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src

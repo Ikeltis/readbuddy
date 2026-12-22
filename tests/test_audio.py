@@ -1,0 +1,199 @@
+"""有声：mp3 帧计时、词时间戳对句子、按段缓存和续跑、产物（mp3 / js / manifest / m4b）、阅读页挂播放器、命令行。"""
+import json
+import re
+import shutil
+import subprocess
+import threading
+
+import pytest
+
+import readbuddy.audio as audio
+from readbuddy.audio import (Segment, Speech, TTSError, Word, align, build_audio, mp3_seconds, read_manifest,
+                             segments, sentence_starts, strip_id3)
+from readbuddy.cli import main
+from readbuddy.model import Book, Chapter, Para
+from readbuddy.pipeline import write_site
+from readbuddy.render import render_book
+
+FRAME = bytes.fromhex('fff364c4') + bytes(140)      # MPEG-2 Layer III，24kHz，48kbps：144 字节 = 0.024 秒
+WORD_T = 0.12                                      # 假引擎：每个词 0.12 秒（5 帧）
+
+
+class FakeTTS:
+    """按空格切词，每个词 5 帧；fail：前几次调用抛错（测重试）；calls 记下合成过的文字。"""
+    name = 'fake'
+
+    def __init__(self, fail: int = 0, on_call=None):
+        self.calls, self.fail, self.on_call = [], fail, on_call
+
+    async def synth(self, text, voice):
+        if self.on_call:
+            self.on_call(text)
+        if self.fail:
+            self.fail -= 1
+            raise ConnectionError('boom')
+        self.calls.append(text)
+        words = [Word(i * WORD_T, (i + 1) * WORD_T, w.strip('.,;!?“”"')) for i, w in enumerate(text.split())]
+        return Speech(FRAME * (5 * len(words)), words)
+
+
+def make_book() -> Book:
+    def para(pid, en, sents=None, **kw):
+        return Para(id=pid, en=en, zh='译文', sents=sents if sents is not None else [(0, len(en))], status='ok', **kw)
+    s1 = 'It is a truth. “My dear,” said she.'
+    return Book(title='Test Book', author='Jane Doe', slug='test', chapters=[
+        Chapter(id='c1', title='CHAPTER I.', title_zh='第一章', paras=[
+            para('c1-p1', s1, [(0, 14), (15, len(s1))]),
+            Para(id='c1-p2', kind='image', src='images/x.png'),
+            para('c1-p3', 'Short one.'),
+        ]),
+        Chapter(id='c2', title='CHAPTER II.', title_zh='第二章', paras=[
+            para('c2-p1', 'Second chapter here.'),
+            para('c2-p2', 'A note body.', backref='c2-p1'),        # 脚注注释段：不读
+        ]),
+    ])
+
+
+def js_data(path):
+    return json.loads(re.fullmatch(r'window\.RB_AUDIO=(\{.*\});\n', path.read_text()).group(1))
+
+
+# ---------- mp3 帧 ----------
+
+def test_mp3_seconds_counts_frames_and_skips_id3_and_junk():
+    assert mp3_seconds(FRAME * 10) == pytest.approx(0.24)
+    id3 = b'ID3\x04\x00\x00' + bytes([0, 0, 0, 5]) + b'xxxxx'
+    assert mp3_seconds(id3 + FRAME * 3) == pytest.approx(0.072)
+    assert strip_id3(id3 + FRAME) == FRAME
+    assert mp3_seconds(b'\x00\x01' + FRAME * 2) == pytest.approx(0.048)   # 前面的垃圾字节跳过
+    assert mp3_seconds(FRAME + FRAME[:50]) == pytest.approx(0.024)          # 截断的最后一帧不算
+    mpeg1 = bytes.fromhex('fffb9064') + bytes(413)                          # MPEG-1，44.1kHz，128kbps：417 字节
+    assert mp3_seconds(mpeg1 * 2) == pytest.approx(2 * 1152 / 44100)
+
+
+# ---------- 对齐 ----------
+
+def test_align_follows_order_and_normalizes_quotes():
+    text = '“It’s here,” she said. It’s there.'
+    words = [Word(0, 1, "It's"), Word(1, 2, 'here'), Word(2, 3, 'zzz'), Word(3, 4, 'she'), Word(5, 6, "It's")]
+    assert align(text, words) == [1, 6, None, 13, 23]
+
+
+def test_sentence_starts_uses_first_word_and_stays_monotonic():
+    text = 'One two. Three four. ... Five.'
+    words = [Word(0.1, 0.5, 'One'), Word(0.5, 0.9, 'two'), Word(1.2, 1.5, 'Three'), Word(1.5, 1.8, 'four'),
+             Word(2.4, 2.8, 'Five')]
+    sents = [(0, 8), (9, 20), (21, 24), (25, 30)]       # 第三句（...）一个词都没有：沿用上一句的起点
+    assert sentence_starts(text, sents, words, 3.0) == [0.1, 1.2, 1.2, 2.4]
+
+
+def test_segments_reads_title_and_text_only():
+    ch = make_book().chapters[1]
+    ch.subtitle = 'In which'
+    assert [(s.key, s.text) for s in segments(ch)] == [('c2-title', 'CHAPTER II.. In which'), ('c2-p1', 'Second chapter here.')]
+    assert segments(Chapter(id='c9', title='', paras=[])) == []
+
+
+# ---------- build_audio ----------
+
+def test_build_writes_chapters_js_manifest_and_uses_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(audio, 'silence', lambda s, d: FRAME * 10)          # 段间 0.24 秒（不依赖 ffmpeg）
+    book, eng, events = make_book(), FakeTTS(), []
+    res = build_audio(book, tmp_path / 'site', tmp_path / 'cache', engine=eng, voice='en-GB-RyanNeural', m4b=False,
+                      progress=events.append, backoff=0)
+    assert res.done == ['c1', 'c2'] and not res.stopped and res.synthesized == 5
+    assert res.m4b is None and res.m4b_note == '没有要求生成 m4b'
+    d = tmp_path / 'site' / 'audio'
+    a = js_data(d / 'c1.js')
+    # 标题 2 词 0.24 秒 + 静音 0.24；第一段 8 个词：第二句从第 5 个词 “My 开始
+    assert a['src'] == 'audio/c1.mp3' and a['next'] == 'c2'
+    assert [i for i, _ in a['s']] == ['c1-p1-s0', 'c1-p1-s1', 'c1-p3-s0']
+    assert [t for _, t in a['s']] == pytest.approx([0.48, 0.48 + 4 * WORD_T, 0.48 + 8 * WORD_T + 0.24])
+    assert a['dur'] == pytest.approx(mp3_seconds((d / 'c1.mp3').read_bytes()))
+    assert js_data(d / 'c2.js')['next'] == '' and [i for i, _ in js_data(d / 'c2.js')['s']] == ['c2-p1-s0']
+    m = read_manifest(d)
+    assert m['voice'] == 'en-GB-RyanNeural' and m['engine'] == 'fake' and set(m['chapters']) == {'c1', 'c2'}
+    assert events[-1]['done'] == events[-1]['total'] == 5 and events[-1]['chapters_done'] == 2
+    assert 'A note body.' not in eng.calls
+
+    eng2 = FakeTTS()
+    res = build_audio(book, tmp_path / 'site', tmp_path / 'cache', engine=eng2, voice='en-GB-RyanNeural', m4b=False)
+    assert eng2.calls == [] and res.synthesized == 0 and res.done == ['c1', 'c2']      # 全走缓存
+    build_audio(book, tmp_path / 'site', tmp_path / 'cache', engine=eng2, voice='en-US-AvaNeural', m4b=False,
+                chapter_ids=['c2'])
+    assert len(eng2.calls) == 2                                                          # 换音色要重做
+    assert set(read_manifest(d)['chapters']) == {'c2'}                                   # 旧音色的章作废
+
+
+def test_retry_then_fail(tmp_path):
+    book = make_book()
+    res = build_audio(book, tmp_path / 's', tmp_path / 'c', engine=FakeTTS(fail=2), voice='en-US-AvaNeural',
+                      m4b=False, chapter_ids=['c2'], workers=1, backoff=0)
+    assert res.done == ['c2']
+    with pytest.raises(TTSError, match='已重试 1 次'):
+        build_audio(book, tmp_path / 's2', tmp_path / 'c2', engine=FakeTTS(fail=99), voice='en-US-AvaNeural',
+                    m4b=False, retries=1, backoff=0)
+
+
+def test_stop_keeps_finished_chapters(tmp_path):
+    stop = threading.Event()
+    eng = FakeTTS(on_call=lambda text: stop.set() if text.startswith('CHAPTER II') else None)
+    res = build_audio(make_book(), tmp_path / 's', tmp_path / 'c', engine=eng, voice='en-US-AvaNeural', stop=stop,
+                      workers=1, backoff=0)
+    assert res.stopped and res.done == ['c1'] and res.m4b is None and '停下' in res.m4b_note
+    assert (tmp_path / 's' / 'audio' / 'c1.js').exists() and not (tmp_path / 's' / 'audio' / 'c2.js').exists()
+
+
+def test_bad_voice(tmp_path):
+    with pytest.raises(TTSError, match='音色'):
+        build_audio(make_book(), tmp_path, tmp_path, engine=FakeTTS(), voice='en-US-x; rm')
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='没有 ffmpeg')
+def test_m4b_has_chapters(tmp_path):
+    res = build_audio(make_book(), tmp_path / 's', tmp_path / 'c', engine=FakeTTS(), voice='en-US-AvaNeural')
+    assert res.m4b == tmp_path / 's' / 'audio' / 'book.m4b'
+    out = subprocess.run(['ffprobe', '-v', 'error', '-show_chapters', '-of', 'json', str(res.m4b)],
+                         capture_output=True, text=True, check=True).stdout
+    assert [c['tags']['title'] for c in json.loads(out)['chapters']] == ['CHAPTER I.', 'CHAPTER II.']
+
+
+# ---------- 阅读页 ----------
+
+def test_render_hooks_player_only_for_chapters_with_audio(tmp_path):
+    book = make_book()
+    build_audio(book, tmp_path, tmp_path / 'cache', engine=FakeTTS(), voice='en-US-AvaNeural', m4b=False,
+                chapter_ids=['c1'])
+    render_book(book, tmp_path, 'test')
+    c1, c2 = (tmp_path / 'c1.html').read_text(), (tmp_path / 'c2.html').read_text()
+    assert '<script src="audio/c1.js"></script>' in c1 and 'audio/' not in c2
+    for sid, _ in js_data(tmp_path / 'audio' / 'c1.js')['s']:        # 时间表里的句子 id 页面上都有
+        assert f'id="{sid}"' in c1
+
+
+def test_write_site_web_keeps_audio(tmp_path):
+    book = make_book()
+    site = tmp_path / 'site'
+    write_site(book, {}, site, 'test', web=True)
+    build_audio(book, site, tmp_path / 'cache', engine=FakeTTS(), voice='en-US-AvaNeural', m4b=False)
+    write_site(book, {}, site, 'test', web=True)                      # 重新翻译后整个站点重建
+    assert (site / 'audio' / 'c1.mp3').is_file() and 'audio/c1.js' in (site / 'c1.html').read_text()
+
+
+# ---------- 命令行 ----------
+
+def test_cli_audio(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('READBUDDY_DATA', str(tmp_path / 'data'))
+    monkeypatch.delenv('READBUDDY_TTS_VOICE', raising=False)
+    monkeypatch.setattr(audio, 'EdgeTTS', FakeTTS)
+    out = tmp_path / 'out'
+    book = make_book()
+    render_book(book, out, 'test')
+    book.save(out / 'book.json')
+    assert main(['audio', str(out), '--chapters', '2', '--no-m4b', '--voice', 'en-GB-RyanNeural']) == 0
+    err = capsys.readouterr().err
+    assert '1 章，音色 en-GB-RyanNeural' in err and 'm4b：没有要求生成 m4b' in err
+    assert 'audio/c2.js' in (out / 'c2.html').read_text() and not (out / 'audio' / 'c1.mp3').exists()
+    assert main(['audio', str(out / 'book.json'), '--no-m4b']) == 0                      # 沿用上次的音色
+    assert '音色 en-GB-RyanNeural' in capsys.readouterr().err
+    assert main(['audio', str(tmp_path / 'nope')]) == 1

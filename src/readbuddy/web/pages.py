@@ -98,6 +98,48 @@ def long_fix(d: dict, pv: dict, spread: float) -> str:
             f'<p class="hint">只处理已翻译、还没做过长难句的章节（候选句 {cands} 句），不会重新翻译。</p></div>')
 
 
+AUDIO_LABELS = {'queued': '排队中…', 'running': '正在生成', 'done': '已生成', 'stopped': '已停止',
+                'error': '出错', 'interrupted': '已中断'}
+
+
+def fmt_dur(s) -> str:
+    s = int(round(s or 0))
+    return f'{s // 3600} 小时 {s // 60 % 60} 分' if s >= 3600 else f'{s // 60} 分 {s % 60} 秒'
+
+
+def audio_panel(d: dict) -> str:
+    """「有声 · 英文朗读」：选音色、生成或停止、进度、下载 m4b。有翻好的章节才出现。"""
+    meta, st = d['meta'], d['status']
+    if not st['readable'] or not meta.get('done'):
+        return ''
+    bid = meta['id']
+    a = meta.get('audio') or {}
+    cur = a.get('voice') or d.get('default_voice', '')
+    voices = list(d.get('voices') or [])
+    if cur and cur not in {v for v, _ in voices}:
+        voices.insert(0, (cur, cur))
+    opts = ''.join(f'<option value="{esc(v)}"{" selected" if v == cur else ""}>{esc(name)}</option>' for v, name in voices)
+    n, total = a.get('chapters', 0), len(meta.get('done', {}))
+    summary = (f'已生成 {n} / {total} 章 · 共 {fmt_dur(a.get("dur"))}' if n else f'还没有生成（已翻译 {total} 章）')
+    m4b = (f'<a class="btn" id="m4bBtn" href="/api/books/{esc(bid)}/audio.m4b" download>下载有声书 m4b</a>'
+           if a.get('m4b') else '')
+    label = '更新朗读' if n else '生成朗读'
+    return ('<section class="panel" id="audioPanel" aria-labelledby="aTitle">'
+            '<h2 id="aTitle">有声 · 英文朗读</h2>'
+            f'<p class="pmeta" id="aSummary">{esc(summary)}</p>'
+            '<p class="ptext" id="aText" hidden></p>'
+            '<div class="pbar" id="aBar" role="progressbar" aria-labelledby="aTitle" aria-valuemin="0" aria-valuemax="100" '
+            'aria-valuenow="0" hidden><span></span></div>'
+            '<p class="pmsg" id="aMsg" role="status" aria-live="polite"></p>'
+            f'<div class="actions"><label class="voice">音色 <select id="voice">{opts}</select></label>'
+            f'<button type="button" class="btn primary" id="audioBtn">{label}</button>'
+            '<button type="button" class="btn" id="audioStop" hidden>停止</button>'
+            f'{m4b}</div>'
+            '<p class="hint">免费（微软 Edge 朗读，非官方接口，偶尔会限流）。只读英文原文，一章几分钟。'
+            '已合成的段落有缓存：停下、出错或新翻译了章节，再点一次只补没做的。'
+            '听：阅读页顶栏点「朗读」，点任意一句从那里开始。</p></section>')
+
+
 def book_page(d: dict) -> str:
     meta, pv, st = d['meta'], d['preview'], d['status']
     bid = meta['id']
@@ -175,8 +217,9 @@ def book_page(d: dict) -> str:
              + (f'<p>跳过的文档：</p><ul>{skipped}</ul>' if skipped else '<p>没有跳过任何文档。</p>')
              + ('' if pv.get('has_phrase_list') else '<p>没有短语表：候选短语只用 ECDICT 和句法分析。可在「设置」里重建词库。</p>')
              + '</details>')
-    data = {'id': bid, 'status': st, 'labels': STATUS_LABELS, 'busy': list(BUSY), 'spread': spread, 'light': light}
-    return layout(f'{meta["title"]} · 书搭子', 'book', head + progress + table + parse, data)
+    data = {'id': bid, 'status': st, 'labels': STATUS_LABELS, 'busy': list(BUSY), 'spread': spread, 'light': light,
+            'audioLabels': AUDIO_LABELS}
+    return layout(f'{meta["title"]} · 书搭子', 'book', head + progress + audio_panel(d) + table + parse, data)
 
 
 def settings_page(s: dict) -> str:

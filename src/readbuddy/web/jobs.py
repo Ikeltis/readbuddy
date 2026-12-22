@@ -10,6 +10,10 @@ kind 改成 long、chapters 是还没做长难句的章节，「继续」只补�
 meta.json 的 long_counts 是做过长难句的章节：章 id → 标出的句数；with_long 是最近一次翻译任务要不要顺带做长难句。
 
 进度（pipeline.run 的 progress 事件）写进 meta.json 的 progress，网页每 2 秒读一次。
+
+生成朗读（kind=audio）不动上面的 status，单独记在 meta.json 的 audio 里：
+state（queued / running / done / stopped / error / interrupted）、message、progress、voice、
+chapters（有音频的章数）、dur（总秒数）、m4b（有没有整本 m4b）。停下后再点「生成」接着做（按段缓存）。
 测试里用 JobQueue(start=False) + run_pending() 在当前线程同步执行，不留线程。
 """
 from __future__ import annotations
@@ -22,16 +26,19 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..audio import EdgeTTS, TTSError, build_audio, check_voice, read_manifest
 from ..ecdict import Dictionary, fetch, fetch_cefrj
 from ..epub import EpubError
 from ..jev import JevSettings, make_judge
 from ..llm import LLMError, LLMSettings, make_llm
 from ..phrases import fetch_list
-from ..pipeline import prepare, preview, run, run_long, usage_of
+from ..pipeline import SHELF_HREF, prepare, preview, run, run_long, usage_of
 from ..model import Book
+from ..render import render_book
 from .store import BUSY, Store
 
 RESUMABLE = ('paused', 'interrupted', 'error')
+AUDIO_BUSY = ('queued', 'running')
 DICT_JOB = ''                       # 重建词库任务的 book_id
 NO_DICT = '还没有词库：请在「设置」里点「重建词库」'
 
@@ -48,18 +55,21 @@ class NoDictionary(Exception):
 @dataclass
 class Job:
     book_id: str                    # 重建词库时为 DICT_JOB
-    kind: str                       # analyze / translate / long / rebuild-dict
+    kind: str                       # analyze / translate / long / audio / rebuild-dict
     chapters: list[str] = field(default_factory=list)
     long: bool = False              # translate：翻完顺带做长难句
+    voice: str = ''                 # audio：音色
     stop: threading.Event = field(default_factory=threading.Event)
 
 
 class JobQueue:
     def __init__(self, store: Store, data_dir, *, llm_factory: Callable = make_llm,
                  settings_factory: Callable[[], LLMSettings] = LLMSettings.from_env,
-                 jev_factory: Callable[[], JevSettings] = JevSettings.from_env, start: bool = True):
+                 jev_factory: Callable[[], JevSettings] = JevSettings.from_env, tts_factory: Callable = EdgeTTS,
+                 start: bool = True):
         self.store, self.data = store, Path(data_dir)
         self.llm_factory, self.settings_factory, self.jev_factory = llm_factory, settings_factory, jev_factory
+        self.tts_factory = tts_factory
         self._cv = threading.Condition()
         self._queue: deque[Job] = deque()
         self._current: Job | None = None
@@ -150,9 +160,11 @@ class JobQueue:
                     return i + (self._current is not None)
             return 0
 
-    def stopping(self, bid: str) -> bool:
+    def stopping(self, bid: str, audio: bool = False) -> bool:
+        """正在做的任务收到了停止信号还没停下。audio：只看朗读任务；否则只看其他任务。"""
         with self._cv:
-            return self._current is not None and self._current.book_id == bid and self._current.stop.is_set()
+            c = self._current
+            return c is not None and c.book_id == bid and c.stop.is_set() and (c.kind == 'audio') == audio
 
     def delete_if_idle(self, bid: str, store: Store) -> bool:
         """这本书没有任务、状态也不是进行中时删掉它，返回 True；忙时不删，返回 False。书不存在抛 KeyError。
@@ -202,7 +214,7 @@ class JobQueue:
         分析任务不能暂停（一步做完，没有批次可停），正在做的分析也返回 'idle'。"""
         with self._cv:
             for j in list(self._queue):
-                if j.book_id == bid:
+                if j.book_id == bid and j.kind != 'audio':        # 朗读任务用 stop_audio
                     self._queue.remove(j)
                     self.store.update(bid, status='paused', message='')
                     return 'paused'
@@ -210,6 +222,38 @@ class JobQueue:
                 self._current.stop.set()
                 return 'stopping'
         return 'idle'
+
+    def submit_audio(self, bid: str, voice: str) -> bool:
+        """生成朗读入队；这本书有任务在排队或进行中、队列已关闭时返回 False。"""
+        check_voice(voice)
+        with self._cv:
+            if self._closed or self._busy_locked(bid):
+                return False
+            self.set_audio(bid, state='queued', message='', progress={}, voice=voice)
+            return self._push(Job(bid, 'audio', voice=voice))
+
+    def stop_audio(self, bid: str) -> str:
+        """排队中的朗读任务直接取消；正在做的设置停止标志（做完手上这几段就停）。返回 'stopped'、'stopping' 或 'idle'。"""
+        with self._cv:
+            for j in list(self._queue):
+                if j.book_id == bid and j.kind == 'audio':
+                    self._queue.remove(j)
+                    self.set_audio(bid, state='stopped', message='')
+                    return 'stopped'
+            if self._current is not None and self._current.book_id == bid and self._current.kind == 'audio':
+                self._current.stop.set()
+                return 'stopping'
+        return 'idle'
+
+    def set_audio(self, bid: str, **kw) -> None:
+        """改 meta.json 的 audio 字段（只改给出的键）；书被删了就算了。"""
+        try:
+            with self.store._lock:
+                a = dict(self.store.read_meta(bid).get('audio') or {})
+                a.update(kw)
+                self.store.update(bid, audio=a)
+        except (KeyError, FileNotFoundError):
+            pass
 
     def resume(self, bid: str) -> bool:
         """暂停、中断、出错的书重新入队：翻译、补做长难句用还没做完的已选章节，分析任务重新分析。"""
@@ -229,6 +273,19 @@ class JobQueue:
     def _execute(self, job: Job) -> None:
         if job.kind == 'rebuild-dict':
             self._rebuild_dict()
+            return
+        if job.kind == 'audio':
+            try:
+                self._audio(job)
+            except Exception as e:  # noqa: BLE001  错误落到 meta.audio，网页才不会一直转圈
+                if self.store.exists(job.book_id):
+                    if not isinstance(e, TTSError):
+                        traceback.print_exc()
+                    msg = str(e) if isinstance(e, TTSError) else f'{type(e).__name__}: {e}'
+                    self.set_audio(job.book_id, state='error', message=f'生成朗读失败：{msg}。已做完的章节可以先听，'
+                                                                       '再点「生成」会接着做')
+            finally:
+                self._cleanup_deleted(job)
             return
         try:
             self._dispatch(job)
@@ -395,6 +452,30 @@ class JobQueue:
             self.store.update(bid, status='paused', chapters=left, long_counts=counts, progress=last, message=message)
         else:
             self.store.update(bid, status='done', chapters=[], long_counts=counts, progress=last, message=message)
+
+    def _audio(self, job: Job) -> None:
+        bid = job.book_id
+        self.set_audio(bid, state='running', message='', progress={}, voice=job.voice)
+        book = Book.load(self.store.path(bid, 'book.json'))
+        site = self.store.site_dir(bid)
+        try:
+            res = build_audio(book, site, self.data / 'tts-cache', engine=self.tts_factory(), voice=job.voice,
+                              stop=job.stop, progress=lambda ev: self.set_audio(bid, progress=ev))
+        finally:
+            if self.store.exists(bid) and (site / 'index.html').is_file():
+                render_book(book, site, bid, shelf=SHELF_HREF)          # 挂上播放器（停下或出错时做完的章也能听）
+            self._audio_summary(bid)
+        note = '' if res.m4b or res.stopped else res.m4b_note
+        self.set_audio(bid, state='stopped' if res.stopped else 'done', message=note)
+
+    def _audio_summary(self, bid: str) -> None:
+        try:
+            site = self.store.site_dir(bid)
+        except KeyError:
+            return
+        chapters = read_manifest(site / 'audio').get('chapters', {})
+        self.set_audio(bid, chapters=len(chapters), dur=round(sum(c.get('dur', 0) for c in chapters.values()), 1),
+                       m4b=(site / 'audio' / 'book.m4b').is_file())
 
     def _rebuild_dict(self) -> None:
         with self._cv:

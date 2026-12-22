@@ -254,6 +254,44 @@ def cmd_render(a, data: Path) -> int:
     return 0
 
 
+def cmd_audio(a, data: Path) -> int:
+    """给已翻译的书生成英文朗读：读 book.json，音频写进同目录的 audio/，再重新生成阅读页（挂上播放器）。"""
+    from .audio import TTSError, build_audio, default_voice, fmt_dur, read_manifest
+
+    path = Path(a.book_json)
+    if path.is_dir():
+        path = path / 'book.json'
+    try:
+        book = Book.load(path)
+    except (ValueError, OSError) as e:
+        print(f'错误：book.json 无法读取：{" ".join(str(e).split())[:300]}', file=sys.stderr)
+        return 1
+    out = path.parent
+    ids = None
+    if a.chapters:
+        ids = [book.chapters[i].id for i in parse_chapters(a.chapters, len(book.chapters))]
+        if not ids:
+            print('错误：--chapters 没有选中任何已翻译的章节', file=sys.stderr)
+            return 1
+    voice = a.voice or read_manifest(out / 'audio').get('voice') or default_voice()
+    n = len(ids) if ids is not None else len(book.chapters)
+    print(f'《{book.title}》生成朗读：{n} 章，音色 {voice}（已合成的段落走缓存 {data / "tts-cache"}）', file=sys.stderr)
+    try:
+        res = build_audio(book, out, data / 'tts-cache', voice=voice, chapter_ids=ids, m4b=not a.no_m4b,
+                          workers=a.workers, log=lambda s: print(s, file=sys.stderr))
+    except TTSError as e:
+        print(f'错误：{e}。已做完的章节已经写好，重跑同一条命令会接着做。', file=sys.stderr)
+        render_book(book, out, book.slug or slugify(out.name))
+        return 1
+    render_book(book, out, book.slug or slugify(out.name))
+    total = sum(c['dur'] for c in read_manifest(out / 'audio').get('chapters', {}).values())
+    print(f'完成：{len(res.done)} 章；新合成 {res.synthesized} 段（其余走缓存）；用时 {res.seconds} 秒；'
+          f'全书音频共 {fmt_dur(total)}', file=sys.stderr)
+    print(f'有声书：{res.m4b}' if res.m4b else f'm4b：{res.m4b_note}', file=sys.stderr)
+    print(f'网页：{out / "index.html"}（章节页顶栏「朗读」）', file=sys.stderr)
+    return 0
+
+
 def cmd_ping() -> int:
     ok, msg = ping(LLMSettings.from_env(), make_llm)
     print(msg, file=sys.stderr)
@@ -293,6 +331,13 @@ def main(argv=None) -> int:
     r = sub.add_parser('render', help='用已有的 book.json 重新生成网页（不调用大模型）')
     r.add_argument('book_json')
     r.add_argument('-o', '--out')
+    au = sub.add_parser('audio', help='给已翻译的章节生成英文朗读（每章 mp3 + 句子时间表 + 整本 m4b）')
+    au.add_argument('book_json', help='book.json 或它所在的输出目录')
+    au.add_argument('--voice', help='edge-tts 音色，如 en-US-AndrewNeural、en-GB-RyanNeural（默认沿用上次的，'
+                                    '否则读 READBUDDY_TTS_VOICE，再否则 en-US-AndrewNeural）')
+    au.add_argument('--chapters', help='只做部分章节（按 book.json 里的顺序），如 1-3 或 2,5')
+    au.add_argument('--no-m4b', action='store_true', help='不生成整本 m4b')
+    au.add_argument('--workers', type=int, default=3, help='同时合成的段落数（默认 3）')
     sub.add_parser('ping', help='测试大模型连接')
     w = sub.add_parser('serve', help='启动网页界面（书架、上传、翻译进度、阅读）')
     w.add_argument('--host', default='127.0.0.1', help='监听地址（默认 127.0.0.1；容器里用 0.0.0.0，由端口映射限制在本机）')
@@ -311,6 +356,8 @@ def main(argv=None) -> int:
             return cmd_ping()
         if a.cmd == 'serve':
             return cmd_serve(a, data)
+        if a.cmd == 'audio':
+            return cmd_audio(a, data)
         if a.cmd == 'long':
             return cmd_long(a, data)
         return cmd_translate(a, data)

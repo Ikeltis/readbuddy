@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
+from ..audio import VOICES, EdgeTTS, TTSError, default_voice
 from ..ecdict import Dictionary
 from ..epub import Epub, EpubError
 from ..extract import extract
@@ -39,6 +40,10 @@ LOCAL_HOSTS = {'127.0.0.1', 'localhost', '::1', '[::1]'}
 STATIC = {'web.js': 'text/javascript; charset=utf-8', 'web.css': 'text/css; charset=utf-8'}
 PAGE_NAME = re.compile(r'(index|c\d+)\.html')    # 阅读页自己的文件：根目录的这些页面和 assets/ 下的；其余一律按沙箱发
 log = logging.getLogger(__name__)
+
+
+class AudioIn(BaseModel):
+    voice: str = ''
 
 
 class TranslateIn(BaseModel):
@@ -108,14 +113,15 @@ class UploadLimit:
 
 
 def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
-               settings_factory=LLMSettings.from_env, jev_factory=JevSettings.from_env, jev_transport=None) -> FastAPI:
+               settings_factory=LLMSettings.from_env, jev_factory=JevSettings.from_env, jev_transport=None,
+               tts_factory=EdgeTTS) -> FastAPI:
     """start_worker=False：不起后台线程（测试里用 app.state.jobs.run_pending() 同步执行任务）。
     jev_transport：测试连接时 Jev 用的 httpx 传输层（测试里换成假的）。"""
     data = Path(data_dir)
     store = Store(data)
     store.mark_interrupted()                     # 上次没跑完的任务改成 interrupted，等用户点「继续」
     jobs = JobQueue(store, data, llm_factory=llm_factory, settings_factory=settings_factory, jev_factory=jev_factory,
-                    start=False)
+                    tts_factory=tts_factory, start=False)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -156,7 +162,8 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         return {'status': meta['status'], 'kind': meta.get('kind', ''), 'message': meta.get('message', ''),
                 'progress': meta.get('progress') or {}, 'stopping': jobs.stopping(bid), 'position': jobs.position(bid),
                 'done': len(meta.get('done', {})), 'total': meta.get('total', 0),
-                'readable': (store.site_dir(bid) / 'index.html').is_file(), 'usage': meta.get('usage', {})}
+                'readable': (store.site_dir(bid) / 'index.html').is_file(), 'usage': meta.get('usage', {}),
+                'audio': meta.get('audio') or {}, 'audio_stopping': jobs.stopping(bid, audio=True)}
 
     def chapter_rows(meta: dict, pv: dict | None) -> list[dict]:
         """preview 的章节加 state（done/new）、pending（待补段落数）、long_done（标出的长难句句数，没做过为 None）。"""
@@ -271,6 +278,39 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(409, '这本书没有可以继续的任务')
         return status_of(bid, meta_or_404(bid))
 
+    @app.post('/api/books/{bid}/audio', status_code=202)
+    def audio_job(bid: str, body: AudioIn):
+        meta = meta_or_404(bid)
+        if not or_404(lambda b: (store.site_dir(b) / 'index.html').is_file() and store.path(b, 'book.json').is_file(), bid):
+            raise HTTPException(409, '至少翻译一章后才能生成朗读')
+        if jobs.busy(bid):
+            raise HTTPException(409, '这本书有任务在排队或进行中，等它做完再生成朗读')
+        voice = body.voice or (meta.get('audio') or {}).get('voice') or default_voice()
+        if voice not in {v for v, _ in VOICES} and voice != default_voice():
+            raise HTTPException(400, '不认识的音色')
+        try:
+            ok = jobs.submit_audio(bid, voice)
+        except TTSError as e:
+            raise HTTPException(400, str(e)) from None
+        if not ok:
+            raise HTTPException(409, '这本书有任务在排队或进行中')
+        return status_of(bid, meta_or_404(bid))
+
+    @app.post('/api/books/{bid}/audio/stop')
+    def audio_stop(bid: str):
+        meta_or_404(bid)
+        if jobs.stop_audio(bid) == 'idle':
+            raise HTTPException(409, '没有正在生成的朗读')
+        return status_of(bid, meta_or_404(bid))
+
+    @app.get('/api/books/{bid}/audio.m4b')
+    def audio_m4b(bid: str):
+        meta_or_404(bid)
+        p = or_404(lambda b: store.site_dir(b) / 'audio' / 'book.m4b', bid)
+        if not p.is_file() or p.is_symlink():
+            raise HTTPException(404, '还没有生成有声书')
+        return FileResponse(p, media_type='audio/mp4', filename=f'{bid}.m4b')
+
     @app.delete('/api/books/{bid}', status_code=204)
     def delete(bid: str):
         meta_or_404(bid)
@@ -327,7 +367,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(404, '没有这个文件')
         rel = target.relative_to(root).parts
         headers = {}
-        if not ((len(rel) == 1 and PAGE_NAME.fullmatch(rel[0])) or (len(rel) == 2 and rel[0] == 'assets')):
+        if not ((len(rel) == 1 and PAGE_NAME.fullmatch(rel[0])) or (len(rel) == 2 and rel[0] in ('assets', 'audio'))):
             headers = {'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff'}   # 书里带的文件不当网页跑
         return FileResponse(target, headers=headers)
 
@@ -348,7 +388,8 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             except Exception:            # 预览文件读不了：当作没有预览（页面显示分析失败，可重新分析）
                 pv = None
             return pages.book_page({'meta': meta, 'preview': pv, 'chapters': chapter_rows(meta, pv),
-                                    'status': status_of(bid, meta), 'long_todo': long_todo(meta, pv)})
+                                    'status': status_of(bid, meta), 'long_todo': long_todo(meta, pv),
+                                    'voices': VOICES, 'default_voice': default_voice()})
         except (HTTPException, KeyError):
             return HTMLResponse(pages.not_found_page(), status_code=404)
 

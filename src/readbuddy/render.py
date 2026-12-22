@@ -8,6 +8,7 @@ from collections.abc import Container, Mapping
 from importlib import resources
 from pathlib import Path
 
+from .audio import has_audio
 from .ecdict import LEVEL_NAMES, best_sense
 from .model import WORD_RE, Analysis, Book, Chapter, Chunk, Note, NoteRef, Para, Part
 
@@ -266,7 +267,8 @@ def shelf_link(shelf: str) -> str:
 
 
 def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, Para]] | None = None,
-                 shelf: str = '') -> str:
+                 shelf: str = '', audio: bool = False) -> str:
+    """audio：这一章有朗读音频（audio/<章>.js），页面先加载它，reader.js 据此显示「朗读」。"""
     ch = book.chapters[i]
     paras = para_index(book) if paras is None else paras
     rows: list[str] = []
@@ -357,7 +359,8 @@ def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, 
             f'<nav class="chapnav">{prev_link}{next_link}</nav>\n</main>\n'
             '<div class="pop" id="pop" aria-live="polite"></div>\n'
             f'<script>window.RB_CH={data};</script>\n'
-            '<script src="assets/dict.js"></script>\n<script src="assets/reader.js"></script>\n</body>\n</html>\n')
+            + (f'<script src="audio/{ch.id}.js"></script>\n' if audio else '')
+            + '<script src="assets/dict.js"></script>\n<script src="assets/reader.js"></script>\n</body>\n</html>\n')
 
 
 def index_html(book: Book, slug: str, shelf: str = '') -> str:
@@ -381,6 +384,7 @@ def render_book(book: Book, out_dir, slug: str, shelf: str = '') -> Path:
     (out / 'assets' / 'dict.js').write_text(f'window.RB_DICT={dict_json};\n', encoding='utf-8')
     paras = para_index(book)
     for i, ch in enumerate(book.chapters):
-        (out / f'{ch.id}.html').write_text(chapter_html(book, i, slug, paras, shelf), encoding='utf-8')
+        (out / f'{ch.id}.html').write_text(chapter_html(book, i, slug, paras, shelf, audio=has_audio(out, ch.id)),
+                                           encoding='utf-8')
     (out / 'index.html').write_text(index_html(book, slug, shelf), encoding='utf-8')
     return out

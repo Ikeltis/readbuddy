@@ -147,14 +147,29 @@ def _complete(ch: Chapter) -> bool:
     return all(p.status != 'new' for p in ch.paras if p.kind == 'text')
 
 
+def _carry_audio(src: Path, dst: Path) -> None:
+    """重新生成站点时把已有的音频（audio/，由 readbuddy audio 生成）带到新目录：能硬链接就硬链接，不占双份空间。"""
+    if not src.is_dir() or src.is_symlink():
+        return
+    dst.mkdir(parents=True, exist_ok=True)
+    for f in src.iterdir():
+        if f.is_file() and not f.is_symlink() and not f.name.endswith('.tmp'):
+            try:
+                os.link(f, dst / f.name)
+            except OSError:
+                shutil.copy2(f, dst / f.name)
+
+
 def write_site(book: Book, images: dict[str, bytes], site_dir, slug: str, web: bool = False) -> Path:
-    """生成阅读页，图片只写已翻章节用到的。web=True：整个目录重新生成（先写到旁边的临时目录再换过去），
-    阅读页带「返回书架」链接。"""
+    """生成阅读页，图片只写已翻章节用到的。web=True：整个目录重新生成（先写到旁边的临时目录再换过去，
+    已有的音频 audio/ 一起带过去），阅读页带「返回书架」链接。"""
     site = Path(site_dir)
     target = site.with_name(site.name + '.new') if web else site
     if web:
         shutil.rmtree(target, ignore_errors=True)
     (target / 'images').mkdir(parents=True, exist_ok=True)
+    if web:
+        _carry_audio(site / 'audio', target / 'audio')
     used = {p.src for ch in book.chapters for p in ch.paras if p.kind == 'image'}
     for src, blob in images.items():
         if src in used:

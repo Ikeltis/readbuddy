@@ -1,0 +1,467 @@
+"""有声：把 book.json 里已翻译章节的英文读出来（设计见 docs/superpowers/specs/2026-12-22-readbuddy-audio-design.md）。
+
+按段落调 TTS（缓存在 data/tts-cache/），每章拼成一个 mp3，段与段之间补一小段静音；
+句子起点用 TTS 给的逐词时间戳对到 Para.sents，写进 audio/c{n}.js（window.RB_AUDIO），阅读页据此高亮、点句跳转。
+mp3 直接拼帧、不重新编码：时长按帧头数出来（edge-tts 是固定码率，数出来和 ffprobe 一致）。
+全书再用 ffmpeg 合成一个带章节标记的 audio/book.m4b（没装 ffmpeg 时跳过）。
+
+产物（都在站点目录的 audio/ 下）：
+    c{n}.mp3        一章的朗读
+    c{n}.js         window.RB_AUDIO = {src, dur, s: [[句子元素 id, 起始秒], ...], next}
+    manifest.json   音色、引擎、各章时长
+    book.m4b        整本（带章节）
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+from .model import Book, Chapter
+
+DEFAULT_VOICE = 'en-US-AndrewNeural'
+VOICES = [                                  # 网页上可选的音色（命令行可以填任何 edge-tts 音色）
+    ('en-US-AndrewNeural', '美式 · 男 · Andrew'),
+    ('en-US-BrianNeural', '美式 · 男 · Brian'),
+    ('en-US-AvaNeural', '美式 · 女 · Ava'),
+    ('en-US-EmmaNeural', '美式 · 女 · Emma'),
+    ('en-GB-RyanNeural', '英式 · 男 · Ryan'),
+    ('en-GB-ThomasNeural', '英式 · 男 · Thomas'),
+    ('en-GB-SoniaNeural', '英式 · 女 · Sonia'),
+    ('en-GB-LibbyNeural', '英式 · 女 · Libby'),
+]
+VOICE_RE = re.compile(r'^[a-z]{2,3}-[A-Z]{2}(?:-[A-Za-z]+)?-[A-Za-z]+Neural$')
+GAP = 0.3                                   # 段与段之间补的静音（秒）；edge-tts 每段末尾本身还有约 0.35 秒
+TICK = 10_000_000                           # edge-tts 的时间单位：100 纳秒
+
+
+class TTSError(RuntimeError):
+    """合成失败（重试后仍然失败）。"""
+
+
+def default_voice() -> str:
+    return os.environ.get('READBUDDY_TTS_VOICE') or DEFAULT_VOICE
+
+
+def check_voice(voice: str) -> str:
+    if not VOICE_RE.fullmatch(voice or ''):
+        raise TTSError(f'音色名不对：{voice}（应该像 {DEFAULT_VOICE}）')
+    return voice
+
+
+# ---------- 引擎 ----------
+
+@dataclass
+class Word:
+    start: float                            # 秒，相对本段音频开头
+    end: float
+    text: str
+
+
+@dataclass
+class Speech:
+    audio: bytes                            # mp3
+    words: list[Word]
+
+
+class Engine(Protocol):
+    name: str                               # 进缓存键：换引擎不会误用旧音频
+
+    async def synth(self, text: str, voice: str) -> Speech: ...
+
+
+class EdgeTTS:
+    """微软 Edge 朗读（edge-tts，非官方接口）：24kHz / 48kbps 单声道 mp3 + 逐词时间戳。"""
+    name = 'edge'
+
+    async def synth(self, text: str, voice: str) -> Speech:
+        import edge_tts                     # 只有生成音频时才需要
+
+        com = edge_tts.Communicate(text, voice, boundary='WordBoundary')
+        audio, words = bytearray(), []
+        async for ch in com.stream():
+            if ch['type'] == 'audio':
+                audio += ch['data']
+            elif ch['type'] == 'WordBoundary':
+                s = ch['offset'] / TICK
+                words.append(Word(s, s + ch['duration'] / TICK, ch['text']))
+        if not audio:
+            raise TTSError('没有收到音频')
+        return Speech(bytes(audio), words)
+
+
+# ---------- mp3 帧 ----------
+
+_BR = {1: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],      # MPEG-1 Layer III
+       2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]}          # MPEG-2 / 2.5 Layer III
+_SR = {3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000]}
+
+
+def strip_id3(data: bytes) -> bytes:
+    """去掉开头的 ID3v2 标签（拼接时标签不能夹在中间）。"""
+    if data[:3] == b'ID3' and len(data) >= 10:
+        size = (data[6] << 21) | (data[7] << 14) | (data[8] << 7) | data[9]
+        return data[10 + size + (10 if data[5] & 0x10 else 0):]
+    return data
+
+
+def mp3_seconds(data: bytes) -> float:
+    """按帧头数出 mp3 的时长（只认 Layer III；遇到对不上的字节就往后找下一个帧头）。"""
+    data = strip_id3(data)
+    i, n, total = 0, len(data), 0.0
+    while i + 4 <= n:
+        h = int.from_bytes(data[i:i + 4], 'big')
+        ver, layer = (h >> 19) & 3, (h >> 17) & 3
+        bri, sri, pad = (h >> 12) & 15, (h >> 10) & 3, (h >> 9) & 1
+        if h >> 21 != 0x7FF or ver == 1 or layer != 1 or bri in (0, 15) or sri == 3:
+            i += 1
+            continue
+        br, sr = _BR[1 if ver == 3 else 2][bri] * 1000, _SR[ver][sri]
+        samples = 1152 if ver == 3 else 576
+        size = samples // 8 * br // sr + pad
+        if i + size > n:
+            break
+        total += samples / sr
+        i += size
+    return total
+
+
+def silence(seconds: float, cache_dir: Path) -> bytes:
+    """和 edge-tts 同格式（MPEG-2，24kHz，48kbps，单声道）的静音；没有 ffmpeg 时返回空（段间就不补静音）。"""
+    if seconds <= 0 or not shutil.which('ffmpeg'):
+        return b''
+    path = cache_dir / f'silence-24k-48k-{round(seconds * 1000)}ms.mp3'
+    if not path.exists():
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + f'.{os.getpid()}.tmp')
+        subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+                        'anullsrc=r=24000:cl=mono', '-t', f'{seconds}', '-c:a', 'libmp3lame', '-b:a', '48k',
+                        '-write_xing', '0', '-id3v2_version', '0', '-f', 'mp3', str(tmp)],
+                       check=True, capture_output=True)
+        os.replace(tmp, path)
+    return path.read_bytes()
+
+
+# ---------- 朗读内容 ----------
+
+@dataclass
+class Segment:
+    key: str                                # 段落 id；章标题是 '<章 id>-title'
+    text: str
+    sents: list[tuple[int, int]] = field(default_factory=list)   # 空 = 不高亮（章标题）
+
+
+def segments(ch: Chapter) -> list[Segment]:
+    """一章要读的内容：章标题（有副标题就接在后面）+ 正文文字段落；跳过插图和脚注注释段（backref）。"""
+    title = ch.title.strip()
+    if ch.subtitle.strip():
+        title = f'{title}. {ch.subtitle.strip()}' if title else ch.subtitle.strip()
+    out = [Segment(f'{ch.id}-title', title)] if title else []
+    for p in ch.paras:
+        if p.kind != 'text' or p.backref or not p.en.strip():
+            continue
+        out.append(Segment(p.id, p.en, list(p.sents) or [(0, len(p.en))]))
+    return out
+
+
+_QUOTES = str.maketrans({'’': "'", '‘': "'", '“': '"', '”': '"', '—': '-', '–': '-'})
+
+
+def align(text: str, words: Iterable[Word]) -> list[int | None]:
+    """逐词时间戳 → 每个词在原文里的起始偏移（按顺序往后找；找不到的记 None，不影响后面的词）。"""
+    norm = text.translate(_QUOTES)
+    out, cur = [], 0
+    for w in words:
+        k = norm.find(w.text.translate(_QUOTES), cur)
+        if k < 0 or k - cur > 200:              # 太远了多半是对错了位置
+            out.append(None)
+            continue
+        out.append(k)
+        cur = k + len(w.text)
+    return out
+
+
+def sentence_starts(text: str, sents: list[tuple[int, int]], words: list[Word], dur: float) -> list[float]:
+    """每句的起始秒（相对本段开头）：句子里第一个对上的词的起点；一个词都没对上就沿用上一句的起点。"""
+    offs = align(text, words)
+    hits = [(o, w.start) for o, w in zip(offs, words) if o is not None]
+    out, prev, j = [], 0.0, 0
+    for ss, se in sents:
+        while j < len(hits) and hits[j][0] < ss:
+            j += 1
+        t = hits[j][1] if j < len(hits) and hits[j][0] < se else prev
+        t = min(max(t, prev), dur)
+        out.append(t)
+        prev = t
+    return out
+
+
+# ---------- 缓存 + 并发合成 ----------
+
+def cache_key(engine: str, voice: str, text: str) -> str:
+    return hashlib.sha256(f'{engine}\n{voice}\n{text}'.encode()).hexdigest()[:32]
+
+
+class SpeechCache:
+    """按段缓存：<key>.mp3 + <key>.json（逐词时间戳）。两个文件都在才算命中。"""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+
+    def _paths(self, key: str) -> tuple[Path, Path]:
+        d = self.root / key[:2]
+        return d / f'{key}.mp3', d / f'{key}.json'
+
+    def get(self, key: str) -> Speech | None:
+        mp3, js = self._paths(key)
+        try:
+            words = [Word(*w) for w in json.loads(js.read_text(encoding='utf-8'))]
+            return Speech(mp3.read_bytes(), words)
+        except (OSError, ValueError, TypeError):
+            return None
+
+    def put(self, key: str, sp: Speech) -> None:
+        mp3, js = self._paths(key)
+        mp3.parent.mkdir(parents=True, exist_ok=True)
+        tag = f'.{os.getpid()}.{threading.get_ident()}.tmp'
+        for path, blob in ((mp3, sp.audio), (js, json.dumps([[w.start, w.end, w.text] for w in sp.words]).encode())):
+            tmp = path.with_name(path.name + tag)
+            tmp.write_bytes(blob)
+            os.replace(tmp, path)
+
+
+class Stopped(Exception):
+    """收到停止信号。"""
+
+
+async def _synth_many(texts: list[str], engine: Engine, voice: str, cache: SpeechCache, *, workers: int,
+                      retries: int, backoff: float, stop: threading.Event | None,
+                      on_done: Callable[[], None]) -> dict[str, Speech]:
+    """合成 texts 里缓存没有的段落（同样的文字只合成一次），返回 文字 → Speech。"""
+    out: dict[str, Speech] = {}
+    todo = []
+    for t in dict.fromkeys(texts):
+        hit = cache.get(cache_key(engine.name, voice, t))
+        if hit is not None:
+            out[t] = hit
+        else:
+            todo.append(t)
+    sem = asyncio.Semaphore(max(1, workers))
+
+    async def one(text: str) -> None:
+        async with sem:
+            for attempt in range(retries + 1):
+                if stop is not None and stop.is_set():
+                    raise Stopped
+                try:
+                    sp = await engine.synth(text, voice)
+                    break
+                except Exception as e:  # noqa: BLE001  网络、限流、服务端断开都按可重试处理
+                    if attempt == retries:
+                        raise TTSError(f'合成失败（已重试 {retries} 次）：{type(e).__name__}: {e}'.rstrip(': ')) from e
+                    await asyncio.sleep(backoff * 2 ** attempt)
+            cache.put(cache_key(engine.name, voice, text), sp)
+            out[text] = sp
+            on_done()
+
+    tasks = [asyncio.ensure_future(one(t)) for t in todo]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    return out
+
+
+# ---------- 一章、全书 ----------
+
+@dataclass
+class ChapterAudio:
+    id: str
+    title: str
+    path: Path
+    dur: float
+
+
+def chapter_js(src: str, dur: float, starts: list[tuple[str, float]], nxt: str) -> str:
+    data = json.dumps({'src': src, 'dur': round(dur, 3), 's': [[i, round(t, 3)] for i, t in starts], 'next': nxt},
+                      ensure_ascii=False, separators=(',', ':'))
+    for a, b in (('<', '\\u003c'), ('>', '\\u003e'), ('&', '\\u0026')):
+        data = data.replace(a, b)
+    return f'window.RB_AUDIO={data};\n'
+
+
+def assemble(segs: list[Segment], speech: dict[str, Speech], gap: bytes) -> tuple[bytes, float, list[tuple[str, float]]]:
+    """按顺序拼成一章：返回 (mp3, 总时长, [(句子元素 id, 起始秒)])。句子元素 id 和 render.render_en 一致：<段 id>-s<k>。"""
+    parts, starts, t = [], [], 0.0
+    gap_dur = mp3_seconds(gap) if gap else 0.0
+    for n, seg in enumerate(segs):
+        if n and gap:
+            parts.append(gap)
+            t += gap_dur
+        sp = speech[seg.text]
+        audio = strip_id3(sp.audio)
+        dur = mp3_seconds(audio)
+        if seg.sents:
+            for k, s in enumerate(sentence_starts(seg.text, seg.sents, sp.words, dur)):
+                starts.append((f'{seg.key}-s{k}', t + s))
+        parts.append(audio)
+        t += dur
+    return b''.join(parts), t, starts
+
+
+def _write(path: Path, blob: bytes) -> None:
+    tmp = path.with_name(path.name + f'.{os.getpid()}.tmp')
+    tmp.write_bytes(blob)
+    os.replace(tmp, path)
+
+
+def has_ffmpeg() -> bool:
+    return shutil.which('ffmpeg') is not None
+
+
+def _ffmeta(s: str) -> str:
+    return re.sub(r'([=;#\\\n])', r'\\\1', s)
+
+
+def build_m4b(chapters: list[ChapterAudio], out: Path, title: str, author: str) -> Path:
+    """用 ffmpeg 把各章 mp3 合成一个带章节标记的 m4b（AAC 64kbps）。"""
+    with tempfile.TemporaryDirectory(dir=out.parent) as td:
+        lst, meta = Path(td) / 'list.txt', Path(td) / 'meta.txt'
+        quote = lambda p: p.resolve().as_posix().replace("'", "'\\''")   # noqa: E731  concat 清单里的单引号转义
+        lst.write_text(''.join(f"file '{quote(c.path)}'\n" for c in chapters), encoding='utf-8')
+        lines = [';FFMETADATA1', f'title={_ffmeta(title)}', f'artist={_ffmeta(author)}', 'genre=Audiobook']
+        t = 0.0
+        for c in chapters:
+            end = t + c.dur
+            lines += ['[CHAPTER]', 'TIMEBASE=1/1000', f'START={round(t * 1000)}', f'END={round(end * 1000)}',
+                      f'title={_ffmeta(c.title)}']
+            t = end
+        meta.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        tmp = Path(td) / 'book.m4b'
+        subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst),
+                        '-i', str(meta), '-map_metadata', '1', '-map_chapters', '1', '-vn', '-c:a', 'aac', '-b:a', '64k',
+                        '-movflags', '+faststart', '-f', 'mp4', str(tmp)], check=True, capture_output=True)
+        os.replace(tmp, out)
+    return out
+
+
+@dataclass
+class AudioResult:
+    done: list[str] = field(default_factory=list)          # 这次生成了音频的章节 id
+    stopped: bool = False
+    seconds: float = 0.0                                    # 用时
+    synthesized: int = 0                                    # 实际调 TTS 的段数（其余是缓存）
+    m4b: Path | None = None
+    m4b_note: str = ''                                      # 没生成 m4b 的原因
+
+
+def read_manifest(audio_dir: Path) -> dict:
+    try:
+        return json.loads((audio_dir / 'manifest.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def build_audio(book: Book, site_dir, cache_dir, *, engine: Engine | None = None, voice: str = '',
+                chapter_ids: Iterable[str] | None = None, m4b: bool = True, workers: int = 3, retries: int = 4,
+                backoff: float = 2.0, stop: threading.Event | None = None,
+                progress: Callable[[dict], None] | None = None, log: Callable[[str], None] | None = None) -> AudioResult:
+    """给 book 的章节生成音频，写进 site_dir/audio/。一章做完就写出这一章（中途停下，做完的章已经能听）。
+    chapter_ids 为 None：全部章节。m4b 只在这次没被停下、且 ffmpeg 可用时生成，包含所有已有音频的章节。"""
+    engine = engine or EdgeTTS()
+    voice = check_voice(voice or default_voice())
+    t0 = time.monotonic()
+    site, cache = Path(site_dir), SpeechCache(Path(cache_dir))
+    audio_dir = site / 'audio'
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    want = None if chapter_ids is None else set(chapter_ids)
+    order = [ch for ch in book.chapters]
+    chosen = [(i, ch, segments(ch)) for i, ch in enumerate(order) if want is None or ch.id in want]
+    chosen = [x for x in chosen if x[2]]
+    total = sum(len(s) for _, _, s in chosen)
+    res, count = AudioResult(), {'done': 0}
+    say = log or (lambda s: None)
+    manifest = read_manifest(audio_dir)
+    if manifest.get('voice') != voice or manifest.get('engine') != engine.name:
+        manifest = {'voice': voice, 'engine': engine.name, 'chapters': {}}     # 换了音色：旧的章节作废
+    gap = silence(GAP, Path(cache_dir))
+
+    def emit(chapter: str) -> None:
+        if progress:
+            progress({'stage': 'audio', 'done': count['done'], 'total': total, 'chapter': chapter,
+                      'chapters_done': len(res.done), 'chapters_total': len(chosen)})
+
+    def save_manifest() -> None:
+        _write(audio_dir / 'manifest.json', json.dumps(manifest, ensure_ascii=False, indent=1).encode())
+
+    emit('')
+    for i, ch, segs in chosen:
+        if stop is not None and stop.is_set():
+            res.stopped = True
+            break
+        before = count['done']
+
+        def on_done(cid=ch.id) -> None:
+            count['done'] += 1
+            res.synthesized += 1
+            emit(cid)
+
+        try:
+            speech = asyncio.run(_synth_many([s.text for s in segs], engine, voice, cache, workers=workers,
+                                             retries=retries, backoff=backoff, stop=stop, on_done=on_done))
+        except Stopped:
+            res.stopped = True
+            break
+        count['done'] = before + len(segs)                  # 缓存命中的段也算进进度
+        blob, dur, starts = assemble(segs, speech, gap)
+        nxt = order[i + 1].id if i + 1 < len(order) else ''
+        _write(audio_dir / f'{ch.id}.mp3', blob)
+        _write(audio_dir / f'{ch.id}.js', chapter_js(f'audio/{ch.id}.mp3', dur, starts, nxt).encode())
+        manifest['chapters'][ch.id] = {'title': ch.title, 'dur': round(dur, 3), 'segments': len(segs)}
+        save_manifest()
+        res.done.append(ch.id)
+        emit(ch.id)
+        say(f'  {ch.id} {ch.title[:40]}：{len(segs)} 段，{fmt_dur(dur)}')
+    save_manifest()
+    have = [ChapterAudio(ch.id, ch.title or ch.id, audio_dir / f'{ch.id}.mp3', manifest['chapters'][ch.id]['dur'])
+            for ch in order if ch.id in manifest['chapters'] and (audio_dir / f'{ch.id}.mp3').is_file()]
+    if not m4b:
+        res.m4b_note = '没有要求生成 m4b'
+    elif res.stopped:
+        res.m4b_note = '中途停下了，m4b 等全部做完再生成'
+    elif not have:
+        res.m4b_note = '还没有任何章节的音频'
+    elif not has_ffmpeg():
+        res.m4b_note = '没有 ffmpeg，跳过 m4b'
+    else:
+        if progress:
+            progress({'stage': 'm4b', 'done': total, 'total': total, 'chapters_done': len(res.done),
+                      'chapters_total': len(chosen)})
+        say(f'合成 m4b（{len(have)} 章）…')
+        res.m4b = build_m4b(have, audio_dir / 'book.m4b', book.title, book.author)
+    res.seconds = round(time.monotonic() - t0, 1)
+    return res
+
+
+def fmt_dur(s: float) -> str:
+    s = int(round(s))
+    return f'{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}' if s >= 3600 else f'{s // 60}:{s % 60:02d}'
+
+
+def has_audio(site_dir, chapter_id: str) -> bool:
+    """阅读页要不要挂播放器：这一章有 audio/<章>.js 和 .mp3。"""
+    d = Path(site_dir) / 'audio'
+    return (d / f'{chapter_id}.js').is_file() and (d / f'{chapter_id}.mp3').is_file()

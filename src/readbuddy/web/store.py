@@ -4,7 +4,7 @@
     meta.json       书名、作者、封面文件名、上传时间、累计用量、各章翻译情况、最近一次任务的状态和进度
     preview.json    全书分析的结果（章节清单、单章预估费用、解析信息），pipeline.preview 生成
     book.json       已翻译的章节（pipeline.run 写）
-    site/           阅读页（pipeline.run 整个重新生成）
+    site/           阅读页（pipeline.run 整个重新生成）；site/audio/ 是朗读（重新生成时带过去，打包 zip 时不带）
     cover.<扩展名>   封面图（能找到才有）
 
 编号只允许 [a-z0-9-]（由书名或文件名生成，不直接用用户给的文件名当路径），所有路径都先校验编号。
@@ -181,6 +181,11 @@ class Store:
             if m.get('status') in BUSY:
                 self.update(m['id'], status='interrupted', message='服务重启时任务还没完成，点「继续」接着做')
                 hit.append(m['id'])
+            a = m.get('audio') or {}
+            if a.get('state') in ('queued', 'running'):
+                self.update(m['id'], audio={**a, 'state': 'interrupted',
+                                            'message': '服务重启时朗读还没生成完，再点「生成」会接着做'})
+                hit.append(m['id'])
         return hit
 
     # ---------- 删除、封面、打包 ----------
@@ -203,14 +208,16 @@ class Store:
         return self.path(bid, 'site')
 
     def zip_site(self, bid: str) -> bytes | None:
-        """site/ 打包成 zip（包里的顶层目录是编号）；不跟随软链接；还没有阅读页时返回 None。"""
+        """site/ 打包成 zip（包里的顶层目录是编号）；不跟随软链接、不带朗读音频（audio/，太大，单独下载）；
+        还没有阅读页时返回 None。"""
         site = self.site_dir(bid)
         if self.path(bid).is_symlink() or site.is_symlink() or not (site / 'index.html').is_file():
             return None
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
             for dirpath, dirnames, filenames in os.walk(site, followlinks=False):
-                dirnames[:] = sorted(d for d in dirnames if not os.path.islink(os.path.join(dirpath, d)))
+                dirnames[:] = sorted(d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))
+                                     and not (dirpath == str(site) and d == 'audio'))
                 for f in sorted(filenames):
                     full = os.path.join(dirpath, f)
                     if os.path.islink(full) or not os.path.isfile(full):

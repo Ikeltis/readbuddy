@@ -211,6 +211,128 @@
       } catch { /* 进度数据坏了就从头读 */ }
     }
   }
+  // ---- 朗读（audio/<章>.js 提供 window.RB_AUDIO = {src, dur, s: [[句子 id, 起始秒]...], next}）----
+  // 打开「朗读」进入听读模式：点句子从这句开始读（这时点词不查词，关掉朗读恢复），当前句高亮并跟着滚动。
+  const AU = window.RB_AUDIO || null;
+  if (D && AU && typeof AU.src === 'string' && Array.isArray(AU.s)) {
+    const sents = AU.s.map(([id, t]) => ({el: document.getElementById(id), t: +t})).filter(x => x.el && x.t >= 0);
+    const byId = new Map(sents.map((x, i) => [x.el.id, i]));
+    const audio = new Audio();
+    audio.preload = 'none';
+    audio.src = AU.src;
+    const RATES = ['0.75', '0.9', '1', '1.1', '1.25', '1.5'];
+    const listenKey = `rb.${book}.audio`;
+    const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+    const btn = document.createElement('button');
+    btn.className = 'iconbtn listen';
+    btn.id = 'listenBtn';
+    btn.textContent = '朗读';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.setAttribute('aria-controls', 'player');
+    btn.title = '听读模式：点句子从这句开始读';
+    $('.bar .sp')?.after(btn);
+
+    const pl = document.createElement('div');
+    pl.className = 'player';
+    pl.id = 'player';
+    pl.hidden = true;
+    pl.setAttribute('role', 'region');
+    pl.setAttribute('aria-label', '朗读');
+    pl.innerHTML = '<button type="button" class="pbtn" id="plPrev" aria-label="上一句">⏮</button>'
+      + '<button type="button" class="pbtn main" id="plPlay" aria-label="播放">▶</button>'
+      + '<button type="button" class="pbtn" id="plNext" aria-label="下一句">⏭</button>'
+      + '<span class="ptime" id="plTime">0:00</span>'
+      + '<input type="range" id="plSeek" min="0" step="0.1" value="0" aria-label="进度">'
+      + '<span class="ptime" id="plDur"></span>'
+      + `<select id="plRate" aria-label="语速">${RATES.map(r => `<option value="${r}">${r}×</option>`).join('')}</select>`
+      + '<button type="button" class="pbtn" id="plClose" aria-label="关闭朗读">✕</button>';
+    document.body.append(pl);
+    const plPlay = $('#plPlay'), seek = $('#plSeek'), rate = $('#plRate');
+    seek.max = String(AU.dur || 0);
+    $('#plDur').textContent = fmt(AU.dur);
+    const r0 = get('rb.rate', '1');
+    rate.value = RATES.includes(r0) ? r0 : '1';
+    const applyRate = () => { audio.playbackRate = +rate.value; audio.defaultPlaybackRate = +rate.value; };
+    applyRate();
+    rate.addEventListener('change', () => { applyRate(); set('rb.rate', rate.value); });
+
+    // 当前句：起始秒不超过当前时间的最后一句（二分）
+    const at = t => { let lo = 0, hi = sents.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (sents[m].t <= t + 0.05) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+    let cur = -1, userScroll = 0;
+    addEventListener('wheel', () => { userScroll = Date.now(); }, {passive: true});
+    addEventListener('touchmove', () => { userScroll = Date.now(); }, {passive: true});
+    function mark(k) {
+      if (k === cur) return;
+      sents[cur]?.el.classList.remove('speaking');
+      cur = k;
+      const el = sents[k]?.el;
+      if (!el) return;
+      el.classList.add('speaking');
+      const r = el.getBoundingClientRect();
+      // 用户刚手动滚过（4 秒内）就不抢滚动；句子跑出视口时才滚
+      if (!audio.paused && Date.now() - userScroll > 4000 && (r.top < 70 || r.bottom > innerHeight - 90))
+        el.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
+    }
+    let saveT = 0;
+    audio.addEventListener('timeupdate', () => {
+      const t = audio.currentTime;
+      if (document.activeElement !== seek) seek.value = String(t);
+      $('#plTime').textContent = fmt(t);
+      mark(at(t));
+      if (Date.now() - saveT > 3000) { saveT = Date.now(); set(listenKey, JSON.stringify({ch: D.chapter, t})); }
+    });
+    const syncBtn = () => { const p = audio.paused; plPlay.textContent = p ? '▶' : '❚❚'; plPlay.setAttribute('aria-label', p ? '播放' : '暂停'); };
+    audio.addEventListener('play', syncBtn);
+    audio.addEventListener('pause', syncBtn);
+    audio.addEventListener('loadedmetadata', () => { if (audio.duration && isFinite(audio.duration)) { seek.max = String(audio.duration); $('#plDur').textContent = fmt(audio.duration); } });
+    audio.addEventListener('ended', () => {
+      set(listenKey, JSON.stringify({ch: D.chapter, t: 0}));
+      if (AU.next) { try { sessionStorage.setItem('rb.autoplay', '1'); } catch { /* 存不了就不自动接 */ } location.href = `${AU.next}.html`; }
+    });
+    const play = t => {
+      if (t !== undefined) audio.currentTime = Math.max(0, t);
+      audio.play().catch(() => syncBtn());       // 浏览器拦了自动播放：停在暂停状态，点 ▶ 继续
+    };
+    function setListen(on) {
+      root.dataset.listen = on ? 'on' : '';
+      btn.setAttribute('aria-pressed', String(on));
+      pl.hidden = !on;
+      if (on) { hidePop(); if (audio.preload === 'none') audio.preload = 'metadata'; }
+      else audio.pause();
+    }
+    btn.addEventListener('click', () => {
+      const on = root.dataset.listen !== 'on';
+      setListen(on);
+      if (!on) return;
+      // 上次在这一章听到哪里就从哪里接着
+      let t = 0;
+      try { const s = JSON.parse(get(listenKey, 'null')); if (s && s.ch === D.chapter && s.t > 0) t = +s.t; } catch { /* 没有记录 */ }
+      if (!t) { const vis = sents.find(x => x.el.getBoundingClientRect().top > 70); if (vis && vis !== sents[0]) t = vis.t; }
+      play(t);
+    });
+    plPlay.addEventListener('click', () => (audio.paused ? play() : audio.pause()));
+    $('#plPrev').addEventListener('click', () => { const k = at(audio.currentTime); const back = audio.currentTime - (sents[k]?.t ?? 0) > 1.5 ? k : k - 1; play(sents[Math.max(0, back)]?.t ?? 0); });
+    $('#plNext').addEventListener('click', () => { const k = at(audio.currentTime) + 1; if (sents[k]) play(sents[k].t); });
+    $('#plClose').addEventListener('click', () => { setListen(false); btn.focus(); });
+    seek.addEventListener('change', () => play(+seek.value));
+    // 听读模式下点句子：从这句开始读（捕获阶段先拦下，不触发查词）；析按钮、脚注、链接照常
+    document.addEventListener('click', e => {
+      if (root.dataset.listen !== 'on') return;
+      const t = e.target;
+      if (!(t instanceof Element) || t.closest('.ls, .fn, a, button, .player, .notes, .panel')) return;
+      const s = t.closest('.s');
+      if (!s || !byId.has(s.id)) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      play(sents[byId.get(s.id)].t);
+    }, true);
+    // 上一章读完跳过来的：直接接着读
+    let auto = false;
+    try { auto = sessionStorage.getItem('rb.autoplay') === '1'; sessionStorage.removeItem('rb.autoplay'); } catch { /* 忽略 */ }
+    if (auto) { setListen(true); play(0); }
+  }
+
   const resume = $('#resume');
   if (resume) {
     try {
