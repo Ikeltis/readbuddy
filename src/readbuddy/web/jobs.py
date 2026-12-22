@@ -5,7 +5,8 @@
 - queued：翻译任务在排队；running：翻译中；
 - ready：分析完、还没翻译；done：这次选的章节都翻完了；paused：已暂停；
 - error：出错（message 是中文原因）；interrupted：服务重启时任务还没跑完。
-kind 是最近一次任务的种类（analyze / translate / long），「继续」按它重新入队。
+kind 是最近一次任务的种类（analyze / translate / long），「继续」按它重新入队；翻译任务在长难句阶段被暂停时
+kind 改成 long、chapters 是还没做长难句的章节，「继续」只补做长难句。
 meta.json 的 long_counts 是做过长难句的章节：章 id → 标出的句数；with_long 是最近一次翻译任务要不要顺带做长难句。
 
 进度（pipeline.run 的 progress 事件）写进 meta.json 的 progress，网页每 2 秒读一次。
@@ -332,8 +333,13 @@ class JobQueue:
         left = [c for c in job.chapters if c not in res.done]
         last = dict(meta.get('progress') or {})
         last['usage'] = usage_of(llm, judge).to_dict()
+        # 翻完了、但长难句阶段被暂停：剩下的章节转成补做长难句任务（kind=long），「继续」只做长难句
+        long_left = [c for c in job.chapters if c in done and c not in counts] if job.long and job.stop.is_set() else []
         if res.stopped and left:
             self.store.update(bid, status='paused', chapters=left, done=done, long_counts=counts, progress=last, message='')
+        elif long_left:
+            self.store.update(bid, status='paused', kind='long', chapters=long_left, done=done, long_counts=counts,
+                              progress=last, message='')
         else:
             pending = sum(done.get(c, 0) for c in job.chapters)
             self.store.update(bid, status='done', chapters=[], done=done, long_counts=counts, progress=last,

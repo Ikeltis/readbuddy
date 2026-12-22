@@ -198,3 +198,22 @@ def test_long_job_reports_chapter_that_no_longer_matches(web):
     assert m['status'] == 'done' and m['long_counts'] == {'c1': 1}
     assert m['message'] == m['progress']['notice'] == '第 3 章原文和已译版本对不上，跳过；请重新翻译这一章'
     assert Book.load(bj).chapters[1].paras[0].id == 'c3-p2'                   # 原样保留
+
+
+def test_pause_during_long_phase_of_translate_resumes_long(web):
+    def pausing(tier, content, schema, use_cache):
+        if schema is LongOut:
+            assert web.post(f'/api/books/{web.bid}/pause').json()['stopping'] is True
+        return web_responder(tier, content, schema, use_cache)
+    web.state['responder'] = pausing
+    web.post(f'/api/books/{web.bid}/translate', json={'chapters': ['c1', 'c3']})
+    web.jobs.run_pending()
+    m = meta(web)
+    assert m['status'] == 'paused' and set(m['done']) == {'c1', 'c3'} and m['long_counts'] == {'c1': 1}
+    assert m['kind'] == 'long' and m['chapters'] == ['c3']                        # 翻译做完了，剩下的是长难句
+    web.state['responder'] = web_responder
+    assert web.post(f'/api/books/{web.bid}/resume').status_code == 202
+    assert web.jobs._queue[0].kind == 'long'
+    web.jobs.run_pending()
+    m = meta(web)
+    assert m['status'] == 'done' and m['long_counts'] == {'c1': 1, 'c3': 1}
