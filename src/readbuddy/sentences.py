@@ -143,6 +143,11 @@ def _segments(sent):
     return out
 
 
+def _finite_aux(t) -> bool:
+    """助动词，但不算 being、having 这类 -ing 形式（The weather being fine 里的 being 被标成 AUX）。"""
+    return t.pos_ == 'AUX' and t.tag_ != 'VBG'
+
+
 def _absolute(sent) -> bool:
     segs = _segments(sent)
     if len(segs) < 2:
@@ -150,10 +155,10 @@ def _absolute(sent) -> bool:
     for i, seg in enumerate(segs):
         if not 2 <= len(seg) <= 12 or any(t.dep_ == 'ROOT' for t in seg):
             continue
-        if any(t.dep_ in ('mark', 'cc') or t.pos_ in ('SCONJ', 'CCONJ', 'AUX', 'ADP') or t.tag_ in ('WDT', 'WP', 'WRB')
-               for t in seg[:2]):
+        if any(t.dep_ in ('mark', 'cc') or t.pos_ in ('SCONJ', 'CCONJ', 'ADP') or _finite_aux(t)
+               or t.tag_ in ('WDT', 'WP', 'WRB') for t in seg[:2]):
             continue
-        if any(t.dep_ == 'mark' or t.tag_ in ('WDT', 'WP', 'WP$', 'WRB') or t.pos_ == 'AUX' for t in seg):
+        if any(t.dep_ == 'mark' or t.tag_ in ('WDT', 'WP', 'WP$', 'WRB') or _finite_aux(t) for t in seg):
             continue
         first = seg[0]
         if first.pos_ in ('VERB', 'ADV', 'ADP') or (first.pos_ == 'PRON' and first.tag_ != 'PRP$'):

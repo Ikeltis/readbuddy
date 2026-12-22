@@ -31,6 +31,8 @@ def feats(text: str) -> LongCand:
     (S.CLEFT, 'It was in London that I first met her.', 'It was such a cold day that we stayed in.'),
     (S.ABSOLUTE, 'The dinner finished, the guests went home.', 'When the dinner finished, the guests went home.'),
     (S.ABSOLUTE, 'He stood by the door, his hands trembling with cold.', 'He went home, tired and hungry.'),
+    (S.ABSOLUTE, 'The weather being fine, we went for a walk.', 'Being tired, she went to bed.'),     # being 被标成 AUX
+    (S.ABSOLUTE, 'Her sister being ill, Elizabeth walked to Netherfield.', 'The weather was fine, so we went out.'),
     (S.PARTICIPLE, 'Walking along the river, she saw a boat.', 'Walking is good for you.'),
     (S.LONG_SUBJ, 'The old man who had lived in the cottage by the river for many years finally left.', 'The man left.'),
     (S.INTERRUPT, 'The plan, however, failed.', 'My father finally recovered, which was good.'),
