@@ -126,11 +126,17 @@ td.name small { display: block; color: var(--muted); font-family: var(--font-en)
 .st.new { color: var(--muted); }
 .st.ok { color: var(--ok); }
 .st.warn { color: var(--warn); }
+.st.ls { color: var(--muted); margin-left: .7em; }
 /* 汇总条贴在视口底部：章节多（几十行）时不用滚到表尾就能看到所选费用、点「开始翻译」 */
 .sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem;
   position: sticky; bottom: 0; z-index: 5; margin: 0 0 .6rem; padding: .8rem 0 calc(.8rem + env(safe-area-inset-bottom));
   background: var(--bg); border-top: 1px solid var(--rule); }
 .sum p { margin: 0; font-variant-numeric: tabular-nums; }
+.sum .opt { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; }
+.opt label { display: inline-flex; align-items: center; gap: .45em; cursor: pointer; }
+.opt input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.longfix { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem; margin: .4rem 0 .6rem; }
+.longfix .hint { margin: 0; }
 .parse { margin-top: 2.2rem; color: var(--zh); font-size: 14px; }
 .parse summary { cursor: pointer; color: var(--muted); }
 .parse summary:hover { color: var(--ink); }

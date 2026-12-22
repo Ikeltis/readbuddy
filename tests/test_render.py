@@ -286,3 +286,85 @@ def test_shelf_link_only_in_web_mode(tmp_path):
         assert '<a class="shelf" href="../../../" hidden>← 返回书架</a>' in (tmp_path / 'web' / name).read_text('utf-8')
     js = (tmp_path / 'web' / 'assets' / 'reader.js').read_text('utf-8')
     assert "location.protocol === 'http:'" in js
+
+
+def long_book():
+    from readbuddy.model import Analysis, Chunk, Layer
+    s1 = 'A <b>bold</b> start, it goes on.'
+    en = 'Short one. ' + s1
+    a = Analysis(sent=1, level=4, tags=['让步倒装', '<i>x</i>'], words=7,
+                 chunks=[Chunk(text='A <b>bold</b> start', role='sub'), Chunk(text=', it goes on.', role='main')],
+                 trunk_en='it goes on', trunk_zh='它继续',
+                 layers=[Layer(en='A … start', zh='开头<script>', role='让<b>步'), Layer(en='it goes on', zh='它继续')],
+                 point='难点 <b>', how='先找主干')
+    bad = a.model_copy(update={'sent': 5})                          # 下标超出断句范围：不显示
+    p = Para(id='c1-p1', en=en, zh='短的。', sents=[(0, 10), (11, len(en))], analyses=[a, bad], status='ok')
+    p2 = Para(id='c1-p2', en='Plain.', zh='平。', sents=[(0, 6)], status='ok')
+    return Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[p, p2]),
+                                     Chapter(id='c2', title='II', paras=[Para(id='c2-p1', en='End.', zh='完。',
+                                                                            sents=[(0, 4)], status='ok')])])
+
+
+def test_render_long_button_after_sentence():
+    h = render_en(long_book().chapters[0].paras[0])
+    btn = ('<button type="button" class="ls" data-lv="4" aria-expanded="false" aria-controls="c1-p1-a1" '
+           'title="长难句解析">析</button>')
+    assert h.count('class="ls"') == 1 and h.endswith(f'<span class="w">on</span>.</span>{btn}')   # 紧跟在第二句的 .s 后面
+    assert h.index('id="c1-p1-s0"') < h.index('id="c1-p1-s1"') < h.index(btn)
+
+
+def test_render_long_panel_and_review(tmp_path):
+    render_book(long_book(), tmp_path, 'b')
+    c1 = (tmp_path / 'c1.html').read_text('utf-8')
+    panel = re.search(r'<section class="panel" id="c1-p1-a1" hidden aria-label="长难句解析">.*?</section>', c1).group(0)
+    assert '<span class="tag k">考研</span><span class="tag">让步倒装</span>' in panel and '7 词' in panel
+    assert '<span class="ck sub">A &lt;b&gt;bold&lt;/b&gt; start</span><span class="ck main">, it goes on.</span>' in panel
+    assert '<b>' not in panel and '<script>' not in panel and '&lt;i&gt;x&lt;/i&gt;' in panel     # 所有文字都转义
+    assert '<i class="main"></i>主干' in panel and '<i class="ins"></i>插入语' in panel
+    assert '<span class="sv" lang="en">it goes on</span>　→　它继续' in panel
+    assert ('<ol class="layers"><li><span class="en" lang="en">A … start</span><span class="cn">'
+            '<span class="tag">让&lt;b&gt;步</span>开头&lt;script&gt;</span></li>'
+            '<li><span class="en" lang="en">it goes on</span><span class="cn">它继续</span></li></ol>') in panel   # 没有作用就没有标签
+    assert not any(c in panel for c in '—|•')                         # 不用破折号、竖线之类的分隔符
+    assert '<div class="sec point"><div class="h">难点</div>难点 &lt;b&gt;</div>' in panel
+    assert '<div class="sec how"><div class="h">怎么读懂</div>先找主干</div>' in panel
+    assert c1.count('class="panel"') == 1                            # 超出范围的那条不显示
+    row = re.search(r'<div class="row" id="c1-p1">.*?</section></div>', c1).group(0)
+    assert row.index('<aside class="notes">') < row.index('<section class="panel"')     # 面板在段落那一行里、边注之后
+    review = c1[c1.index('<section class="review"'):]
+    assert '本章长难句' in review and '本章词汇' not in review            # 没有词条也出现长难句小节
+    assert ('<li data-lv="4"><a class="lsjump" href="#c1-p1-s1" data-a="c1-p1-a1" lang="en">'
+            'A &lt;b&gt;bold&lt;/b&gt; start, it goes on.</a><span class="tag">考研</span></li>') in review
+    c2 = (tmp_path / 'c2.html').read_text('utf-8')
+    assert '本章长难句' not in c2 and 'class="ls"' not in c2 and 'class="review"' not in c2
+
+
+def test_long_section_after_key_cards_before_vocab(tmp_path):
+    from readbuddy.model import Analysis, Chunk
+    book = sample_book()
+    p = book.chapters[0].paras[0]
+    p.analyses = [Analysis(sent=0, level=3, words=6, chunks=[Chunk(text=p.en[:30], role='main')], trunk_en='',
+                           trunk_zh='', layers=[], point='', how='')]
+    render_book(book, tmp_path, 'pride')
+    c1 = (tmp_path / 'c1.html').read_text('utf-8')
+    assert c1.index('本章重点表达') < c1.index('本章长难句') < c1.index('本章词汇')
+    panel = re.search(r'<section class="panel".*?</section>', c1).group(0)
+    assert '主干' in panel and 'class="trunk"' not in panel and '逐层意思' not in panel and '难点' not in panel
+
+
+def test_sentence_start():
+    from readbuddy.render import sentence_start
+    assert sentence_start('one two three') == 'one two three'
+    assert sentence_start('a b c d e f g h i j') == 'a b c d e f g h …'
+
+
+def test_reader_assets_handle_long_sentences():
+    from importlib import resources
+    js = resources.files('readbuddy').joinpath('assets', 'reader.js').read_text('utf-8')
+    css = resources.files('readbuddy').joinpath('assets', 'reader.css').read_text('utf-8')
+    assert '.ls[data-lv]' in js and '.lslist li[data-lv]' in js and 'function setLs' in js and '.lsjump' in js
+    assert "aria-expanded" in js and 'panel.hidden = !open' in js
+    assert '--c-sub: #2F5D8A' in css and '--c-mod: #3F7A4A' in css and '--c-ins: #8A6A2F' in css
+    assert '[data-theme="night"] { --c-main: var(--ink); --c-sub: #8DB4DE' in css
+    assert '.panel { grid-column: 1 / -1;' in css and '.ck.ins {' in css and 'border-bottom-style: dashed' in css
+    assert '.ls.off, .lslist li.off { display: none; }' in css and 'ol.layers .cn .tag {' in css

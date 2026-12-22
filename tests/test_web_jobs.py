@@ -142,10 +142,11 @@ def test_rebuild_dict(env, monkeypatch):
     calls = []
     monkeypatch.setattr(jobs, 'fetch', lambda d: calls.append('ecdict'))
     monkeypatch.setattr(jobs, 'fetch_list', lambda d: calls.append('phrases'))
+    monkeypatch.setattr(jobs, 'fetch_cefrj', lambda d: calls.append('cefrj'))
     assert env.q.submit_rebuild_dict() and not env.q.submit_rebuild_dict()
     assert env.q.dict_status['state'] == 'queued'
     env.q.run_pending()
-    assert calls == ['ecdict', 'phrases'] and env.q.dict_status['state'] == 'done'
+    assert calls == ['ecdict', 'phrases', 'cefrj'] and env.q.dict_status['state'] == 'done'
     monkeypatch.setattr(jobs, 'fetch', lambda d: (_ for _ in ()).throw(RuntimeError('下载 ECDICT 失败')))
     env.q.submit_rebuild_dict()
     env.q.run_pending()

@@ -92,6 +92,21 @@ def test_two_runs_merge_and_reuse_glossary(setup):
     assert f'class="shelf" href="{SHELF_HREF}" hidden' in (site / 'c1.html').read_text('utf-8')
 
 
+def test_regenerating_site_relevels_stored_words(setup):
+    _run(setup, ['c1'], FakeLLM(responder))
+    bj = setup[0] / 'bk' / 'book.json'
+    book = Book.load(bj)
+    note = book.chapters[0].paras[0].notes[0]
+    assert (note.lemma, note.level) == ('universally', 4)
+    note.level = 7                                                   # 按旧规则定的等级
+    book.save(bj)
+    llm = FakeLLM(responder)
+    _run(setup, ['c2'], llm)                                         # 补翻别的章：全书单词按现在的规则重算
+    assert Book.load(bj).chapters[0].paras[0].notes[0].level == 4
+    assert all(c[2] != 'BatchOut' or '[c1-' not in c[1] for c in llm.calls)     # c1 没有重翻
+    assert '"lv": 4' in (setup[0] / 'bk' / 'site' / 'c1.html').read_text('utf-8')
+
+
 def test_stop_writes_only_finished_chapters(setup):
     tmp_path, data, epub, dic = setup
     stop = threading.Event()

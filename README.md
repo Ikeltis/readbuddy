@@ -8,11 +8,13 @@
 
 ```bash
 docker compose -f compose.dev.yml build     # 第一次
-./dev python -m readbuddy fetch-dict         # 下载 ECDICT 词库（约 63 MB，只需一次）
+./dev python -m readbuddy fetch-dict         # 下载 ECDICT 词库（约 63 MB）、短语表和 CEFR-J 词表，只需一次
 ./dev python -m readbuddy ping               # 测试大模型连接
 ```
 
-从 v1.3 之前的版本升级后，要重新运行一次 `./dev python -m readbuddy fetch-dict`：v1.3 的词库多了牛津 3000 和柯林斯星级两列（oxford、collins），旧词库能用，但没有名次的常见词（如 cannot）会被当成超纲。已下载的文件不会重新下载。
+从 v1.3 之前的版本升级后，要重新运行一次 `./dev python -m readbuddy fetch-dict`：v1.3 的词库多了牛津 3000 和柯林斯星级两列（oxford、collins）。已下载的文件不会重新下载。
+
+单词等级改成「考试标签、CEFR-J、wordfreq 词频取较低的一档」（理由见 `docs/adr/0001-cefrj-first-word-levels.md`）之后：先重建开发镜像（`docker compose -f compose.dev.yml build`，新增依赖 wordfreq），再运行一次 `fetch-dict`（或在网页「设置」里点「重建词库」）下载 CEFR-J 词表。没有这个词表也能用，只是 cute、excited 这类常用词的等级会偏高。已经翻好的书不用重新翻译：以后每次重新生成阅读页（补翻、补做长难句）都会按新规则重算全书单词的等级，不花钱。
 
 大模型凭据从环境变量读取，**不要写进仓库**：
 
@@ -22,6 +24,7 @@ docker compose -f compose.dev.yml build     # 第一次
   - `READBUDDY_LLM_BASE_URL`、`READBUDDY_LLM_API_KEY`、`READBUDDY_LLM_AUTH_TOKEN`
   - `READBUDDY_LLM_MODEL_LIGHT`（默认 claude-haiku-5-5）、`READBUDDY_LLM_MODEL_HEAVY`（默认 claude-sonnet-5-5）
   - `READBUDDY_LLM_EFFORT_LIGHT` / `_EFFORT_HEAVY`、`READBUDDY_LLM_MAX_WORKERS`（并行章节数，默认 4）
+  - `READBUDDY_JEV_BASE_URL`、`READBUDDY_JEV_API_KEY`、`READBUDDY_JEV_MODEL`（可选，三项都填才启用）：长难句先由 Jev 逐句判定值不值得解析、定难度，只把值得的句子交给翻译模型解析，省钱。`BASE_URL` 填完整的接口地址（如 `https://host/v1/systemone`）。不配置时由翻译模型一次完成判定和解析
 
 ## 使用
 
@@ -29,12 +32,15 @@ docker compose -f compose.dev.yml build     # 第一次
 ./dev python -m readbuddy translate books/pride.epub --chapters 2-3   # 先试两章
 ./dev python -m readbuddy translate books/pride.epub                  # 整本书
 ./dev python -m readbuddy render out/pride/book.json                  # 只改了样式时重新生成网页，不花钱
+./dev python -m readbuddy long books/pride.epub                       # 已经翻好的章节补做长难句解析（不重新翻译）
 ```
 
 - 开跑前会先估算费用，确认后才开始（加 `--yes` 跳过确认，加 `--dry-run` 只估算）。
 - Gutenberg 等版本常把书名页、序言放在目录第一项，试译前先用 `--dry-run` 看看章节列表再挑章。
 - 每次 AI 调用都缓存在 `data/llm-cache/`，中断后重跑同一条命令会从断点继续；翻译失败的段落标为「待翻译」，下次运行自动补上。
 - 结果在 `out/<书名>/`：打开 `index.html` 开始读；`report.json` 里有用量、待翻译和可疑段落。
+- 翻译时默认顺带做长难句解析（加 `--no-long` 关掉）：程序先免费挑出候选句，再由 AI 判定、解析，宁缺毋滥，没有难句的章一句都不标。费用在预估里单独一行。阅读页里点句末的「析」展开解析，章末有「本章长难句」。
+- 以前翻好的书用 `long` 补做：只处理已翻译、还没做过长难句的章节（`-o` 指向原来的输出目录，`--chapters` 可以只做几章），结果合并进 book.json 并重新生成网页。
 
 ## 网页界面
 
@@ -51,6 +57,7 @@ docker compose up -d --build        # 常驻运行（restart: unless-stopped）�
 - 大模型凭据和模型名只从 `.env` 读（和命令行同一份），网页上只显示、不修改。改了 `.env` 之后在仓库目录执行 `docker compose up -d`，compose 会自动重建容器、读到新值（`docker compose restart` 不会重新读 .env）。
 - 数据都在 `./data`：词库和翻译缓存与命令行共用；每本书在 `data/books/<编号>/`（原书、预览、book.json、阅读页 `site/`）。第一次使用前先在「设置」里点「重建词库」，或运行 `./dev python -m readbuddy fetch-dict`。
 - 同一时间只翻一本书，其余排队。「暂停」会等当前这一批翻完再停，已翻完的章节马上能读；服务重启时没跑完的任务显示「已中断」，点「继续」接着翻（已翻过的批次走缓存，不重复花钱）。
+- 「开始翻译」上方的「同时解析长难句」默认勾上，长难句的候选数和预估费用单独一行。已经翻好的章节可以点「补做长难句解析」（只处理还没做过长难句的章节，同样可以暂停和继续）；章节表里做过的章节显示「长难句 N」。配置了 Jev 时，设置页显示它的主机名和模型名，「测试连接」一起测。
 - 「下载阅读页 zip」得到的网页解开后用浏览器直接打开（`file://`）就能读。
 - 开发时也可以直接在开发容器里起服务：`docker compose -f compose.dev.yml run --rm -p 127.0.0.1:8781:8781 dev python -m readbuddy serve --host 0.0.0.0`。
 
@@ -61,3 +68,9 @@ docker compose up -d --build        # 常驻运行（restart: unless-stopped）�
 ```
 
 设计文档：`docs/superpowers/specs/2026-12-20-readbuddy-design.md`。
+
+## 数据来源
+
+- 词典：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）。
+- 单词等级用到 CEFR-J 词表（`data/cefrj.csv`，由 `fetch-dict` 从 [olp-en-cefrj](https://github.com/openlanguageprofiles/olp-en-cefrj) 下载）：The CEFR-J Wordlist Version 1.5. Compiled by Yukio Tono, Tokyo University of Foreign Studies.
+- 词频分档用 [wordfreq](https://github.com/rspeer/wordfreq)，它的数据按 CC BY-SA 4.0 授权。

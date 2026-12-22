@@ -10,6 +10,9 @@
 /* 次要文字 --muted 在底色和面板上都 ≥4.5:1；夜间让滚动条和原生控件也变暗 */
 [data-theme="paper"], [data-theme="white"] { color-scheme: light; }
 [data-theme="night"] { color-scheme: dark; }
+/* 长难句结构分块：主干、从句、修饰成分、插入语（夜间换成对应的亮色） */
+[data-theme="paper"], [data-theme="white"] { --c-main: var(--ink); --c-sub: #2F5D8A; --c-mod: #3F7A4A; --c-ins: #8A6A2F; }
+[data-theme="night"] { --c-main: var(--ink); --c-sub: #8DB4DE; --c-mod: #8CC49A; --c-ins: #D2B274; }
 
 * { box-sizing: border-box; }
 html { background: var(--bg); color: var(--ink); font-size: var(--fs); }
@@ -112,6 +115,47 @@ sup.fn.dead { color: var(--muted); cursor: default; background: none; }
 .note .part .hw { font-size: .9rem; color: var(--ink); margin-right: .35em; }
 .note .part .tag { vertical-align: 1px; }
 .part.off { display: none; }
+
+/* 长难句：句末「析」、解析面板（横跨正文和边注两栏，默认隐藏）、章末列表 */
+.ls { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font-zh); font-size: .62rem; font-weight: 600; color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); border-radius: 4px;
+  padding: 0 .3em; margin-left: .25em; line-height: 1.4; vertical-align: .25em; }
+.ls:hover, .ls[aria-expanded="true"] { background: var(--accent); color: var(--bg); }
+.ls:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ls.off, .lslist li.off { display: none; }
+.s.open { background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 3px; }
+.panel { grid-column: 1 / -1; margin-top: .9rem; background: var(--panel); border-radius: 10px;
+  padding: 1.1rem 1.3rem 1.2rem; font-size: .86rem; line-height: 1.75; }
+.panel[hidden] { display: none; }
+.panel .ph { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .6rem; margin-bottom: .8rem; }
+.panel .ph .t { font-weight: 600; }
+.panel .ph .tag { margin-left: 0; }
+.panel .sec { margin-top: 1rem; }
+.panel .sec > .h { font-size: 12px; letter-spacing: .12em; color: var(--muted); font-weight: 600; margin-bottom: .35rem; }
+.struct { font-family: var(--font-en); font-size: 1.02rem; line-height: 1.9; }
+.ck { border-bottom: 2px solid; padding-bottom: 1px; }
+.ck.main { border-color: var(--c-main); font-weight: 600; }
+.ck.sub { border-color: var(--c-sub); color: var(--c-sub); }
+.ck.mod { border-color: var(--c-mod); color: var(--c-mod); }
+.ck.ins { border-color: var(--c-ins); color: var(--c-ins); border-bottom-style: dashed; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; font-size: 12px; color: var(--muted); margin-top: .4rem; }
+.legend i { display: inline-block; width: 1.2em; height: 0; border-bottom: 2px solid; vertical-align: middle; margin-right: .3em; }
+.legend i.main { border-color: var(--c-main); }
+.legend i.sub { border-color: var(--c-sub); }
+.legend i.mod { border-color: var(--c-mod); }
+.legend i.ins { border-color: var(--c-ins); border-bottom-style: dashed; }
+.trunk .sv { font-family: var(--font-en); font-weight: 600; }
+ol.layers { margin: .2rem 0 0; padding-left: 1.3em; }
+ol.layers li { margin: .25rem 0; }
+ol.layers .en { font-size: .95rem; line-height: 1.6; display: block; }
+ol.layers .cn { color: var(--zh); }
+ol.layers .cn .tag { margin: 0 .45em 0 0; }
+.panel .how { border-left: 3px solid var(--accent); padding-left: .8em; }
+.lslist { margin: 0 0 3rem; padding-left: 1.3em; font-size: .85rem; }
+.lslist li { margin: .35rem 0; }
+.lslist a { font-family: var(--font-en); color: var(--ink); text-decoration: none; }
+.lslist a:hover { color: var(--accent); }
 
 /* 章末复习 */
 .review { margin-top: 4rem; padding-top: 2rem; border-top: 1px solid var(--rule); }

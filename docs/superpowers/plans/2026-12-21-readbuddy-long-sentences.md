@@ -99,7 +99,7 @@ README.md             # 改：CEFR-J / wordfreq 升级说明和数据来源；Je
 15. **综合分**：`Verdict` 多存一个 `combined`，`test_combined_score_threshold_and_level` 里有「只看 worth 会判反」的两个例子（worth 0.2、score 3.0 过；worth 0.62、score 0.4 不过）。阈值常量叫 `JEV_PASS`（原来的 `JEV_WORTH` 不再有）。
 16. **「连续失败 5 次以上」= 第 5 次连续失败时停用**；成功一次清零。4 个请求并发时「连续」是近似的，已经在路上的请求照常完成。最多 4 个并发由 `JevJudge` 里的信号量保证（各章并行时也不超过 4 个）。
 17. **用量**：Jev 有自己的 `Usage`（不和大模型客户端共用一把锁），进度事件、`report.json`、网页 meta 的累计用量都用 `total_usage(llm.usage, judge.usage)` 加起来；Jev 的调用次数也算进「调用 N 次」。
-18. **暂停的语义**：长难句以章为单位，一章做完才写入并记 `long=True`；中途暂停的章保持「没做过」。翻译任务（顺带做长难句）在长难句阶段被暂停时，翻好的章节照样写入，任务算「已完成」（翻译部分完成了），没做完长难句的章节之后可以点「补做」。
+18. **暂停的语义**：长难句以章为单位，一章做完才写入并记 `long=True`；中途暂停的章保持「没做过」。翻译任务（顺带做长难句）在长难句阶段被暂停时，翻好的章节照样写入，任务算「已暂停」，kind 改成 long、chapters 是还没做长难句的章节，「继续」只补做这些章的长难句（代码审查后改：原来算「已完成」，暂停后没法继续）。
 19. **缓存键**：主模型的缓存键是不含段落译文的提示词（`build_long_prompt(items, with_zh=False)`），和翻译一样保证续跑命中；Jev 的缓存键是（模型名、句子、整个 `QUESTIONS`）的哈希，存在同一个 `llm-cache/`，值只有 `{worth, score}`——问法改了任何一个字都不会命中旧缓存（有用例）。
 20. **费用系数是估计值**（`cost.py` 里 `LONG_IN=330`、`LONG_SYSTEM=1100`、`LONG_OUT_YES=1200`、`LONG_OUT_NO=40`、`PASS_RATE=0.3`、`JEV_IN=580`），Task 12 用两次实测校准。preview.json 里每章存 `long`（候选数）和 `long_cost`；有没有配置 Jev 在**分析时**定下（`preview['jev']`），之后改 `.env` 要点「重新分析」预估才会变（实际判定照新的 `.env` 走）。
 21. **命令行 `long` 也带 `--yes`、`--dry-run`**（规格只列了 `-o`、`--chapters`），和 `translate` 一样先显示预估、确认后才花钱。`--chapters` 里还没翻译的章节直接跳过。

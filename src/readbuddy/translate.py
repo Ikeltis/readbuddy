@@ -108,7 +108,7 @@ def make_batches(paras: list[Para]) -> list[list[Para]]:
 
 def candidate_words(p: Para, dic: Dictionary) -> list[tuple[str, str, int]]:
     """（原文形式, 词典词头, 等级）：四级及以上、按词头去重、避开专名。"""
-    lem = dict(p.lem)
+    lem, tokpos = dict(p.lem), dict(p.tokpos)
     name_spans = [(r.start, r.start + len(r.text)) for r in p.names]
     seen: set[str] = set()
     out = []
@@ -122,7 +122,7 @@ def candidate_words(p: Para, dic: Dictionary) -> list[tuple[str, str, int]]:
         key = dic.resolve(word, lem.get(s))
         if key is None or key in seen:
             continue
-        lv = dic.level(key)
+        lv = dic.level(key, tokpos.get(s, ''))
         if lv < MIN_NOTE_LEVEL:
             continue
         if lv == BEYOND and word[0].isupper() and s > 0:
@@ -258,10 +258,11 @@ def make_note(p: Para, n: NoteOut, taken: list[tuple[int, int]], dic: Dictionary
         key = dic.resolve(text, dict(p.lem).get(s))
         if key is None:
             return None                    # 词典里查不到的普通词：不按模型给的原形硬算超纲
-        level = dic.level(key)
+        upos = dict(p.tokpos).get(s, '')
+        lemma = dic.lemma(key, upos)       # spaCy 没还原的变形（comes、rang）先换成原形，再定级
+        level = dic.level(lemma, upos)
         if level < MIN_NOTE_LEVEL:
             return None
-        lemma = key
     else:
         level = min(max(n.level or 3, MIN_NOTE_LEVEL), BEYOND)
         lemma = n.lemma.strip() or text.lower()

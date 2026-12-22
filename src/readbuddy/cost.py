@@ -8,7 +8,9 @@ from __future__ import annotations
 import math
 
 from .glossary import CHUNK
+from .jev import JEV_PRICE_IN
 from .llm import LLMSettings, price_of
+from .longsent import MAX_LONG_BATCH
 from .model import Book
 from .translate import make_batches
 
@@ -53,3 +55,43 @@ def estimate(book: Book, settings: LLMSettings, names: int = 0, titles: int = 0)
             'cost_exact': None if cost is None else round(cost, 6),      # 不四舍五入到分：网页按章累加用
             'cost_low': None if cost is None else round(cost * (1 - SPREAD), 2),
             'cost_high': None if cost is None else round(cost * (1 + SPREAD), 2)}
+
+
+# ---------- 长难句（③′）----------
+# 候选数由程序免费算出，所以预估比较准；每句的 token 数是估计值，实测后校准（见实施计划 Task 12）。
+LONG_IN = 150                 # 每个候选句的输入 token：原句、程序指标和结构标签（2026-12-22 实测校准）
+LONG_SYSTEM = 600             # 每批的系统提示（含输出格式；重复的部分走提示缓存，实测约一半）
+LONG_OUT_YES = 550            # 值得解析的句子：分块、主干、逐层意思、难点、怎么读懂（实测约 500）
+LONG_OUT_NO = 40              # 判为不值得的句子只回一个「否」
+PASS_RATE = 0.2               # 预计通过比例。实测《傲慢与偏见》第 1~2 章约 23%~36%，战时日记全书只有 2%；
+                              # 和书很有关系，偏通俗的书实际花费会远低于预估
+JEV_IN = 580                  # Jev 每句的输入 token（推荐问法 W0 + L2，实验平均约 573）
+
+
+def estimate_long(counts: list[int], settings: LLMSettings, jev: bool = False) -> dict:
+    """counts：各章的候选句数。jev=True：判定按 Jev 价格算，解析按「候选句数 × PASS_RATE」算。"""
+    cands = sum(counts)
+    if jev:
+        passed = [n * PASS_RATE for n in counts]
+        batches = math.ceil(sum(passed) / MAX_LONG_BATCH)     # 通过的句子少，按章取整会把批数高估很多
+        llm_in = sum(passed) * LONG_IN + batches * LONG_SYSTEM
+        llm_out = sum(passed) * LONG_OUT_YES
+        jev_in = cands * JEV_IN
+    else:
+        batches = sum(math.ceil(n / MAX_LONG_BATCH) for n in counts)
+        llm_in = cands * LONG_IN + batches * LONG_SYSTEM
+        llm_out = cands * (PASS_RATE * LONG_OUT_YES + (1 - PASS_RATE) * LONG_OUT_NO)
+        jev_in = 0
+    hp = price_of(settings.model_heavy) if settings.provider == 'anthropic' else None
+    cost = None if hp is None else (llm_in * hp[0] + llm_out * hp[1] + jev_in * JEV_PRICE_IN) / 1e6
+    return {'cands': cands, 'batches': batches, 'input_tokens': int(llm_in), 'output_tokens': int(llm_out),
+            'jev_tokens': int(jev_in), 'jev': jev, 'model': settings.model_heavy,
+            'cost_usd': None if cost is None else round(cost, 2),
+            'cost_exact': None if cost is None else round(cost, 6),
+            'cost_low': None if cost is None else round(cost * (1 - SPREAD), 2),
+            'cost_high': None if cost is None else round(cost * (1 + SPREAD), 2)}
+
+
+def long_counts(book: Book) -> list[int]:
+    """各章的候选句数（要先跑过 nlp.analyze）。"""
+    return [ch.cand_count() for ch in book.chapters]

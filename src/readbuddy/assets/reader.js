@@ -1,4 +1,4 @@
-// 书搭子阅读页交互：难度筛选、中文显示模式、底色、字号、目录、正文与边注联动、点词弹窗、阅读进度。
+// 书搭子阅读页交互：难度筛选、中文显示模式、底色、字号、目录、正文与边注联动、点词弹窗、长难句解析、阅读进度。
 // 数据：window.RB_CH（本章词条、专名、脚注，书名页没有）、window.RB_DICT（本书小词典）。
 (() => {
   'use strict';
@@ -45,7 +45,9 @@
   const level = $('#level');
   function applyLevel(t) {
     // 短语的 data-lv 已取「短语级别」和「最高子词级别」中较大的；子条目（.part）按自己的级别单独显示或隐藏
-    $$('.v[data-lv], .note[data-lv], .part[data-lv], .vocab tr[data-lv]').forEach(el => el.classList.toggle('off', +el.dataset.lv < t));
+    $$('.v[data-lv], .note[data-lv], .part[data-lv], .vocab tr[data-lv], .ls[data-lv], .lslist li[data-lv]')
+      .forEach(el => el.classList.toggle('off', +el.dataset.lv < t));
+    $$('.ls.off[aria-expanded="true"]').forEach(b => setLs(b, false));      // 按钮被筛掉时收起它的解析
     const c = $('#vcount');
     if (c) c.textContent = `（${$$('.vocab tr[data-lv]:not(.off)').length} 条）`;
   }
@@ -54,6 +56,15 @@
     if ([...level.options].some(o => o.value === lv)) level.value = lv;
     level.addEventListener('change', () => { set('rb.level', level.value); applyLevel(+level.value); hidePop(); });
     applyLevel(+level.value);
+  }
+
+  // ---- 长难句：句末「析」展开或收起解析面板（面板由服务端生成，这里只切换 hidden）----
+  function setLs(b, open) {
+    const panel = document.getElementById(b.getAttribute('aria-controls') || '');
+    if (!panel) return;
+    panel.hidden = !open;
+    b.setAttribute('aria-expanded', String(open));
+    b.previousElementSibling?.classList.toggle('open', open);         // 句子本身轻微着色
   }
 
   // ---- 网页模式：「返回书架」只在通过书搭子网页服务打开时显示（file:// 打开下载的 zip 时不显示）----
@@ -150,6 +161,19 @@
       if (row) {
         row.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
         row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+      }
+      return;
+    }
+    const ls = t.closest('.ls');
+    if (ls) { setLs(ls, ls.getAttribute('aria-expanded') !== 'true'); hidePop(); return; }
+    const jump = t.closest('.lsjump');
+    if (jump) {                                 // 章末「本章长难句」：跳回原文并展开解析
+      e.preventDefault();
+      const b = $$('.ls').find(x => x.getAttribute('aria-controls') === jump.dataset.a);
+      if (b) {
+        setLs(b, true);
+        (b.previousElementSibling || b).scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
+        b.focus({preventScroll: true});
       }
       return;
     }

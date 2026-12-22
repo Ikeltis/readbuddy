@@ -1,19 +1,67 @@
+from pathlib import Path
+
 import pytest
-from helpers import write_legacy_db
+from helpers import CEFRJ_CSV, write_legacy_db
 
-from readbuddy.ecdict import BEYOND, Dictionary, freq_level
+from readbuddy.ecdict import BEYOND, CEFRJ_URL, ZIPF_BANDS, Dictionary, fetch_cefrj, freq_level, load_cefrj, zipf_level
 
 
-def test_levels(dic):
+def test_levels_without_cefrj(dic):
+    """没有 CEFR-J 词表（data/cefrj.csv）：考试标签和 wordfreq 词频档取较低，不报错。"""
+    assert dic.cefrj == {}
     assert dic.level('truth') == 0          # 中考词
     assert dic.level('fortune') == 1        # 高考
-    assert dic.level('impatiently') == 2    # 四级
+    assert dic.level('impatiently') == 2    # 四级（词频档是 GRE，取较低）
     assert dic.level('universally') == 4    # 考研
-    assert dic.level('chaise') == BEYOND    # 没有词表标签、词频低
-    assert dic.level('okay') == 0           # 没有词表标签、但很常用
-    assert dic.level('aback') == 5          # 无标签、词频 11826 → 5 档
-    assert dic.level('universal') == 0      # 无标签、词频 900 → 基础
-    assert dic.level('zzzz') == BEYOND
+    assert dic.level('cute') == 2           # 标签是雅思，但很常用（Zipf 4.65 → 四级）
+    assert dic.level('excited') == 2        # 没有标签：按 wordfreq（Zipf 4.74），不再按 ECDICT 的词频名次
+    assert dic.level('chaise') == 6         # 没有标签，Zipf 2.64 → GRE
+    assert dic.level('zzzz') == BEYOND      # 都查不到 → 超纲
+
+
+def test_zipf_bands():
+    assert ZIPF_BANDS == [(4.5, 2), (4.0, 3), (3.5, 4), (3.0, 5), (2.5, 6)]
+    assert [zipf_level(w) for w in ('the', 'texted', 'shelling', 'chaise', 'zzzz')] == [2, 5, 5, 6, BEYOND]
+
+
+def test_levels_with_cefrj(dic_path, tmp_path):
+    cj = tmp_path / 'cj.csv'
+    cj.write_text(CEFRJ_CSV, encoding='utf-8')
+    d = Dictionary(dic_path, cj)
+    try:
+        assert d.cefrj['ok'] == d.cefrj['okay'] == 0 and 'bogus' not in d.cefrj     # 异体各算一个；C1 不认
+        assert d.cefrj['shell'] == 1                                                # 几个词性取最低的一档
+        assert d.level('cute') == 0 and d.level('excited') == 0                     # A1：比考试标签、词频都低
+        assert d.level('impatiently') == 2                                          # B2（六级），考试标签四级更低
+        assert d.level('truth') == 0                                                # A2（高考），考试标签中考更低
+        assert d.level('comes') == 0                # CEFR-J 只按原词查（comes 查不到）；没有标签，借原形 come 的
+        assert d.level('shelling', 'NOUN') == 5     # 名词化的 -ing：不借 shell 的 CEFR-J 和标签，按词频（Zipf 3.18）
+        assert d.level('chaise') == 6               # CEFR-J 查不到：考试标签和词频
+    finally:
+        d.close()
+
+
+def test_cefrj_file_next_to_db_and_broken_file(dic_path):
+    (dic_path.parent / 'cefrj.csv').write_text(CEFRJ_CSV, encoding='utf-8')
+    d = Dictionary(dic_path)                                    # 默认读词库同目录的 cefrj.csv
+    assert d.level('cute') == 0
+    d.close()
+    (dic_path.parent / 'cefrj.csv').write_bytes(b'\xff\xfe\x00garbage')
+    d = Dictionary(dic_path)                                    # 读不了：不用 CEFR-J，不报错
+    assert d.cefrj == {} and d.level('cute') == 2
+    d.close()
+
+
+def test_inflection_base_and_lemma(dic):
+    assert dic.inflection_base('comes') == 'come' and dic.lemma('comes') == 'come'     # 三单
+    assert dic.inflection_base('rang') == 'ring' and dic.level('rang') == 0            # 过去式：借 ring 的标签
+    assert dic.inflection_base('getting', 'AUX') == 'get'                              # -ing 当动词用才算变形
+    assert dic.inflection_base('getting') is None and dic.inflection_base('getting', 'NOUN') is None
+    assert dic.inflection_base('shelling', 'NOUN') is None and dic.lemma('shelling', 'NOUN') == 'shelling'
+    assert dic.inflection_base('longing', 'NOUN') is None and dic.level('longing', 'NOUN') == 3   # 自己的标签：六级
+    assert dic.inflection_base('excited', 'ADJ') is None and dic.lemma('excited') == 'excited'   # 原形就是自己
+    assert dic.inflection_base('truth') is None and dic.lemma('Truth') == 'truth'
+    assert dic.lemma('zzzz') == 'zzzz'
 
 
 def test_lowercase_entry_wins(dic):
@@ -70,23 +118,54 @@ def test_freq_level():
     assert [freq_level(r) for r in (1, 3000, 3001, 6000, 10000, 15000, 25000, 25001, 0)] == [0, 0, 3, 3, 4, 5, 6, 7, 7]
 
 
-def test_level_fallback_oxford_collins(dic):
-    assert dic.level('cannot') == 0          # 没标签、没名次，牛津 3000 → 基础
-    assert dic.level('a.m.') == 0            # 柯林斯 2 星 → 基础
-    assert dic.level('perchance') == 4       # 柯林斯 1 星 → 考研
-    assert dic.level('hastily') == BEYOND    # 都没有 → 超纲
-    assert dic.level('chaise') == BEYOND     # 有名次的照旧按名次分档（名次 40000）
-    assert dic.entry('can').oxford == 1 and dic.entry('can').collins == 2
+def test_oxford_collins_not_used_for_levels(dic):
+    assert dic.entry('can').oxford == 1 and dic.entry('can').collins == 2      # 两列照样读
+    assert dic.level('cannot') == 2          # 没标签：按词频（Zipf 5.11 → 四级），不再因为牛津 3000 算基础
+    assert dic.level('hastily') == 5         # 没标签：Zipf 3.30 → 雅思/托福
 
 
-def test_legacy_db_uses_old_rules(tmp_path):
+def test_legacy_db_still_levels(tmp_path):
     d = Dictionary(write_legacy_db(tmp_path / 'old.db'))
     try:
         assert d.legacy
-        assert d.level('cannot') == BEYOND and d.level('truth') == 0     # 不报错，没名次的照旧算超纲
+        assert d.level('cannot') == 2 and d.level('truth') == 0          # 旧库照样定级（定级不用 oxford、collins）
         assert d.entry('can').collins == 0
     finally:
         d.close()
+
+
+def test_load_cefrj(tmp_path):
+    p = tmp_path / 'c.csv'
+    p.write_text('\ufeff' + CEFRJ_CSV + 'broken line without columns\n,noun,A1,,,\n', encoding='utf-8')
+    cj = load_cefrj(p)
+    assert cj['come'] == 0 and cj['impatiently'] == 3 and cj['shell'] == 1 and '' not in cj and 'bogus' not in cj
+
+
+def test_fetch_cefrj(tmp_path, monkeypatch, capsys):
+    import urllib.error
+
+    import readbuddy.ecdict as ecdict
+    urls = []
+
+    def fake(url, path):
+        urls.append(url)
+        Path(path).write_text(CEFRJ_CSV, encoding='utf-8')
+    monkeypatch.setattr(ecdict.urllib.request, 'urlretrieve', fake)
+    p = fetch_cefrj(tmp_path / 'd')
+    assert p == tmp_path / 'd' / 'cefrj.csv' and load_cefrj(p)['cute'] == 0 and urls == [CEFRJ_URL]
+    assert CEFRJ_URL.endswith('olp-en-cefrj/master/cefrj-vocabulary-profile-1.5.csv')
+    fetch_cefrj(tmp_path / 'd')                                     # 已下载：跳过
+    assert len(urls) == 1 and 'CEFR-J 词表' in capsys.readouterr().err
+
+    def boom(url, path):
+        raise urllib.error.URLError('no route')
+    monkeypatch.setattr(ecdict.urllib.request, 'urlretrieve', boom)
+    with pytest.raises(RuntimeError, match='下载 CEFR-J 词表失败'):
+        fetch_cefrj(tmp_path / 'e')
+    monkeypatch.setattr(ecdict.urllib.request, 'urlretrieve', lambda url, path: Path(path).write_text('<html>', 'utf-8'))
+    with pytest.raises(RuntimeError, match='没有词条'):
+        fetch_cefrj(tmp_path / 'e')                                 # 下载到的不是词表（网页等）：不留文件
+    assert not list((tmp_path / 'e').iterdir())
 
 
 def test_new_db_not_legacy(dic):

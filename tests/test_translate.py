@@ -55,6 +55,18 @@ def test_make_note_word_uses_dictionary_level(dic):
     assert n.start == EN1.index('universally') and n.level == 4 and n.lemma == 'universally'
 
 
+def test_make_note_lemmatizes_inflections_before_leveling(dic):
+    en = 'Nadya comes in. The shelling began, so we rang them, excited.'
+    tokpos = [(en.index(w), u) for w, u in (('comes', 'AUX'), ('shelling', 'NOUN'), ('rang', 'NOUN'), ('excited', 'ADJ'))]
+    p = para('c1-p1', en, tokpos=tokpos)
+    note = lambda w: make_note(p, NoteOut(text=w, lemma=w, kind='word', gloss='义'), [], dic)   # noqa: E731
+    assert note('comes') is None and note('rang') is None        # spaCy 没还原的变形：按原形 come、ring（基础）定级，不出词条
+    n = note('shelling')
+    assert (n.lemma, n.level) == ('shelling', 5)                 # 名词化的 -ing：不借 shell 的标签，按词频
+    assert note('excited').level == 2                            # 没有标签（测试词库没有 CEFR-J）：按词频，四级
+    assert [k for _, k, _ in candidate_words(p, dic)] == ['shelling', 'excited']
+
+
 def test_make_note_drops_easy_missing_and_taken(dic):
     p = para('c1-p1', EN1)
     assert make_note(p, NoteOut(text='truth', lemma='truth', kind='word', gloss='真理'), [], dic) is None
@@ -489,3 +501,11 @@ def test_translator_stop_skips_split_retries(dic):
         return None                                    # 整批不合格 → 本来要拆开逐段重问
     Translator(FakeLLM(resp), dic, {}, Report(), stop=stop).translate_chapter(ch)
     assert [p.status for p in ch.paras] == ['new', 'new']
+
+
+def test_make_note_keeps_word_that_is_also_an_inflection(dic):
+    """rose 本身也是一个词（有自己的复数 roses）：作名词时不换成 rise；rang 这类纯变形词性标错也照样还原。"""
+    assert dic.lemma('rose', 'NOUN') == 'rose'
+    assert dic.lemma('rose', 'VERB') == 'rise'
+    assert dic.lemma('rang', 'NOUN') == 'ring'
+    assert dic.lemma('rose') == 'rose'          # 没有语境词性：独立的词不换

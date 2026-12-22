@@ -42,3 +42,32 @@ def test_estimate_exact_cost_for_summing():
     e = estimate(_book(), LLMSettings(model_heavy='claude-sonnet-5-5', model_light='claude-haiku-5-5'))
     assert e['cost_exact'] == round(e['cost_exact'], 6) and abs(e['cost_exact'] - e['cost_usd']) < 0.005
     assert estimate(_book(), LLMSettings(provider='openai', model_heavy='x'))['cost_exact'] is None
+
+
+def test_estimate_long_main_model():
+    from readbuddy.cost import estimate_long
+    e = estimate_long([8, 2], LLMSettings(model_heavy='claude-sonnet-5-5'))
+    # 2 批；输入 10×150 + 2×600 = 2700；输出 10×(0.2×550 + 0.8×40) = 1420；sonnet $2/$10 每百万
+    assert (e['cands'], e['batches'], e['input_tokens'], e['output_tokens'], e['jev_tokens']) == (10, 2, 2700, 1420, 0)
+    assert e['cost_exact'] == round((2700 * 2 + 1420 * 10) / 1e6, 6) and not e['jev']
+    assert e['cost_low'] == round(e['cost_exact'] * 0.7, 2) and e['cost_high'] == round(e['cost_exact'] * 1.3, 2)
+
+
+def test_estimate_long_with_jev():
+    from readbuddy.cost import estimate_long
+    e = estimate_long([8, 2], LLMSettings(model_heavy='claude-sonnet-5-5'), jev=True)
+    # 判定：10 句 × 580 token × $0.042；解析：2 句（20%）、合计 1 批：输入 2×150 + 600、输出 2×550
+    assert (e['batches'], e['input_tokens'], e['output_tokens'], e['jev_tokens']) == (1, 900, 1100, 5800)
+    assert e['cost_exact'] == round((900 * 2 + 1100 * 10 + 5800 * 0.042) / 1e6, 6) and e['jev']
+
+
+def test_estimate_long_unpriced_and_counts():
+    from readbuddy.cost import estimate_long, long_counts
+    from readbuddy.model import LongCand
+    assert estimate_long([3], LLMSettings(provider='openai', model_heavy='x'))['cost_usd'] is None
+    assert estimate_long([], LLMSettings())['cost_exact'] == 0
+    c = LongCand(sent=0, words=40, clauses=0, depth=0, subj=1, gap=0, coord=0.0)
+    book = Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[Para(id='c1-p1', en='x', lscand=[c, c]),
+                                                                       Para(id='c1-p2', kind='image', src='a')]),
+                                     Chapter(id='c2', title='II', paras=[])])
+    assert long_counts(book) == [2, 0]

@@ -17,6 +17,7 @@ dependencies = [
     "fastapi>=0.115",          # 网页界面（python -m readbuddy serve）
     "uvicorn>=0.30",
     "python-multipart>=0.0.9", # 上传文件
+    "wordfreq>=3.1",           # 单词等级的词频档（数据 CC BY-SA 4.0）
 ]
 
 [project.optional-dependencies]

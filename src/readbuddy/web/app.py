@@ -22,7 +22,9 @@ from pydantic import BaseModel
 from ..ecdict import Dictionary
 from ..epub import Epub, EpubError
 from ..extract import extract
+from ..jev import JevSettings, jev_ping
 from ..llm import LLMError, LLMSettings, make_llm
+from ..model import long_todo as todo_of
 from ..pipeline import ping
 from . import pages
 from .jobs import JobQueue
@@ -41,6 +43,7 @@ log = logging.getLogger(__name__)
 
 class TranslateIn(BaseModel):
     chapters: list[str]
+    long: bool = True               # 翻完顺带做长难句（详情页的「同时解析长难句」）
 
 
 def allowed_hosts() -> set[str]:
@@ -105,12 +108,14 @@ class UploadLimit:
 
 
 def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
-               settings_factory=LLMSettings.from_env) -> FastAPI:
-    """start_worker=False：不起后台线程（测试里用 app.state.jobs.run_pending() 同步执行任务）。"""
+               settings_factory=LLMSettings.from_env, jev_factory=JevSettings.from_env, jev_transport=None) -> FastAPI:
+    """start_worker=False：不起后台线程（测试里用 app.state.jobs.run_pending() 同步执行任务）。
+    jev_transport：测试连接时 Jev 用的 httpx 传输层（测试里换成假的）。"""
     data = Path(data_dir)
     store = Store(data)
     store.mark_interrupted()                     # 上次没跑完的任务改成 interrupted，等用户点「继续」
-    jobs = JobQueue(store, data, llm_factory=llm_factory, settings_factory=settings_factory, start=False)
+    jobs = JobQueue(store, data, llm_factory=llm_factory, settings_factory=settings_factory, jev_factory=jev_factory,
+                    start=False)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -154,9 +159,15 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                 'readable': (store.site_dir(bid) / 'index.html').is_file(), 'usage': meta.get('usage', {})}
 
     def chapter_rows(meta: dict, pv: dict | None) -> list[dict]:
-        done = meta.get('done', {})
-        return [{**c, 'state': 'done' if c['id'] in done else 'new', 'pending': done.get(c['id'], 0)}
+        """preview 的章节加 state（done/new）、pending（待补段落数）、long_done（标出的长难句句数，没做过为 None）。"""
+        done, counts = meta.get('done', {}), meta.get('long_counts', {})
+        return [{**c, 'state': 'done' if c['id'] in done else 'new', 'pending': done.get(c['id'], 0),
+                 'long_done': counts.get(c['id'])}
                 for c in (pv or {}).get('chapters', [])]
+
+    def long_todo(meta: dict, pv: dict | None) -> list[str]:
+        """可以补做长难句的章节（按书中顺序）：已翻译、还没做过长难句。"""
+        return todo_of([c['id'] for c in (pv or {}).get('chapters', [])], meta.get('done', {}), meta.get('long_counts', {}))
 
     # ---------- 书架 ----------
 
@@ -225,7 +236,22 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         chosen = [c['id'] for c in pv['chapters'] if c['id'] in wanted]
         if not chosen or len(chosen) != len(wanted):
             raise HTTPException(400, '请至少选一章（章节编号要在本书的章节清单里）')
-        if not jobs.submit_translate(bid, chosen):
+        if not jobs.submit_translate(bid, chosen, body.long):
+            raise HTTPException(409, '这本书已经在排队或翻译中')
+        return status_of(bid, meta_or_404(bid))
+
+    @app.post('/api/books/{bid}/long', status_code=202)
+    def long_job(bid: str):
+        meta = meta_or_404(bid)
+        pv = or_404(store.read_preview, bid)
+        if pv is None or meta['status'] == 'preparing':
+            raise HTTPException(409, '这本书还在分析，请稍等')
+        if jobs.busy(bid):
+            raise HTTPException(409, '这本书已经在翻译或排队了')
+        todo = long_todo(meta, pv)
+        if not todo:
+            raise HTTPException(409, '没有要补做的章节：已翻译的章节都做过长难句解析')
+        if not jobs.submit_long(bid, todo):
             raise HTTPException(409, '这本书已经在排队或翻译中')
         return status_of(bid, meta_or_404(bid))
 
@@ -322,7 +348,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             except Exception:            # 预览文件读不了：当作没有预览（页面显示分析失败，可重新分析）
                 pv = None
             return pages.book_page({'meta': meta, 'preview': pv, 'chapters': chapter_rows(meta, pv),
-                                    'status': status_of(bid, meta)})
+                                    'status': status_of(bid, meta), 'long_todo': long_todo(meta, pv)})
         except (HTTPException, KeyError):
             return HTMLResponse(pages.not_found_page(), status_code=404)
 
@@ -354,8 +380,10 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                 log.exception('打不开词库 %s', db)
                 ok = False
         out = {'dict': {'ecdict': ok, 'legacy': legacy, 'needs_rebuild': legacy or not ok,
-                        'phrase_list': (data / 'phrase-list.tsv').exists()},
+                        'phrase_list': (data / 'phrase-list.tsv').exists(), 'cefrj': (data / 'cefrj.csv').exists()},
                'rebuild': dict(jobs.dict_status)}
+        j = jev_factory()
+        out['jev'] = {'enabled': j.enabled, 'model': j.model, 'host': j.host}    # 只露模型名和主机名
         try:
             s = settings_factory()
         except LLMError as e:
@@ -365,16 +393,22 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
 
     @app.post('/api/settings/test')
     def test_connection():
+        j = jev_factory()
+        jev = jev_ping(j, jev_transport) if j.enabled else None       # 配置了 Jev 时一起测
         try:
             s = settings_factory()
         except LLMError as e:
-            return {'ok': False, 'message': str(e)}
-        try:
-            ok, message = ping(s, llm_factory, host_only=True)
-        except LLMError as e:
             ok, message = False, str(e)
-        host = urlparse(s.effective_base_url).hostname or ''
-        return {'ok': ok, 'message': message.replace(s.effective_base_url, host)}   # 地址只露主机名（同设置页）
+        else:
+            try:
+                ok, message = ping(s, llm_factory, host_only=True)
+            except LLMError as e:
+                ok, message = False, str(e)
+            host = urlparse(s.effective_base_url).hostname or ''
+            message = message.replace(s.effective_base_url, host)       # 地址只露主机名（同设置页）
+        if jev is not None:
+            ok, message = ok and jev[0], f'{message}；{jev[1]}'
+        return {'ok': ok, 'message': message}
 
     @app.post('/api/settings/rebuild-dict', status_code=202)
     def rebuild_dict():

@@ -76,9 +76,26 @@ def chapter_state(c: dict) -> str:
         return '<span class="st new">无正文</span>'
     if c['state'] == 'new':
         return '<span class="st new">未译</span>'
+    ls = '' if c.get('long_done') is None else f'<span class="st ls">长难句 {c["long_done"]}</span>'
     if c['pending']:
-        return f'<span class="st warn">已译 · 有 {c["pending"]} 段待补</span>'
-    return '<span class="st ok">已译</span>'
+        return f'<span class="st warn">已译 · 有 {c["pending"]} 段待补</span>{ls}'
+    return f'<span class="st ok">已译</span>{ls}'
+
+
+def long_fix(d: dict, pv: dict, spread: float) -> str:
+    """「补做长难句解析」：有已翻译的章节才出现；都做过了就灰掉。费用按要补做的章节的 long_cost 相加。"""
+    if not d['meta'].get('done'):
+        return ''
+    todo = set(d.get('long_todo') or [])
+    if not todo:
+        return ('<div class="longfix"><button type="button" class="btn" id="longBtn" disabled>补做长难句解析</button>'
+                '<p class="hint">已翻译的章节都做过长难句解析。</p></div>')
+    costs = [c.get('long_cost') for c in pv['chapters'] if c['id'] in todo]
+    cands = sum(c.get('long') or 0 for c in pv['chapters'] if c['id'] in todo)
+    rng = cost_range(sum(costs), spread) if costs and all(x is not None for x in costs) else ''
+    label = f'补做长难句解析（{len(todo)} 章，约 {rng}）' if rng else f'补做长难句解析（{len(todo)} 章）'
+    return (f'<div class="longfix"><button type="button" class="btn" id="longBtn">{label}</button>'
+            f'<p class="hint">只处理已翻译、还没做过长难句的章节（候选句 {cands} 句），不会重新翻译。</p></div>')
 
 
 def book_page(d: dict) -> str:
@@ -124,9 +141,11 @@ def book_page(d: dict) -> str:
         empty = not c['paras']                    # 没有正文的分节页（如「BEFORE」）：默认不勾，费用显示「—」
         checked = ' checked' if c['state'] == 'new' and not empty else ''
         cost = '' if c['cost'] is None else f'{c["cost"]:.6f}'
+        lcost = '' if c.get('long_cost') is None else f'{c["long_cost"]:.6f}'
         cls = ' class="is-done"' if c['state'] != 'new' else (' class="is-empty"' if empty else '')
         rows.append(f'<tr data-id="{esc(c["id"])}" data-cost="{cost}"{cls}>'
-                    f'<td class="sel"><label class="hit"><input type="checkbox" id="ck-{esc(c["id"])}"{checked}></label></td>'
+                    f'<td class="sel"><label class="hit"><input type="checkbox" id="ck-{esc(c["id"])}" data-lc="{c.get("long") or 0}" '
+                    f'data-lcost="{lcost}"{checked}></label></td>'
                     f'<td class="num">{c["n"]}</td>'
                     f'<td class="name"><label for="ck-{esc(c["id"])}" lang="en">{esc(c["title"])}</label>{sub}</td>'
                     f'<td class="num paras">{c["paras"]}</td>'
@@ -142,8 +161,10 @@ def book_page(d: dict) -> str:
              '<th scope="col" class="num">#</th><th scope="col">章名</th><th scope="col" class="num paras">段落</th>'
              '<th scope="col" class="num">预估费用</th><th scope="col">状态</th></tr></thead>'
              f'<tbody id="rows">{"".join(rows)}</tbody></table></div>'
-             '<div class="sum"><p id="selSum" aria-live="polite"></p>'
+             '<div class="sum"><p class="opt"><label><input type="checkbox" checked id="withLong">同时解析长难句</label>'
+             '<span class="hint" id="longSum" aria-live="polite"></span></p><p id="selSum" aria-live="polite"></p>'
              '<button type="button" class="btn primary" id="start">开始翻译</button></div>'
+             + long_fix(d, pv, spread)
              + ('<p class="hint">第一次翻译会先统一全书的专名译名、翻译章节标题（已算进上面的费用）。</p>' if first else '')
              + f'<p class="hint">费用是粗估（±{round(spread * 100)}%），模型 {esc(pv.get("model", ""))}；走中转时以中转计费为准。</p>'
              '</section>')
@@ -160,14 +181,20 @@ def book_page(d: dict) -> str:
 
 def settings_page(s: dict) -> str:
     d = s['dict']
+    j = s.get('jev') or {}
+    if j.get('enabled'):
+        jev = (f'<dt>长难句判定</dt><dd>Jev · <code translate="no">{esc(j["model"])}</code> @ '
+               f'<code translate="no">{esc(j["host"])}</code></dd>')
+    else:
+        jev = '<dt>长难句判定</dt><dd>没有配置 Jev，由翻译模型判定</dd>'
     if 'error' in s:
-        model = f'<p class="msg err">{esc(s["error"])}</p>'
+        model = f'<p class="msg err">{esc(s["error"])}</p><dl class="kv">{jev}</dl>'
     else:
         model = ('<dl class="kv">'
-                 f'<dt>翻译模型</dt><dd><code translate="no">{esc(s["model_heavy"])}</code></dd>'
+                 f'<dt>翻译模型</dt><dd><code translate="no">{esc(s["model_heavy"])}</code>（正文翻译、长难句解析）</dd>'
                  f'<dt>轻量模型</dt><dd><code translate="no">{esc(s["model_light"])}</code>（专名译名、章节标题）</dd>'
                  f'<dt>接口</dt><dd>{esc(s["provider"])} · <code translate="no">{esc(s["host"])}</code></dd>'
-                 f'<dt>凭据</dt><dd>{"已配置" if s["has_credentials"] else "<b>没有配置</b>"}</dd></dl>')
+                 f'<dt>凭据</dt><dd>{"已配置" if s["has_credentials"] else "<b>没有配置</b>"}</dd>{jev}</dl>')
     if not d['ecdict']:
         dict_state = '<b>需要重建</b>：没有词库或词库文件已损坏，翻译前必须先建'
     elif d['legacy']:
@@ -181,8 +208,10 @@ def settings_page(s: dict) -> str:
             '<p class="msg" id="testMsg" role="status" aria-live="polite"></p></section>'
             '<section class="panel"><h2>词库</h2><dl class="kv">'
             f'<dt>ECDICT</dt><dd>{dict_state}</dd>'
-            f'<dt>短语表</dt><dd>{"有" if d["phrase_list"] else "没有"}</dd></dl>'
-            '<p class="hint">重建会下载 ECDICT（约 63 MB）和 PHRASE List（已下载的不会重新下载），排在翻译任务后面做。</p>'
+            f'<dt>短语表</dt><dd>{"有" if d["phrase_list"] else "没有"}</dd>'
+            f'<dt>CEFR-J 词表</dt><dd>{"有" if d.get("cefrj") else "没有（单词等级只按考试标签和词频定）"}</dd></dl>'
+            '<p class="hint">重建会下载 ECDICT（约 63 MB）、PHRASE List 和 CEFR-J 词表（已下载的不会重新下载），'
+            '排在翻译任务后面做。</p>'
             '<div class="actions"><button type="button" class="btn' + (' primary' if d.get('needs_rebuild') else '') + '" id="dictBtn">重建词库</button></div>'
             '<p class="msg" id="dictMsg" role="status" aria-live="polite"></p></section>')
     return layout('设置 · 书搭子', 'settings', body, {'rebuild': s['rebuild']})
