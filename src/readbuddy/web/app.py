@@ -24,6 +24,7 @@ from ..epub import Epub, EpubError
 from ..extract import extract
 from ..jev import JevSettings, jev_ping
 from ..llm import LLMError, LLMSettings, make_llm
+from ..model import long_todo as todo_of
 from ..pipeline import ping
 from . import pages
 from .jobs import JobQueue
@@ -166,8 +167,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
 
     def long_todo(meta: dict, pv: dict | None) -> list[str]:
         """可以补做长难句的章节（按书中顺序）：已翻译、还没做过长难句。"""
-        done, counts = meta.get('done', {}), meta.get('long_counts', {})
-        return [c['id'] for c in (pv or {}).get('chapters', []) if c['id'] in done and c['id'] not in counts]
+        return todo_of([c['id'] for c in (pv or {}).get('chapters', [])], meta.get('done', {}), meta.get('long_counts', {}))
 
     # ---------- 书架 ----------
 

@@ -93,4 +93,4 @@ def estimate_long(counts: list[int], settings: LLMSettings, jev: bool = False) -
 
 def long_counts(book: Book) -> list[int]:
     """各章的长难句候选数（要先跑过 nlp.analyze）。"""
-    return [sum(len(p.lscand) for p in ch.paras if p.kind == 'text') for ch in book.chapters]
+    return [ch.cand_count() for ch in book.chapters]

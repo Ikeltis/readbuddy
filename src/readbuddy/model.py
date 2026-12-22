@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Container, Iterable
 from pathlib import Path
 from typing import Literal
 
@@ -131,6 +132,14 @@ class Chapter(BaseModel):
     paras: list[Para] = []
     long_done: bool = False        # 做过长难句解析（哪怕一句都没标出）；补做时跳过这些章
 
+    def long_count(self) -> int:
+        """标出的长难句句数。"""
+        return sum(len(p.analyses) for p in self.paras)
+
+    def cand_count(self) -> int:
+        """候选句数（要先跑过 nlp.analyze）。"""
+        return sum(len(p.lscand) for p in self.paras if p.kind == 'text')
+
 
 class GlossEntry(BaseModel):
     zh: str
@@ -146,9 +155,20 @@ class Book(BaseModel):
     dictionary: dict[str, tuple[str, str]] = {}   # 本书小词典：词头 → (音标, 短释义)
     skipped_docs: list[tuple[str, str]] = Field(default_factory=list, exclude=True)   # extract 跳过的文档：(文件名, 原因)
 
+    def long_counts(self) -> dict[str, int]:
+        """做过长难句的章节：章 id → 标出的句数。"""
+        return {ch.id: ch.long_count() for ch in self.chapters if ch.long_done}
+
     def save(self, path: str | Path) -> None:
         Path(path).write_text(self.model_dump_json(indent=1), encoding='utf-8')
 
     @classmethod
     def load(cls, path: str | Path) -> 'Book':
         return cls.model_validate_json(Path(path).read_text(encoding='utf-8'))
+
+
+def long_todo(order: Iterable[str], translated: Container[str], done: Container[str],
+              want: Container[str] | None = None) -> list[str]:
+    """可以补做长难句的章节 id（按 order 的顺序）：已翻译（在 translated 里）、还没做过长难句（不在 done 里），
+    want 不是 None 时还要在 want 里。命令行、网页和 pipeline.run_long 共用这一条规则。"""
+    return [c for c in order if c in translated and c not in done and (want is None or c in want)]

@@ -14,7 +14,7 @@ from .ecdict import Dictionary, fetch, fetch_cefrj
 from .epub import EpubError
 from .jev import JevSettings, jev_ping, make_judge
 from .llm import LLMError, LLMSettings, make_llm
-from .model import Book
+from .model import Book, long_todo
 from .phrases import fetch_list
 from .pipeline import ping, prepare, run, run_long, title_count, usage_of
 from .render import render_book
@@ -70,11 +70,6 @@ def print_long_estimate(e: dict) -> None:
         cost = f'约 ${e["cost_low"]:.2f}~${e["cost_high"]:.2f}'
     how = f'Jev 判定（约 {e["jev_tokens"]:,} tokens）+ {e["model"]} 讲解' if e['jev'] else f'{e["model"]} 判定和讲解'
     print(f'长难句：候选 {e["cands"]} 句；{how}，{cost}', file=sys.stderr)
-
-
-def long_total(book: Book | None) -> int:
-    """book.json 里已标出的长难句句数。"""
-    return 0 if book is None else sum(len(p.analyses) for ch in book.chapters for p in ch.paras)
 
 
 def cmd_translate(a, data: Path) -> int:
@@ -146,7 +141,7 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     report = res.report
     u = usage_of(llm, judge)
     summary = {'seconds': res.seconds, 'usage': u.to_dict(), 'pending': report.pending,
-               'suspect': report.suspect, 'blocked': report.blocked, 'long': long_total(res.book)}
+               'suspect': report.suspect, 'blocked': report.blocked, 'long': sum(res.book.long_counts().values()) if res.book else 0}
     (out / 'report.json').write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding='utf-8')
     print(f'完成：用时 {summary["seconds"]} 秒；调用 {u.calls} 次（缓存命中 {u.cached}）；'
           f'输入 {u.input_tokens:,} / 输出 {u.output_tokens:,} tokens；约 ${u.cost:.2f}', file=sys.stderr)
@@ -185,9 +180,9 @@ def _long(a, data: Path, dic: Dictionary) -> int:
     ids = None
     if a.chapters:
         ids = {book.chapters[i].id for i in parse_chapters(a.chapters, len(book.chapters))}
-    done = {ch.id for ch in stored.chapters if ch.long_done}
-    have = {ch.id for ch in stored.chapters}
-    todo = [ch for ch in book.chapters if ch.id in have and ch.id not in done and (ids is None or ch.id in ids)]
+    want = set(long_todo([ch.id for ch in book.chapters], {ch.id for ch in stored.chapters},
+                         {ch.id for ch in stored.chapters if ch.long_done}, ids))
+    todo = [ch for ch in book.chapters if ch.id in want]
     if not todo:
         print('没有要补做的章节：选中的章节都做过长难句，或者还没翻译', file=sys.stderr)
         return 0
@@ -210,7 +205,7 @@ def _long(a, data: Path, dic: Dictionary) -> int:
     res = run_long(prep, out, path, [ch.id for ch in todo], llm, dic, slug=stored.slug or out.name,
                    workers=settings.max_workers, judge=judge, log=lambda s: print(s, file=sys.stderr))
     u = usage_of(llm, judge)
-    print(f'完成：{len(res.done)} 章，全书共标出长难句 {long_total(res.book or stored)} 句；用时 {res.seconds} 秒；'
+    print(f'完成：{len(res.done)} 章，全书共标出长难句 {sum((res.book or stored).long_counts().values())} 句；用时 {res.seconds} 秒；'
           f'调用 {u.calls} 次（缓存命中 {u.cached}）；输入 {u.input_tokens:,} / 输出 {u.output_tokens:,} tokens；'
           f'约 ${u.cost:.2f}', file=sys.stderr)
     print(f'网页：{out / "index.html"}', file=sys.stderr)

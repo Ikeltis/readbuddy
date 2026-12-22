@@ -40,11 +40,6 @@ def done_map(book: Book) -> dict[str, int]:
     return {ch.id: sum(1 for p in ch.paras if p.status == 'pending') for ch in book.chapters}
 
 
-def long_map(book: Book) -> dict[str, int]:
-    """做过长难句的章节：章 id → 标出的句数。"""
-    return {ch.id: sum(len(p.analyses) for p in ch.paras) for ch in book.chapters if ch.long_done}
-
-
 class NoDictionary(Exception):
     """词库文件没有或打不开。"""
 
@@ -286,7 +281,7 @@ class JobQueue:
         """出错前已写进 book.json 的章节记进 meta 的 done（网页上显示为已翻）和 long_counts（做过长难句的章节）。"""
         try:
             book = Book.load(self.store.path(bid, 'book.json'))
-            self.store.update(bid, done=done_map(book), long_counts=long_map(book))
+            self.store.update(bid, done=done_map(book), long_counts=book.long_counts())
         except (KeyError, ValueError, OSError):
             pass
 
@@ -333,7 +328,7 @@ class JobQueue:
         meta = self.store.read_meta(bid)
         done, counts = meta.get('done', {}), meta.get('long_counts', {})     # 什么都没写（第一批还没翻完就暂停了）：保持原样
         if res.book is not None:
-            done, counts = done_map(res.book), long_map(res.book)
+            done, counts = done_map(res.book), res.book.long_counts()
         left = [c for c in job.chapters if c not in res.done]
         last = dict(meta.get('progress') or {})
         last['usage'] = usage_of(llm, judge).to_dict()
@@ -379,7 +374,7 @@ class JobQueue:
         finally:
             dic.close()
         meta = self.store.read_meta(bid)
-        counts = long_map(res.book) if res.book is not None else meta.get('long_counts', {})
+        counts = res.book.long_counts() if res.book is not None else meta.get('long_counts', {})
         left = [c for c in job.chapters if c not in res.done]
         last = dict(meta.get('progress') or {})
         last['usage'] = usage_of(llm, judge).to_dict()

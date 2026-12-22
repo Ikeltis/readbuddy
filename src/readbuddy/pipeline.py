@@ -28,7 +28,7 @@ from .extract import extract
 from .glossary import build_glossary, locate_names, translate_titles
 from .llm import LLMError, LLMSettings, Usage, make_llm, total_usage
 from .longsent import analyze_chapters
-from .model import Book, Chapter
+from .model import Book, Chapter, long_todo
 from .nlp import Candidate, analyze
 from .phrases import PhraseIndex, load_list, unify_phrase_levels
 from .render import render_book
@@ -309,7 +309,8 @@ def run_long(prep: Prepared, site_dir, book_json, chapter_ids: list[str] | None,
             ch.title_zh, ch.subtitle_zh = titles[ch.id]
     locate_names(book)
     want = None if chapter_ids is None else set(chapter_ids)
-    todo = [ch for ch in book.chapters if ch.id in titles and not ch.long_done and (want is None or ch.id in want)]
+    ids = set(long_todo([ch.id for ch in book.chapters], titles, {ch.id for ch in stored.chapters if ch.long_done}, want))
+    todo = [ch for ch in book.chapters if ch.id in ids]
 
     def usage() -> dict:
         return usage_of(llm, judge).to_dict()
