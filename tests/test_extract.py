@@ -602,3 +602,18 @@ def test_only_image_files_are_copied(tmp_path):
     book, images = extract(Epub.load(p))
     assert list(images) == ['images/ok.png']
     assert [q.src for ch in book.chapters for q in ch.paras if q.kind == 'image'] == ['images/ok.png']
+
+
+def test_drop_cap_letter_spliced_back(tmp_path):
+    body = ('<h2>CHAPTER III.</h2><p class="nind"><span class="letra">\n<img alt="N" src="img/n.png"/></span>OT all that '
+            'Mrs. Bennet could ask was sufficient.</p>'
+            '<p><img alt="M" src="img/m.png"/></p>'                                     # 只有图：照旧是插图
+            '<p>The sign <img alt="x" src="img/x.png"/> means stop.</p>')                 # 不在段首：照旧是插图
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('Chapter III', 'c1.xhtml')],
+                  images={'img/n.png': b'N', 'img/m.png': b'M', 'img/x.png': b'X'})
+    book, images = extract(Epub.load(p))
+    paras = book.chapters[0].paras
+    assert [(x.kind, x.en or x.src) for x in paras] == [
+        ('text', 'NOT all that Mrs. Bennet could ask was sufficient.'), ('image', 'images/m.png'),
+        ('image', 'images/x.png'), ('text', 'The sign means stop.')]
+    assert set(images) == {'images/m.png', 'images/x.png'}                             # 首字母图不再拷进阅读页

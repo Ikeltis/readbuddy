@@ -44,6 +44,7 @@ HAS_LETTER = re.compile(r'[A-Za-z]')
 LABEL_RE = re.compile(r'[0-9*†‡§]{1,3}')           # 脚注编号：1~3 个数字或 * † ‡ §
 SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')    # 外部链接（http:、mailto:）
 SENT = '\ue000'                              # 抽文字时脚注编号的占位符（私用区字符）
+CAP = '\ue001'                               # 抽文字时花体首字母图片的占位符（私用区字符）
 BACK_PUNCT = re.compile(r'[.):\]]?\s*')             # 注释开头回链后面的「.」「)」等
 BACK_GLYPH = re.compile(r'[↩↑^][\ufe0e\ufe0f]?|back|return', re.I)   # 注释末尾的回链符号
 
@@ -324,8 +325,16 @@ def _is_leaf(el) -> bool:
     return _ln(el) in TEXT_BLOCKS and not any(_ln(d) in CONTAINERS for d in el.iterdescendants())
 
 
-def _text(el, refs: _Refs | None = None, path: str = '', found: list | None = None) -> str:
-    """块的文字（空白规范化）。给了 refs 和 found 时，脚注引用换成占位符 SENT，引用信息按顺序追加到 found。"""
+def _cap_letter(e) -> str:
+    """花体首字母图片的替代文字：<img> 的 alt 是单个英文字母（如《傲慢与偏见》章首的 <img alt="N">）；不是就返回空串。"""
+    alt = (e.get('alt') or '').strip() if isinstance(e.tag, str) and _ln(e) == 'img' else ''
+    return alt if len(alt) == 1 and alt.isascii() and alt.isalpha() else ''
+
+
+def _text(el, refs: _Refs | None = None, path: str = '', found: list | None = None,
+          caps: list | None = None) -> str:
+    """块的文字（空白规范化）。给了 refs 和 found 时，脚注引用换成占位符 SENT，引用信息按顺序追加到 found。
+    给了 caps 时，块里第一张替代文字是单个字母的图片换成占位符 CAP，图片追加到 caps（由调用方决定是不是花体首字母）。"""
     out: list[str] = []
 
     def rec(e, top: bool = False) -> None:
@@ -333,6 +342,9 @@ def _text(el, refs: _Refs | None = None, path: str = '', found: list | None = No
         if r is not None:
             found.append(r)
             out.append(SENT)
+        elif caps is not None and not caps and _cap_letter(e):
+            caps.append(e)
+            out.append(CAP)
         elif top or not _skipped(e):
             if _ln(e) == 'br':
                 out.append(' ')
@@ -434,6 +446,19 @@ def _image_src(el) -> str | None:
     return el.get('src') or el.get(XLINK_HREF) or el.get('href')
 
 
+def _drop_cap(raw: str, caps: list) -> str:
+    """处理 _text 留下的占位符 CAP：图片在块的最前面、后面还有正文时是花体首字母，把字母拼回正文
+    （「<img alt="N">OT all that」→「NOT all that」），caps 里留着这张图（不再当插图）；否则去掉占位符、清空 caps，
+    图片照旧当插图。"""
+    if not caps:
+        return raw
+    before, _, after = raw.partition(CAP)
+    if not before.strip() and HAS_LETTER.search(after):
+        return _cap_letter(caps[0]) + after
+    caps.clear()
+    return before + after
+
+
 def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_anchors: set, refs: _Refs) -> None:
     if not isinstance(el.tag, str):
         return
@@ -451,15 +476,17 @@ def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_an
             blocks.append({'kind': 'image', 'path': ep.resolve(path, src)})
         return
     if _is_leaf(el):
+        found: list[dict] = []
+        caps: list = []
+        raw = _drop_cap(_text(el, refs, path, found, caps), caps)
         for d in el.iterdescendants():
             if not isinstance(d.tag, str):
                 continue
             if d.get('id'):
                 anchors.setdefault((path, d.get('id')), len(blocks))
-            if _ln(d) in ('img', 'image') and _image_src(d):
+            if _ln(d) in ('img', 'image') and _image_src(d) and not any(d is c for c in caps):
                 blocks.append({'kind': 'image', 'path': ep.resolve(path, _image_src(d))})
-        found: list[dict] = []
-        text, marks, back = _finish(_text(el, refs, path, found), found)
+        text, marks, back = _finish(raw, found)
         if text and HAS_LETTER.search(text):
             blocks.append({'kind': 'heading' if tag in HEADINGS else 'text', 'text': text, 'styled': _all_styled(el),
                            'refs': marks, 'back': back})
