@@ -13,10 +13,10 @@ from .cost import estimate, estimate_long, long_counts
 from .ecdict import Dictionary, fetch, fetch_cefrj
 from .epub import EpubError
 from .jev import JevSettings, jev_ping, make_judge
-from .llm import LLMError, LLMSettings, make_llm, total_usage
+from .llm import LLMError, LLMSettings, make_llm
 from .model import Book
 from .phrases import fetch_list
-from .pipeline import ping, prepare, run, run_long, title_count
+from .pipeline import ping, prepare, run, run_long, title_count, usage_of
 from .render import render_book
 
 
@@ -144,7 +144,7 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     res = run(prep, out, out / 'book.json', chosen_ids, llm, dic, slug=slug, workers=settings.max_workers,
               merge=False, log=lambda s: print(s, file=sys.stderr), long=not a.no_long, judge=judge)
     report = res.report
-    u = total_usage(llm.usage, judge.usage if judge is not None else None)
+    u = usage_of(llm, judge)
     summary = {'seconds': res.seconds, 'usage': u.to_dict(), 'pending': report.pending,
                'suspect': report.suspect, 'blocked': report.blocked, 'long': long_total(res.book)}
     (out / 'report.json').write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding='utf-8')
@@ -209,7 +209,7 @@ def _long(a, data: Path, dic: Dictionary) -> int:
     judge = make_judge(jev, data / 'llm-cache')
     res = run_long(prep, out, path, [ch.id for ch in todo], llm, dic, slug=stored.slug or out.name,
                    workers=settings.max_workers, judge=judge, log=lambda s: print(s, file=sys.stderr))
-    u = total_usage(llm.usage, judge.usage if judge is not None else None)
+    u = usage_of(llm, judge)
     print(f'完成：{len(res.done)} 章，全书共标出长难句 {long_total(res.book or stored)} 句；用时 {res.seconds} 秒；'
           f'调用 {u.calls} 次（缓存命中 {u.cached}）；输入 {u.input_tokens:,} / 输出 {u.output_tokens:,} tokens；'
           f'约 ${u.cost:.2f}', file=sys.stderr)

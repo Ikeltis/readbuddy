@@ -26,7 +26,7 @@ from .enrich import finalize
 from .epub import Epub, EpubError
 from .extract import extract
 from .glossary import build_glossary, locate_names, translate_titles
-from .llm import LLMError, LLMSettings, make_llm, total_usage
+from .llm import LLMError, LLMSettings, Usage, make_llm, total_usage
 from .longsent import analyze_chapters
 from .model import Book, Chapter
 from .nlp import Candidate, analyze
@@ -66,6 +66,11 @@ def prepare(epub_path, data_dir, dic: Dictionary,
         on_parsed(book, bool(ranks))
     cands = analyze(book, phrases)          # 专名预扫看全书：试译几章和整本跑出来的术语表（也就是缓存键）一致
     return Prepared(book, images, cands, phrases, bool(ranks))
+
+
+def usage_of(llm, judge=None) -> Usage:
+    """一次任务的总用量：大模型加 Jev（judge 是 None 时只算大模型）。"""
+    return total_usage(llm.usage, judge.usage if judge is not None else None)
 
 
 def title_count(book: Book) -> int:
@@ -215,7 +220,7 @@ def run(prep: Prepared, site_dir, book_json, chapter_ids: list[str], llm, dic: D
     emit = progress or (lambda e: None)
 
     def usage() -> dict:
-        return total_usage(llm.usage, judge.usage if judge is not None else None).to_dict()
+        return usage_of(llm, judge).to_dict()
 
     book_json = Path(book_json)
     book = prep.book
@@ -307,7 +312,7 @@ def run_long(prep: Prepared, site_dir, book_json, chapter_ids: list[str] | None,
     todo = [ch for ch in book.chapters if ch.id in titles and not ch.long_done and (want is None or ch.id in want)]
 
     def usage() -> dict:
-        return total_usage(llm.usage, judge.usage if judge is not None else None).to_dict()
+        return usage_of(llm, judge).to_dict()
 
     error: LLMError | None = None
     if todo and not (stop is not None and stop.is_set()):

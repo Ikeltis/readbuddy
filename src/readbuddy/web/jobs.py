@@ -24,9 +24,9 @@ from pathlib import Path
 from ..ecdict import Dictionary, fetch, fetch_cefrj
 from ..epub import EpubError
 from ..jev import JevSettings, make_judge
-from ..llm import LLMError, LLMSettings, make_llm, total_usage
+from ..llm import LLMError, LLMSettings, make_llm
 from ..phrases import fetch_list
-from ..pipeline import prepare, preview, run, run_long
+from ..pipeline import prepare, preview, run, run_long, usage_of
 from ..model import Book
 from .store import BUSY, Store
 
@@ -336,7 +336,7 @@ class JobQueue:
             done, counts = done_map(res.book), long_map(res.book)
         left = [c for c in job.chapters if c not in res.done]
         last = dict(meta.get('progress') or {})
-        last['usage'] = total_usage(llm.usage, judge.usage if judge is not None else None).to_dict()
+        last['usage'] = usage_of(llm, judge).to_dict()
         if res.stopped and left:
             self.store.update(bid, status='paused', chapters=left, done=done, long_counts=counts, progress=last, message='')
         else:
@@ -346,7 +346,7 @@ class JobQueue:
 
     def _add_usage(self, bid: str, llm, judge) -> None:
         try:
-            self.store.add_usage(bid, total_usage(llm.usage, judge.usage if judge is not None else None).to_dict())
+            self.store.add_usage(bid, usage_of(llm, judge).to_dict())
         except (KeyError, FileNotFoundError):
             pass                        # 书在任务进行中被删了；别盖住原来的错误
 
@@ -382,7 +382,7 @@ class JobQueue:
         counts = long_map(res.book) if res.book is not None else meta.get('long_counts', {})
         left = [c for c in job.chapters if c not in res.done]
         last = dict(meta.get('progress') or {})
-        last['usage'] = total_usage(llm.usage, judge.usage if judge is not None else None).to_dict()
+        last['usage'] = usage_of(llm, judge).to_dict()
         if res.stopped and left:
             self.store.update(bid, status='paused', chapters=left, long_counts=counts, progress=last, message='')
         else:
