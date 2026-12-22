@@ -44,6 +44,8 @@ HAS_LETTER = re.compile(r'[A-Za-z]')
 LABEL_RE = re.compile(r'[0-9*†‡§]{1,3}')           # 脚注编号：1~3 个数字或 * † ‡ §
 SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')    # 外部链接（http:、mailto:）
 SENT = '\ue000'                              # 抽文字时脚注编号的占位符（私用区字符）
+OPEN_QUOTES = ('', '“', '"', '‘', "'")
+CAP_ALT = re.compile(r'[“"‘\']?[A-Za-z]')     # 花体首字母图片的替代文字：可带开引号的单个字母
 CAP = '\ue001'                               # 抽文字时花体首字母图片的占位符（私用区字符）
 BACK_PUNCT = re.compile(r'[.):\]]?\s*')             # 注释开头回链后面的「.」「)」等
 BACK_GLYPH = re.compile(r'[↩↑^][\ufe0e\ufe0f]?|back|return', re.I)   # 注释末尾的回链符号
@@ -326,9 +328,10 @@ def _is_leaf(el) -> bool:
 
 
 def _cap_letter(e) -> str:
-    """花体首字母图片的替代文字：<img> 的 alt 是单个英文字母（如《傲慢与偏见》章首的 <img alt="N">）；不是就返回空串。"""
+    """花体首字母图片的替代文字：<img> 的 alt 是单个英文字母，前面可以带一个开引号（《傲慢与偏见》章首的
+    <img alt="N">、<img alt="“I">）；不是就返回空串。"""
     alt = (e.get('alt') or '').strip() if isinstance(e.tag, str) and _ln(e) == 'img' else ''
-    return alt if len(alt) == 1 and alt.isascii() and alt.isalpha() else ''
+    return alt if CAP_ALT.fullmatch(alt) else ''
 
 
 def _text(el, refs: _Refs | None = None, path: str = '', found: list | None = None,
@@ -453,8 +456,8 @@ def _drop_cap(raw: str, caps: list) -> str:
     if not caps:
         return raw
     before, _, after = raw.partition(CAP)
-    if not before.strip() and HAS_LETTER.search(after):
-        return _cap_letter(caps[0]) + after
+    if before.strip() in OPEN_QUOTES and HAS_LETTER.search(after):      # 图片前面最多只有一个开引号（“<img alt="M">）
+        return before.strip() + _cap_letter(caps[0]) + after
     caps.clear()
     return before + after
 

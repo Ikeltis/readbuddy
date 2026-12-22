@@ -617,3 +617,15 @@ def test_drop_cap_letter_spliced_back(tmp_path):
         ('text', 'NOT all that Mrs. Bennet could ask was sufficient.'), ('image', 'images/m.png'),
         ('image', 'images/x.png'), ('text', 'The sign means stop.')]
     assert set(images) == {'images/m.png', 'images/x.png'}                             # 首字母图不再拷进阅读页
+
+
+def test_drop_cap_with_opening_quote(tmp_path):
+    """首字母前带开引号：引号写在替代文字里（<img alt="“I">）或写在图片前面（“<img alt="M">）。"""
+    body = ('<h2>CHAPTER XIII</h2><p class="nind"><span class="letra">\n<img alt="“I" src="img/i.png"/></span>\n'
+            'hope, my dear,” said Mr. Bennet.</p>'
+            '<p class="nind"><span class="letra">\n“<img alt="M" src="img/m.png"/></span>Y dear Lizzy, where?”</p>')
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('Chapter XIII', 'c1.xhtml')],
+                  images={'img/i.png': b'I', 'img/m.png': b'M'})
+    book, images = extract(Epub.load(p))
+    assert [x.en for x in book.chapters[0].paras] == ['“I hope, my dear,” said Mr. Bennet.', '“MY dear Lizzy, where?”']
+    assert not images
