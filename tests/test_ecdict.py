@@ -20,8 +20,8 @@ def test_levels_without_cefrj(dic):
 
 
 def test_zipf_bands():
-    assert ZIPF_BANDS == [(4.5, 2), (4.0, 3), (3.5, 4), (3.0, 5), (2.5, 6)]
-    assert [zipf_level(w) for w in ('the', 'texted', 'shelling', 'chaise', 'zzzz')] == [2, 5, 5, 6, BEYOND]
+    assert ZIPF_BANDS == [(5.0, 0), (4.5, 2), (4.0, 3), (3.5, 4), (3.0, 5), (2.5, 6)]
+    assert [zipf_level(w) for w in ('the', 'texted', 'shelling', 'chaise', 'zzzz')] == [0, 5, 5, 6, BEYOND]
 
 
 def test_levels_with_cefrj(dic_path, tmp_path):
@@ -120,7 +120,7 @@ def test_freq_level():
 
 def test_oxford_collins_not_used_for_levels(dic):
     assert dic.entry('can').oxford == 1 and dic.entry('can').collins == 2      # 两列照样读
-    assert dic.level('cannot') == 2          # 没标签：按词频（Zipf 5.11 → 四级），不再因为牛津 3000 算基础
+    assert dic.level('cannot') == 0          # 没标签：按词频（Zipf 5.11 ≥ 5.0 → 基础），不靠牛津 3000
     assert dic.level('hastily') == 5         # 没标签：Zipf 3.30 → 雅思/托福
 
 
@@ -128,7 +128,7 @@ def test_legacy_db_still_levels(tmp_path):
     d = Dictionary(write_legacy_db(tmp_path / 'old.db'))
     try:
         assert d.legacy
-        assert d.level('cannot') == 2 and d.level('truth') == 0          # 旧库照样定级（定级不用 oxford、collins）
+        assert d.level('cannot') == 0 and d.level('truth') == 0          # 旧库照样定级（定级不用 oxford、collins）
         assert d.entry('can').collins == 0
     finally:
         d.close()

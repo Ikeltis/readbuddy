@@ -194,7 +194,7 @@ Para.analyses: list[Analysis] = []     # 默认空，旧的 book.json 照样能�
 
 - 单词定级（决策和理由见 `docs/adr/0001-cefrj-first-word-levels.md`），各来源取较低的一档：
   - CEFR-J 词表（v1.5，`openlanguageprofiles/olp-en-cefrj` 的 `cefrj-vocabulary-profile-1.5.csv`，随词库一起下载，README 注明出处）能查到的词：CEFR-J 档（A1→基础、A2→高考、B1→四级、B2→六级）和考试标签取较低；只按原词查，不借原形；
-  - CEFR-J 查不到的词：考试标签和 wordfreq 词频档取较低。wordfreq 分档写成常量：≥4.5 四级、4.0~4.5 六级、3.5~4.0 考研、3.0~3.5 雅思/托福、2.5~3.0 GRE、<2.5 超纲；实施时用战时日记全书注释词抽查后微调；
+  - CEFR-J 查不到的词：考试标签和 wordfreq 词频档取较低。wordfreq 分档写成常量：≥5.0 基础、4.5~5.0 四级、4.0~4.5 六级、3.5~4.0 考研、3.0~3.5 雅思/托福、2.5~3.0 GRE、<2.5 超纲；实施时用战时日记全书注释词抽查后微调；
   - 词条没有考试标签时借原形的，只限真正的变形（时态、复数、比较级、分词），名词化的 -ing 词不借；
   - 原来按 ECDICT 词频（frq、bnc）定级的那一步不再使用；不用 Octanove C1/C2 词表；
   - 新增依赖 wordfreq；
