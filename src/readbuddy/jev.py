@@ -32,6 +32,7 @@ JEV_WORKERS = 4                # 最多同时发几个请求
 JEV_MAX_FAILS = 5              # 连续失败这么多次，本次任务剩下的句子都改由主模型判定
 JEV_TIMEOUT = 30.0
 JEV_DOWN = 'Jev 不可用，已改用主模型判定'
+LONG_MIN_LEVEL = 3             # 长难句等级最低六级（默认难度六级及以上时全部显示），最高 7（超纲）
 USER_AGENT = f'readbuddy/{__version__}'          # 中转会拦 Python 默认的 UA（返回 403）
 # 问法逐字照抄实验（docs/research/2026-12-21-long-sentence-judging-prompts.py）：worth 是朴素的 W0，level 是 L2
 WORTH_Q = ("Would a Chinese reader at CET-6 level struggle to parse this sentence's grammatical structure on first "
@@ -82,15 +83,15 @@ class JevSettings:
 @dataclass
 class Verdict:
     worth: bool                # 综合分 ≥ JEV_PASS
-    level: int                 # 2~7
+    level: int                 # 3~7
     p: float                   # worth 的原始概率
     score: float               # level 的原始分（0~4）
     combined: float            # 综合分 =（p + score ÷ 4）÷ 2
 
 
 def jev_level(score: float) -> int:
-    """Jev 的 0~4 分 → 词汇等级：2 + 四舍五入，截到 2~7，不加偏移。"""
-    return min(7, max(2, 2 + math.floor(score + 0.5)))
+    """Jev 的 0~4 分 → 等级：2 + 四舍五入，截到 3~7（长难句最低六级），不加偏移。"""
+    return min(7, max(LONG_MIN_LEVEL, 2 + math.floor(score + 0.5)))
 
 
 def combined_score(p: float, score: float) -> float:

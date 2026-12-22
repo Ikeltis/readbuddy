@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel
 
 from .ecdict import LEVEL_NAMES
-from .jev import JEV_DOWN
+from .jev import JEV_DOWN, LONG_MIN_LEVEL
 from .llm import ContentBlocked
 from .model import Analysis, Chapter, Chunk, Layer, LongCand, Para
 
@@ -22,7 +22,7 @@ ROLES = ('main', 'sub', 'mod', 'ins')
 _RULES = """读者是母语为中文、英语水平在六级左右的成年人，在读英文原著。
 
 【输出】每个句子输出一项，id 原样照抄。值得解析的句子（worth=true）还要给出：
-- level：语法结构的难度，2=四级，3=六级，4=考研，5=雅思/托福，6=GRE，7=超纲；
+- level：语法结构的难度，3=六级，4=考研，5=雅思/托福，6=GRE，7=超纲（值得解析的句子最低算六级）；
 - tags：结构标签（如 让步倒装、否定倒装、虚拟倒装、强调句、独立主格、前置分词状语、长主语、插入语隔断、多层嵌套、
   比较结构、so/such…that 结果状语）。优先沿用程序给的，可以修正或补充，最多 3 个；
 - chunks：把**整句原文**按顺序切成若干块，拼起来必须和原句一字不差（标点跟着前一块）。每块的 role 是
@@ -141,11 +141,11 @@ def chunks_match(chunks: list[ChunkOut], text: str) -> bool:
 
 
 def make_analysis(it: Item, o: SentOut) -> Analysis | None:
-    """校验一项：chunks 拼起来必须等于原句（忽略空白和标点），否则丢弃。level 截到 2~7，未知 role 当 mod。"""
+    """校验一项：chunks 拼起来必须等于原句（忽略空白和标点），否则丢弃。level 截到 3~7（最低六级：难度选四级、六级时长难句全显示），未知 role 当 mod。"""
     text = it.text
     if not chunks_match(o.chunks, text):
         return None
-    level = it.level or min(7, max(2, o.level or 3))
+    level = it.level or min(7, max(LONG_MIN_LEVEL, o.level or LONG_MIN_LEVEL))
     chunks = [Chunk(text=c.text.strip(), role=c.role if c.role in ROLES else 'mod') for c in o.chunks if c.text.strip()]
     tags = [t.strip() for t in o.tags if t.strip()][:3] or list(it.c.tags[:3])
     return Analysis(sent=it.c.sent, level=level, tags=tags, words=it.c.words, chunks=chunks,

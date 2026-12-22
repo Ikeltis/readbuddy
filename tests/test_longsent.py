@@ -74,7 +74,8 @@ def test_make_analysis_validates_and_clamps():
     a = make_analysis(it, o)
     assert a.level == 7 and a.chunks[0].role == 'mod' and a.words == 19 and a.sent == 0
     assert [(x.en, x.zh, x.role) for x in a.layers] == [('However … may be', '不管多么不为人知', '让步')]
-    assert make_analysis(it, good('c1-p1-s0', level=1)).level == 2
+    assert make_analysis(it, good('c1-p1-s0', level=1)).level == 3     # 最低六级：选四级、六级时长难句全显示
+    assert make_analysis(it, good('c1-p1-s0', level=2)).level == 3
     bad = good('c1-p1-s0')
     bad.chunks = bad.chunks[:2]
     assert make_analysis(it, bad) is None                           # 拼不回原句：丢弃，不报错
@@ -100,6 +101,7 @@ def test_system_prompts():
     for s in (SYSTEM_JUDGE, SYSTEM_EXPLAIN):
         assert '固定说法' in s and 'not half so' in s                   # 只靠一个词组卡住的不算长难句
         assert 'role 是这一层在句中的作用' in s and '不要用破折号、括号补充作用' in s
+        assert '3=六级' in s and '2=四级' not in s                         # 长难句等级 3~7
 
 
 def test_no_candidates_no_call_but_marked_done():

@@ -66,7 +66,8 @@ def test_combined_score_threshold_and_level():
     assert verdict(0.6, 1.4).worth and not verdict(0.5, 1.6).worth           # 0.475 过；0.45 不过
     assert verdict(0.2, 3.0).worth and not verdict(0.62, 0.4).worth          # 两个分互相补：只看 worth 会判反
     assert verdict(0.67, 2.98).combined == pytest.approx(0.7075)
-    assert [jev_level(x) for x in (0.22, 0.53, 1.77, 2.34, 2.5, 2.98, 3.06, -1, 9)] == [2, 3, 4, 4, 5, 5, 5, 2, 7]
+    assert verdict(0.9, 0.2).level == 3                                     # 最低六级（选四级、六级时长难句全显示）
+    assert [jev_level(x) for x in (0.22, 0.53, 1.77, 2.34, 2.5, 2.98, 3.06, -1, 9)] == [3, 3, 4, 4, 5, 5, 5, 3, 7]
 
 
 def test_usage_and_cache(tmp_path):

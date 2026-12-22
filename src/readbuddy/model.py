@@ -85,7 +85,7 @@ class Layer(BaseModel):
 class Analysis(BaseModel):
     """一句长难句的解析（B 方案）。sent 是 p.sents 的下标，网页按它把「析」按钮放在句末。"""
     sent: int
-    level: int                     # 2~7，和词汇共用 ecdict.LEVEL_NAMES
+    level: int                     # 3~7（长难句最低六级），和词汇共用 ecdict.LEVEL_NAMES
     tags: list[str] = []
     words: int
     chunks: list[Chunk]
