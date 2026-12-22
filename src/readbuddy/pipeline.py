@@ -54,6 +54,8 @@ class RunResult:
     stopped: bool = False                             # 是不是被 stop 停下的
     book: Book | None = None                          # 写进 book.json 的书（只含已翻完的章节）；什么都没写时为 None
     seconds: int = 0
+    skipped: list[str] = field(default_factory=list)  # run_long：原文和已译版本对不上、没做的章节 id
+    notices: list[str] = field(default_factory=list)  # 要提示用户的事（中文，每条一句）
 
 
 def prepare(epub_path, data_dir, dic: Dictionary,
@@ -113,23 +115,32 @@ def _load_stored(path: Path) -> Book | None:
                            f'请先删除它再重新翻译') from None
 
 
-def _graft(book: Book, stored: Book) -> dict[str, tuple[str, str]]:
+def _graft(book: Book, stored: Book) -> tuple[dict[str, tuple[str, str]], set[str]]:
     """把已有 book.json 里各章的译文、词条、长难句解析接到新分析的书上（按段落 id，原文相同才接），
-    返回 {章 id: (中文章名, 中文副标题)}。断句、词形、词性、候选短语、长难句候选都用新分析的结果。"""
+    返回（{章 id: (中文章名, 中文副标题)}, 没能整章接上的章 id）。断句、词形、词性、候选短语、长难句候选都用新分析的结果。
+    整章接上 = 两边的正文段落按 id 和原文一一对应；接不上的章不算做过长难句（long_done=False）。
+    提取规则变了（如花体首字母拼回正文后段落编号前移）时会接不上：这种章节只能原样保留或重新翻译。"""
     old_chapters = {ch.id: ch for ch in stored.chapters}
     titles: dict[str, tuple[str, str]] = {}
+    broken: set[str] = set()
     for ch in book.chapters:
         old = old_chapters.get(ch.id)
         if old is None:
             continue
         titles[ch.id] = (old.title_zh, old.subtitle_zh)
-        ch.long_done = old.long_done
-        old_paras = {p.id: p for p in old.paras}
-        for p in ch.paras:
+        old_paras = {p.id: p for p in old.paras if p.kind == 'text'}
+        new_paras = [p for p in ch.paras if p.kind == 'text']
+        whole = len(new_paras) == len(old_paras)
+        for p in new_paras:
             q = old_paras.get(p.id)
-            if q is not None and q.kind == p.kind == 'text' and q.en == p.en:
+            if q is not None and q.en == p.en:
                 p.zh, p.notes, p.status, p.analyses = q.zh, q.notes, q.status, q.analyses
-    return titles
+            else:
+                whole = False
+        ch.long_done = old.long_done and whole
+        if not whole:
+            broken.add(ch.id)
+    return titles, broken
 
 
 def _complete(ch: Chapter) -> bool:
@@ -171,10 +182,11 @@ def _save(site: Book, prep: Prepared, dic: Dictionary, site_dir, book_json: Path
     os.replace(tmp, book_json)
 
 
-def _long_step(chapters: list[Chapter], llm, judge, workers: int, stop, emit, usage, say) -> None:
-    """对 chapters 做长难句，发 'long' 进度事件（done/total 按章计）。Jev 停用的提示只发一次，之后的事件都带着它。"""
+def _long_step(chapters: list[Chapter], llm, judge, workers: int, stop, emit, usage, say, notice: str = '') -> None:
+    """对 chapters 做长难句，发 'long' 进度事件（done/total 按章计）。notice：一开始就要提示的事（如跳过的章节），
+    每个事件都带着；Jev 停用的提示只发一次，之后的事件都带着它（和 notice 用「；」接起来）。"""
     lock = threading.Lock()
-    state = {'done': 0, 'notice': ''}
+    state = {'done': 0, 'notice': notice}
 
     def event(ch: Chapter | None) -> dict:
         e = {'stage': 'long', 'chapter': ch.id if ch else '', 'title': ch.title if ch else '',
@@ -190,7 +202,7 @@ def _long_step(chapters: list[Chapter], llm, judge, workers: int, stop, emit, us
 
     def on_notice(msg: str) -> None:
         with lock:
-            state['notice'] = msg
+            state['notice'] = '；'.join(x for x in (state['notice'], msg) if x)
             say(msg)
             emit(event(None))
 
@@ -225,7 +237,7 @@ def run(prep: Prepared, site_dir, book_json, chapter_ids: list[str], llm, dic: D
     book_json = Path(book_json)
     book = prep.book
     stored = _load_stored(book_json) if merge else None
-    stored_titles = _graft(book, stored) if stored is not None else {}
+    stored_titles = _graft(book, stored)[0] if stored is not None else {}
     ids = set(chapter_ids)
     chosen = [ch for ch in book.chapters if ch.id in ids]
     if not chosen:
@@ -292,6 +304,10 @@ def run_long(prep: Prepared, site_dir, book_json, chapter_ids: list[str] | None,
     """补做长难句：只处理已有 book.json 里已翻译、还没做过长难句（ch.long_done=False）的章节；chapter_ids 不是 None 时
     再和它取交集。译文、词条、术语表、标题都照搬 book.json（不调用轻量模型、不重翻）。
 
+    只换掉这次做完的章节，book.json 里其他章节原样写回。要做的章节里，已译段落不能按段落 id 和原文全部接上的
+    （如提取规则变了、段落编号前移）整章跳过、不写，记进 RunResult.skipped，提示「第 N 章原文和已译版本对不上…」
+    （log、进度事件的 notice、RunResult.notices）。
+
     Prepared 只能用一次（同 run）。stop 置位后当前这一批做完就停：做完的章节写入，没做完的保持没做过。
     progress 事件：'long'（同 run）和 'render'。RunResult.done 是这次做完的章节；report 是空的。"""
     t0 = time.time()
@@ -302,7 +318,7 @@ def run_long(prep: Prepared, site_dir, book_json, chapter_ids: list[str] | None,
     if stored is None or not stored.chapters:
         raise EpubError('还没有翻译过的章节：先翻译，再补做长难句')
     book = prep.book
-    titles = _graft(book, stored)
+    titles, broken = _graft(book, stored)
     book.glossary = dict(stored.glossary)
     for ch in book.chapters:
         if ch.id in titles:
@@ -310,22 +326,32 @@ def run_long(prep: Prepared, site_dir, book_json, chapter_ids: list[str] | None,
     locate_names(book)
     want = None if chapter_ids is None else set(chapter_ids)
     ids = set(long_todo([ch.id for ch in book.chapters], titles, {ch.id for ch in stored.chapters if ch.long_done}, want))
-    todo = [ch for ch in book.chapters if ch.id in ids]
+    skipped = [ch.id for ch in book.chapters if ch.id in ids and ch.id in broken]
+    notices = [f'第 {n} 章原文和已译版本对不上，跳过；请重新翻译这一章'
+               for n, ch in enumerate(book.chapters, 1) if ch.id in skipped]
+    for msg in notices:
+        say(msg)
+    todo = [ch for ch in book.chapters if ch.id in ids and ch.id not in broken]
 
     def usage() -> dict:
         return usage_of(llm, judge).to_dict()
 
     error: LLMError | None = None
+    if notices and not todo:
+        emit({'stage': 'long', 'chapter': '', 'title': '', 'done': 0, 'total': 0, 'usage': usage(),
+              'notice': '；'.join(notices)})
     if todo and not (stop is not None and stop.is_set()):
         try:
-            _long_step(todo, llm, judge, workers, stop, emit, usage, say)
+            _long_step(todo, llm, judge, workers, stop, emit, usage, say, '；'.join(notices))
         except LLMError as e:                   # 出错：先写下已做完的章节，再把错误抛出去
             error = e
     done = [ch.id for ch in todo if ch.long_done]
-    result = RunResult(report=Report(), done=done,
+    result = RunResult(report=Report(), done=done, skipped=skipped, notices=notices,
                        stopped=stop is not None and stop.is_set() and len(done) < len(todo))
     if done:
-        site = book.model_copy(update={'chapters': [ch for ch in book.chapters if ch.id in titles]})
+        # 只换掉这次做完的章节，其他章节照搬 book.json（接不上的章、没选的章都不经过新分析的版本）
+        fresh = {ch.id: ch for ch in todo if ch.id in done}
+        site = book.model_copy(update={'chapters': [fresh.get(ch.id, ch) for ch in stored.chapters]})
         emit({'stage': 'render', 'usage': usage()})
         _save(site, prep, dic, site_dir, book_json, slug, web)
         result.book = site

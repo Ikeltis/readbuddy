@@ -182,3 +182,19 @@ def test_web_js_handles_long():
     js = resources.files('readbuddy').joinpath('web', 'assets', 'web.js').read_text('utf-8')
     assert "`${base}/long`" in js and "long: withLong ? withLong.checked : true" in js
     assert "p.stage === 'long'" in js and 'p.notice' in js and "'章' : '批'" in js and 'innerHTML' not in js
+
+
+def test_long_job_reports_chapter_that_no_longer_matches(web):
+    web.post(f'/api/books/{web.bid}/translate', json={'chapters': ['c1', 'c3'], 'long': False})
+    web.jobs.run_pending()
+    bj = web.data / 'books' / web.bid / 'book.json'
+    raw = json.loads(bj.read_text('utf-8'))
+    for p in raw['chapters'][1]['paras']:                                     # c3 的段落编号整体后移一位
+        p['id'] = 'c3-p' + str(int(p['id'].rsplit('-p', 1)[1]) + 1)
+    bj.write_text(json.dumps(raw), encoding='utf-8')
+    web.post(f'/api/books/{web.bid}/long')
+    web.jobs.run_pending()
+    m = meta(web)
+    assert m['status'] == 'done' and m['long_counts'] == {'c1': 1}
+    assert m['message'] == m['progress']['notice'] == '第 3 章原文和已译版本对不上，跳过；请重新翻译这一章'
+    assert Book.load(bj).chapters[1].paras[0].id == 'c3-p2'                   # 原样保留

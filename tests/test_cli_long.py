@@ -109,3 +109,16 @@ def test_ping_also_tests_jev(env, monkeypatch, capsys):
     monkeypatch.setenv('READBUDDY_JEV_MODEL', 'jev-latest')
     monkeypatch.setattr(cli, 'jev_ping', lambda s: (False, 'Jev 连接失败：Jev 接口出错（403）'))
     assert cli.main(['ping']) == 1 and 'Jev 连接失败' in capsys.readouterr().err
+
+
+def test_long_command_reports_chapter_that_no_longer_matches(env, capsys):
+    tmp_path, epub, llm = env
+    out = tmp_path / 'out'
+    assert cli.main(['translate', str(epub), '-o', str(out), '--yes', '--no-long', '--chapters', '1,3']) == 0
+    raw = json.loads((out / 'book.json').read_text('utf-8'))
+    for p in raw['chapters'][1]['paras']:                                     # c3 的段落编号整体后移一位
+        p['id'] = 'c3-p' + str(int(p['id'].rsplit('-p', 1)[1]) + 1)
+    (out / 'book.json').write_text(json.dumps(raw), encoding='utf-8')
+    assert cli.main(['long', str(epub), '-o', str(out), '--yes']) == 0
+    assert longs(out) == {'c1': 1}
+    assert '第 3 章原文和已译版本对不上，跳过；请重新翻译这一章' in capsys.readouterr().err

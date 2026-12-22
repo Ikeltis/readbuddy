@@ -65,3 +65,11 @@ def test_finalize_relevels(dic):
     p = Para(id='c1-p1', en=en, notes=[Note(text='shelling', start=4, lemma='shelling', kind='word', level=6, gloss='炮击')])
     finalize(Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[p])]), dic)
     assert p.notes[0].level == 5
+
+
+def test_finalize_keeps_stored_wpos_without_tokpos(dic):
+    """照搬 book.json 的章节没有 tokpos（不写进 book.json）：保留原来记下的 wpos，不清空。"""
+    en = 'I can open a can.'
+    p = Para(id='c1-p1', en=en, wpos=[(2, 'AUX'), (13, 'NOUN')])
+    finalize(Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[p])]), dic)
+    assert p.wpos == [(2, 'AUX'), (13, 'NOUN')]

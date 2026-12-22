@@ -378,10 +378,13 @@ class JobQueue:
         left = [c for c in job.chapters if c not in res.done]
         last = dict(meta.get('progress') or {})
         last['usage'] = usage_of(llm, judge).to_dict()
+        message = '；'.join(res.notices)          # 原文和已译版本对不上、跳过的章节
+        if message:
+            last['notice'] = message             # 网页进度面板在任务结束后显示 progress.notice
         if res.stopped and left:
-            self.store.update(bid, status='paused', chapters=left, long_counts=counts, progress=last, message='')
+            self.store.update(bid, status='paused', chapters=left, long_counts=counts, progress=last, message=message)
         else:
-            self.store.update(bid, status='done', chapters=[], long_counts=counts, progress=last, message='')
+            self.store.update(bid, status='done', chapters=[], long_counts=counts, progress=last, message=message)
 
     def _rebuild_dict(self) -> None:
         with self._cv:

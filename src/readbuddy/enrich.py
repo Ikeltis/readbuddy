@@ -31,7 +31,7 @@ def relevel(book: Book, dic: Dictionary) -> None:
 
 def finalize(book: Book, dic: Dictionary) -> None:
     """先按现在的规则重算单词等级（relevel），再写入 p.lem（词头）、p.wpos（词性能让弹窗换一行释义打头的词）
-    和 book.dictionary（每词最多 4 行释义）。"""
+    和 book.dictionary（每词最多 4 行释义）。没有语境词性（p.tokpos，不写进 book.json）的段落保留原来的 wpos。"""
     relevel(book, dic)
     d: dict[str, tuple[str, str]] = {}
     for ch in book.chapters:
@@ -53,5 +53,7 @@ def finalize(book: Book, dic: Dictionary) -> None:
                 upos = tokpos.get(s, '')
                 if upos and best_sense(d[key][1].split('\n'), upos):
                     wpos.append((s, upos))
-            p.lem, p.wpos = new, wpos
+            p.lem = new
+            if p.tokpos:                        # 照搬 book.json 的章节没有 tokpos：保留原来的 wpos
+                p.wpos = wpos
     book.dictionary = d

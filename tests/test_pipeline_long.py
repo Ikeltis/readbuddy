@@ -193,3 +193,42 @@ def test_names_and_titles_not_rebuilt_by_supplement(setup):
     llm = FakeLLM(web_responder)
     _long(setup, None, llm)
     assert not any(c[2] in (NamesOut.__name__, TitlesOut.__name__) for c in llm.calls)
+
+
+def _shift_ids(raw: dict, cid: str) -> None:
+    """把 book.json 里一章的段落编号整体后移一位（模拟提取规则变了、段落编号对不上）。"""
+    ch = next(c for c in raw['chapters'] if c['id'] == cid)
+    for p in ch['paras']:
+        n = int(p['id'].rsplit('-p', 1)[1])
+        p['id'] = f'{cid}-p{n + 1}'
+
+
+def test_supplement_keeps_untouched_chapters_as_stored(setup):
+    _run(setup, ['c1', 'c2', 'c3'], FakeLLM(web_responder))
+    bj = setup[0] / 'bk' / 'book.json'
+    raw = json.loads(bj.read_text('utf-8'))
+    _shift_ids(raw, 'c2')
+    next(c for c in raw['chapters'] if c['id'] == 'c2')['long_done'] = True          # 做过长难句：这次不处理
+    bj.write_text(json.dumps(raw), encoding='utf-8')
+    r = _long(setup, None, FakeLLM(web_responder))
+    assert r.done == ['c1', 'c3'] and r.skipped == []
+    c2 = _book(setup).chapters[1]
+    assert [(p.id, p.zh) for p in c2.paras] == [('c2-p2', WEB_ZH)]                   # 原样保留，译文没丢
+    assert c2.long_done and c2.paras[0].status == 'ok'
+
+
+def test_supplement_skips_chapter_whose_text_no_longer_matches(setup):
+    _run(setup, ['c1', 'c2', 'c3'], FakeLLM(web_responder))
+    bj = setup[0] / 'bk' / 'book.json'
+    raw = json.loads(bj.read_text('utf-8'))
+    _shift_ids(raw, 'c3')
+    bj.write_text(json.dumps(raw), encoding='utf-8')
+    events, logs = [], []
+    r = _long(setup, None, FakeLLM(web_responder), progress=events.append, log=logs.append)
+    msg = '第 3 章原文和已译版本对不上，跳过；请重新翻译这一章'
+    assert r.done == ['c1', 'c2'] and r.skipped == ['c3'] and r.notices == [msg]
+    assert msg in logs and any(e.get('notice') == msg for e in events if e['stage'] == 'long')
+    c3 = _book(setup).chapters[2]
+    assert [(p.id, p.zh) for p in c3.paras] == [('c3-p2', WEB_ZH)] and not c3.long_done      # 不写这一章
+    assert c3.paras[0].analyses == []
+
