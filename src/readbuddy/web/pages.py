@@ -95,7 +95,7 @@ def long_fix(d: dict, pv: dict, spread: float) -> str:
     rng = cost_range(sum(costs), spread) if costs and all(x is not None for x in costs) else ''
     label = f'补做长难句解析（{len(todo)} 章，约 {rng}）' if rng else f'补做长难句解析（{len(todo)} 章）'
     return (f'<div class="longfix"><button type="button" class="btn" id="longBtn">{label}</button>'
-            f'<p class="hint">只处理已翻译、还没做过长难句的章节（候选 {cands} 句），不会重新翻译。</p></div>')
+            f'<p class="hint">只处理已翻译、还没做过长难句的章节（候选句 {cands} 句），不会重新翻译。</p></div>')
 
 
 def book_page(d: dict) -> str:
@@ -191,7 +191,7 @@ def settings_page(s: dict) -> str:
         model = f'<p class="msg err">{esc(s["error"])}</p><dl class="kv">{jev}</dl>'
     else:
         model = ('<dl class="kv">'
-                 f'<dt>翻译模型</dt><dd><code translate="no">{esc(s["model_heavy"])}</code>（正文翻译、长难句讲解）</dd>'
+                 f'<dt>翻译模型</dt><dd><code translate="no">{esc(s["model_heavy"])}</code>（正文翻译、长难句解析）</dd>'
                  f'<dt>轻量模型</dt><dd><code translate="no">{esc(s["model_light"])}</code>（专名译名、章节标题）</dd>'
                  f'<dt>接口</dt><dd>{esc(s["provider"])} · <code translate="no">{esc(s["host"])}</code></dd>'
                  f'<dt>凭据</dt><dd>{"已配置" if s["has_credentials"] else "<b>没有配置</b>"}</dd>{jev}</dl>')

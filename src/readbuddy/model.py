@@ -60,7 +60,7 @@ class PhraseCand(BaseModel):
 
 
 class LongCand(BaseModel):
-    """程序初筛选出的长难句候选（只在构建时用，不写进 book.json）。sent 是 p.sents 的下标。"""
+    """程序初筛选出的候选句（只在构建时用，不写进 book.json）。sent 是 p.sents 的下标。"""
     sent: int
     words: int                     # 词数（WORD_RE）
     clauses: int                   # 从句数
@@ -111,7 +111,7 @@ class Para(BaseModel):
     src: str = ''                  # kind=image：输出目录里的相对路径（images/xxx.png）
     notes: list[Note] = []
     names: list[NameRef] = []
-    sents: list[tuple[int, int]] = []   # 句子起止偏移（spaCy 断句），留给第二版长难句解析
+    sents: list[tuple[int, int]] = []   # 句子起止偏移（spaCy 断句），长难句的「析」按钮、候选句都按它定位
     lem: list[tuple[int, str]] = []     # [单词起始偏移, 词典词头]，只记和原文小写不同的
     wpos: list[tuple[int, str]] = []    # [单词起始偏移, spaCy 词性]，只记词性能让弹窗换一行释义打头的（can 作 AUX）
     status: Literal['new', 'ok', 'pending', 'suspect'] = 'new'
@@ -120,7 +120,7 @@ class Para(BaseModel):
     analyses: list[Analysis] = []  # 长难句解析，按 sent 排序；旧的 book.json 没有这个键，照样能读
     phrases: list[PhraseCand] = Field(default_factory=list, exclude=True)   # 候选短语，nlp.analyze 填
     tokpos: list[tuple[int, str]] = Field(default_factory=list, exclude=True)   # [词起始偏移, spaCy 词性]，nlp.analyze 填
-    lscand: list[LongCand] = Field(default_factory=list, exclude=True)        # 长难句候选，nlp.analyze 填
+    lscand: list[LongCand] = Field(default_factory=list, exclude=True)        # 候选句，nlp.analyze 填
 
 
 class Chapter(BaseModel):

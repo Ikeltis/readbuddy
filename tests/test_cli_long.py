@@ -34,7 +34,7 @@ def test_translate_does_long_by_default(env, capsys):
     assert longs(out) == {'c1': 1, 'c2': 0}
     assert json.loads((out / 'report.json').read_text('utf-8'))['long'] == 1
     err = capsys.readouterr().err
-    assert '长难句：候选 1 句' in err and '长难句：标出 1 句' in err
+    assert '长难句：候选句 1 句' in err and '长难句：标出 1 句' in err
     assert 'class="ls"' in (out / 'c1.html').read_text('utf-8')
 
 
@@ -51,7 +51,7 @@ def test_dry_run_shows_long_estimate_line(env, monkeypatch, capsys):
     monkeypatch.setattr(cli, 'make_llm', NO_LLM)
     assert cli.main(['translate', str(epub), '--dry-run']) == 0
     err = capsys.readouterr().err
-    assert '预估：' in err and '长难句：候选 2 句；claude-sonnet-5-5 判定和讲解，约 $' in err
+    assert '预估：' in err and '长难句：候选句 2 句；claude-sonnet-5-5 判定和解析，约 $' in err
 
 
 def test_dry_run_with_jev_configured(env, monkeypatch, capsys):
@@ -62,7 +62,7 @@ def test_dry_run_with_jev_configured(env, monkeypatch, capsys):
     monkeypatch.setenv('READBUDDY_JEV_MODEL', 'jev-latest')
     assert cli.main(['translate', str(epub), '--dry-run']) == 0
     err = capsys.readouterr().err
-    assert '长难句：候选 2 句；Jev 判定（约 1,160 tokens）+ claude-sonnet-5-5 讲解' in err and 'SECRET-JEV' not in err
+    assert '长难句：候选句 2 句；Jev 判定（约 1,160 tokens）+ claude-sonnet-5-5 解析' in err and 'SECRET-JEV' not in err
 
 
 def test_long_command_supplements_then_nothing_left(env, capsys):

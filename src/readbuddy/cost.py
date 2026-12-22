@@ -68,7 +68,7 @@ JEV_IN = 580                  # Jev 每句的输入 token（推荐问法 W0 + L2
 
 
 def estimate_long(counts: list[int], settings: LLMSettings, jev: bool = False) -> dict:
-    """counts：各章的候选句数。jev=True：判定按 Jev 价格算，讲解按「候选数 × PASS_RATE」算。"""
+    """counts：各章的候选句数。jev=True：判定按 Jev 价格算，解析按「候选句数 × PASS_RATE」算。"""
     cands = sum(counts)
     if jev:
         passed = [n * PASS_RATE for n in counts]
@@ -92,5 +92,5 @@ def estimate_long(counts: list[int], settings: LLMSettings, jev: bool = False) -
 
 
 def long_counts(book: Book) -> list[int]:
-    """各章的长难句候选数（要先跑过 nlp.analyze）。"""
+    """各章的候选句数（要先跑过 nlp.analyze）。"""
     return [ch.cand_count() for ch in book.chapters]

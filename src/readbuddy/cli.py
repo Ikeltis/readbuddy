@@ -70,8 +70,8 @@ def print_long_estimate(e: dict) -> None:
         cost = '（这个模型没有价目，无法估算费用）'
     else:
         cost = f'约 ${e["cost_low"]:.2f}~${e["cost_high"]:.2f}'
-    how = f'Jev 判定（约 {e["jev_tokens"]:,} tokens）+ {e["model"]} 讲解' if e['jev'] else f'{e["model"]} 判定和讲解'
-    print(f'长难句：候选 {e["cands"]} 句；{how}，{cost}', file=sys.stderr)
+    how = f'Jev 判定（约 {e["jev_tokens"]:,} tokens）+ {e["model"]} 解析' if e['jev'] else f'{e["model"]} 判定和解析'
+    print(f'长难句：候选句 {e["cands"]} 句；{how}，{cost}', file=sys.stderr)
 
 
 def cmd_translate(a, data: Path) -> int:

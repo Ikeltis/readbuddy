@@ -78,7 +78,7 @@ def test_translate_without_long_then_supplement(web):
     assert meta(web).get('long_counts', {}) == {}
     html = web.get(f'/book/{web.bid}').text
     assert re.search(r'<button type="button" class="btn" id="longBtn">补做长难句解析（2 章，约 \$[\d.]+～\$[\d.]+）</button>', html)
-    assert '候选 2 句' in html and '<span class="st ls">' not in html            # 还没做过：章节表不显示「长难句 N」
+    assert '候选句 2 句' in html and '<span class="st ls">' not in html            # 还没做过：章节表不显示「长难句 N」
     r = web.post(f'/api/books/{web.bid}/long')
     assert r.status_code == 202 and r.json()['status'] == 'queued' and r.json()['kind'] == 'long'
     assert meta(web)['chapters'] == ['c1', 'c3']
@@ -171,7 +171,8 @@ def test_settings_show_jev_without_key(tmp_path, dic_path):
 
 def test_settings_without_jev(web):
     assert web.get('/api/settings').json()['jev'] == {'enabled': False, 'model': '', 'host': ''}
-    assert '没有配置 Jev，由翻译模型判定' in web.get('/settings').text
+    html = web.get('/settings').text
+    assert '没有配置 Jev，由翻译模型判定' in html and '（正文翻译、长难句解析）' in html and '讲解' not in html
     from readbuddy.pipeline import _Pong
     web.state['responder'] = lambda *a: _Pong(ok=True)
     assert 'Jev' not in web.post('/api/settings/test').json()['message']
@@ -182,6 +183,7 @@ def test_web_js_handles_long():
     js = resources.files('readbuddy').joinpath('web', 'assets', 'web.js').read_text('utf-8')
     assert "`${base}/long`" in js and "long: withLong ? withLong.checked : true" in js
     assert "p.stage === 'long'" in js and 'p.notice' in js and "'章' : '批'" in js and 'innerHTML' not in js
+    assert '长难句：候选句 ${n} 句' in js and '长难句候选' not in js                 # 用词见 GLOSSARY.md
 
 
 def test_long_job_reports_chapter_that_no_longer_matches(web):

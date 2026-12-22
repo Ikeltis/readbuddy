@@ -1,4 +1,4 @@
-"""③′ 长难句的 AI 判定和讲解：候选句按章分批交给主模型（配置了 Jev 时先由 Jev 逐句判定，主模型讲解时仍可以说「否」），
+"""③′ 长难句的 AI 判定和解析：候选句按章分批交给主模型（配置了 Jev 时先由 Jev 逐句判定，主模型讲解时仍可以说「否」），
 校验后写进 Para.analyses，并把章节标记为做过（Chapter.long_done）。每章、每本书都不设数量上限。"""
 from __future__ import annotations
 
@@ -188,7 +188,7 @@ class LongAnalyzer:
         found: dict[tuple[str, int], Analysis] = {}
         for o in out.items:
             it = by_id.get(_norm_id(o.id))
-            if it is None or it.key in found or not o.worth:    # 讲解时主模型也可以说「否」
+            if it is None or it.key in found or not o.worth:    # 解析时主模型也可以说「否」
                 continue
             a = make_analysis(it, o)
             if a is not None:
@@ -196,7 +196,7 @@ class LongAnalyzer:
         return found
 
     def analyze_chapter(self, ch: Chapter) -> bool:
-        """判定并讲解一章的候选句。做完返回 True（写入 p.analyses、ch.long_done=True）；中途被 stop 停下返回 False，什么都不改。"""
+        """判定并解析一章的候选句。做完返回 True（写入 p.analyses、ch.long_done=True）；中途被 stop 停下返回 False，什么都不改。"""
         items = chapter_items(ch)
         explain: list[Item] = []
         rest = items

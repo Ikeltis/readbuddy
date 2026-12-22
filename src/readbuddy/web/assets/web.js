@@ -108,7 +108,7 @@
       const costs = sel.map(r => r.querySelector('input').dataset.lcost);
       const priced = costs.every(c => c !== '' && c !== undefined);
       const cost = costs.reduce((a, c) => a + (c ? +c : 0), 0);
-      if (longSum) longSum.textContent = priced ? `长难句候选 ${n} 句，预估约 ${range(cost)}` : `长难句候选 ${n} 句`;
+      if (longSum) longSum.textContent = priced ? `长难句：候选句 ${n} 句，约 ${range(cost)}` : `长难句：候选句 ${n} 句`;
       return {cost, priced};
     }
     function updateSum() {

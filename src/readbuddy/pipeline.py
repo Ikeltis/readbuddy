@@ -117,7 +117,7 @@ def _load_stored(path: Path) -> Book | None:
 
 def _graft(book: Book, stored: Book) -> tuple[dict[str, tuple[str, str]], set[str]]:
     """把已有 book.json 里各章的译文、词条、长难句解析接到新分析的书上（按段落 id，原文相同才接），
-    返回（{章 id: (中文章名, 中文副标题)}, 没能整章接上的章 id）。断句、词形、词性、候选短语、长难句候选都用新分析的结果。
+    返回（{章 id: (中文章名, 中文副标题)}, 没能整章接上的章 id）。断句、词形、词性、候选短语、候选句都用新分析的结果。
     整章接上 = 两边的正文段落按 id 和原文一一对应；接不上的章不算做过长难句（long_done=False）。
     提取规则变了（如花体首字母拼回正文后段落编号前移）时会接不上：这种章节只能原样保留或重新翻译。"""
     old_chapters = {ch.id: ch for ch in stored.chapters}

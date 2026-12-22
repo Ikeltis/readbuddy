@@ -33,7 +33,7 @@ class Candidate:
 
 
 def analyze(book: Book, phrases: PhraseIndex | None = None) -> dict[str, Candidate]:
-    """给每个文字段写入 sents、lem、tokpos、lscand（长难句候选；给了 phrases 时还写入候选短语 p.phrases），
+    """给每个文字段写入 sents、lem、tokpos、lscand（候选句；给了 phrases 时还写入候选短语 p.phrases），
     并返回专名候选（带称谓，如 Mr. Bennet）。"""
     paras = [p for ch in book.chapters for p in ch.paras if p.kind == 'text']
     cands: dict[str, Candidate] = {}
