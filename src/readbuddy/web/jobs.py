@@ -1,11 +1,12 @@
-"""后台任务队列：一个工作线程 + 先进先出队列，同一时间只做一件事（分析一本书、翻译一本书或重建词库）。
+"""后台任务队列：一个工作线程 + 先进先出队列，同一时间只做一件事（分析、翻译、补做长难句或重建词库）。
 
 书的状态（meta.json 的 status）：
 - preparing：分析中（上传后的分析任务，或翻译任务开头重新跑一遍 prepare）；
 - queued：翻译任务在排队；running：翻译中；
 - ready：分析完、还没翻译；done：这次选的章节都翻完了；paused：已暂停；
 - error：出错（message 是中文原因）；interrupted：服务重启时任务还没跑完。
-kind 是最近一次任务的种类（analyze / translate），「继续」按它重新入队。
+kind 是最近一次任务的种类（analyze / translate / long），「继续」按它重新入队。
+meta.json 的 long 是做过长难句的章节：章 id → 标出的句数；with_long 是最近一次翻译任务要不要顺带做长难句。
 
 进度（pipeline.run 的 progress 事件）写进 meta.json 的 progress，网页每 2 秒读一次。
 测试里用 JobQueue(start=False) + run_pending() 在当前线程同步执行，不留线程。
@@ -22,15 +23,26 @@ from pathlib import Path
 
 from ..ecdict import Dictionary, fetch, fetch_cefrj
 from ..epub import EpubError
-from ..llm import LLMError, LLMSettings, make_llm
+from ..jev import JevSettings, make_judge
+from ..llm import LLMError, LLMSettings, make_llm, total_usage
 from ..phrases import fetch_list
-from ..pipeline import prepare, preview, run
+from ..pipeline import prepare, preview, run, run_long
 from ..model import Book
 from .store import BUSY, Store
 
 RESUMABLE = ('paused', 'interrupted', 'error')
 DICT_JOB = ''                       # 重建词库任务的 book_id
 NO_DICT = '还没有词库：请在「设置」里点「重建词库」'
+
+
+def done_map(book: Book) -> dict[str, int]:
+    """已翻译的章节：章 id → 待补段落数。"""
+    return {ch.id: sum(1 for p in ch.paras if p.status == 'pending') for ch in book.chapters}
+
+
+def long_map(book: Book) -> dict[str, int]:
+    """做过长难句的章节：章 id → 标出的句数。"""
+    return {ch.id: sum(len(p.analyses) for p in ch.paras) for ch in book.chapters if ch.long}
 
 
 class NoDictionary(Exception):
@@ -40,16 +52,18 @@ class NoDictionary(Exception):
 @dataclass
 class Job:
     book_id: str                    # 重建词库时为 DICT_JOB
-    kind: str                       # analyze / translate / rebuild-dict
+    kind: str                       # analyze / translate / long / rebuild-dict
     chapters: list[str] = field(default_factory=list)
+    long: bool = False              # translate：翻完顺带做长难句
     stop: threading.Event = field(default_factory=threading.Event)
 
 
 class JobQueue:
     def __init__(self, store: Store, data_dir, *, llm_factory: Callable = make_llm,
-                 settings_factory: Callable[[], LLMSettings] = LLMSettings.from_env, start: bool = True):
+                 settings_factory: Callable[[], LLMSettings] = LLMSettings.from_env,
+                 jev_factory: Callable[[], JevSettings] = JevSettings.from_env, start: bool = True):
         self.store, self.data = store, Path(data_dir)
-        self.llm_factory, self.settings_factory = llm_factory, settings_factory
+        self.llm_factory, self.settings_factory, self.jev_factory = llm_factory, settings_factory, jev_factory
         self._cv = threading.Condition()
         self._queue: deque[Job] = deque()
         self._current: Job | None = None
@@ -161,13 +175,22 @@ class JobQueue:
             self.store.update(bid, status='preparing', kind='analyze', message='', progress={})
             return self._push(Job(bid, 'analyze'))
 
-    def submit_translate(self, bid: str, chapters: list[str]) -> bool:
-        """翻译入队；返回值同 submit_analyze。"""
+    def submit_translate(self, bid: str, chapters: list[str], long: bool = True) -> bool:
+        """翻译入队（long：翻完顺带做长难句）；返回值同 submit_analyze。"""
         with self._cv:
             if self._closed or self._busy_locked(bid):
                 return False
-            self.store.update(bid, status='queued', kind='translate', chapters=list(chapters), message='', progress={})
-            return self._push(Job(bid, 'translate', list(chapters)))
+            self.store.update(bid, status='queued', kind='translate', chapters=list(chapters), with_long=long,
+                              message='', progress={})
+            return self._push(Job(bid, 'translate', list(chapters), long=long))
+
+    def submit_long(self, bid: str, chapters: list[str]) -> bool:
+        """补做长难句入队（chapters：已翻译、还没做过长难句的章节）；返回值同 submit_analyze。"""
+        with self._cv:
+            if self._closed or self._busy_locked(bid):
+                return False
+            self.store.update(bid, status='queued', kind='long', chapters=list(chapters), message='', progress={})
+            return self._push(Job(bid, 'long', list(chapters)))
 
     def submit_rebuild_dict(self) -> bool:
         """重建词库入队；已经在排队或正在做时返回 False。"""
@@ -187,20 +210,22 @@ class JobQueue:
                     self._queue.remove(j)
                     self.store.update(bid, status='paused', message='')
                     return 'paused'
-            if self._current is not None and self._current.book_id == bid and self._current.kind == 'translate':
+            if self._current is not None and self._current.book_id == bid and self._current.kind in ('translate', 'long'):
                 self._current.stop.set()
                 return 'stopping'
         return 'idle'
 
     def resume(self, bid: str) -> bool:
-        """暂停、中断、出错的书重新入队：翻译任务用还没翻完的已选章节，分析任务重新分析。"""
+        """暂停、中断、出错的书重新入队：翻译、补做长难句用还没做完的已选章节，分析任务重新分析。"""
         # 出错后继续会把所有已选章节重跑一遍（翻译有缓存，已翻的很快过）
         with self._cv:                  # 查 busy 和入队在同一把锁里，连点两次只会入一个任务
             meta = self.store.read_meta(bid)
             if self._busy_locked(bid) or meta.get('status') not in RESUMABLE:
                 return False
             if meta.get('kind') == 'translate' and meta.get('chapters'):
-                return self.submit_translate(bid, meta['chapters'])
+                return self.submit_translate(bid, meta['chapters'], meta.get('with_long', True))
+            if meta.get('kind') == 'long' and meta.get('chapters'):
+                return self.submit_long(bid, meta['chapters'])
             return self.submit_analyze(bid)
 
     # ---------- 执行 ----------
@@ -226,6 +251,8 @@ class JobQueue:
         try:
             if job.kind == 'analyze':
                 self._analyze(job)
+            elif job.kind == 'long':
+                self._long(job)
             else:
                 self._translate(job)
         except NoDictionary:
@@ -256,11 +283,10 @@ class JobQueue:
             raise NoDictionary(str(e)) from e
 
     def _record_done(self, bid: str) -> None:
-        """出错前已写进 book.json 的章节记进 meta 的 done（网页上显示为已翻）。"""
+        """出错前已写进 book.json 的章节记进 meta 的 done（网页上显示为已翻）和 long（做过长难句的章节）。"""
         try:
             book = Book.load(self.store.path(bid, 'book.json'))
-            self.store.update(bid, done={ch.id: sum(1 for p in ch.paras if p.status == 'pending')
-                                         for ch in book.chapters})
+            self.store.update(bid, done=done_map(book), long=long_map(book))
         except (KeyError, ValueError, OSError):
             pass
 
@@ -270,7 +296,7 @@ class JobQueue:
         dic = self._open_dict()
         try:
             prep = prepare(self.store.path(bid, 'source.epub'), self.data, dic)
-            pv = preview(prep, self.settings_factory())
+            pv = preview(prep, self.settings_factory(), self.jev_factory().enabled)
         finally:
             dic.close()
         self.store.write_preview(bid, pv)
@@ -287,6 +313,7 @@ class JobQueue:
                 self.store.update(bid, status='paused', chapters=job.chapters, progress={})
                 return
             llm = self.llm_factory(settings, self.data / 'llm-cache')               # 每个任务一个新的客户端
+            judge = make_judge(self.jev_factory(), self.data / 'llm-cache') if job.long else None
             self.store.update(bid, status='running')
 
             def on_progress(event: dict) -> None:
@@ -295,30 +322,71 @@ class JobQueue:
             try:
                 res = run(prep, self.store.site_dir(bid), self.store.path(bid, 'book.json'), job.chapters, llm, dic,
                           slug=bid, workers=settings.max_workers, merge=True, web=True, progress=on_progress,
-                          stop=job.stop)
+                          stop=job.stop, long=job.long, judge=judge)
             except LLMError:
                 self._record_done(bid)
                 raise
             finally:
-                try:
-                    self.store.add_usage(bid, llm.usage.to_dict())
-                except (KeyError, FileNotFoundError):
-                    pass                # 书在任务进行中被删了；别盖住原来的错误
+                self._add_usage(bid, llm, judge)
         finally:
             dic.close()
         meta = self.store.read_meta(bid)
-        done = meta.get('done', {})                 # 什么都没写（第一批还没翻完就暂停了）：保持原样
+        done, long = meta.get('done', {}), meta.get('long', {})     # 什么都没写（第一批还没翻完就暂停了）：保持原样
         if res.book is not None:
-            done = {ch.id: sum(1 for p in ch.paras if p.status == 'pending') for ch in res.book.chapters}
+            done, long = done_map(res.book), long_map(res.book)
         left = [c for c in job.chapters if c not in res.done]
         last = dict(meta.get('progress') or {})
-        last['usage'] = llm.usage.to_dict()
+        last['usage'] = total_usage(llm.usage, judge.usage if judge is not None else None).to_dict()
         if res.stopped and left:
-            self.store.update(bid, status='paused', chapters=left, done=done, progress=last, message='')
+            self.store.update(bid, status='paused', chapters=left, done=done, long=long, progress=last, message='')
         else:
             pending = sum(done.get(c, 0) for c in job.chapters)
-            self.store.update(bid, status='done', chapters=[], done=done, progress=last,
+            self.store.update(bid, status='done', chapters=[], done=done, long=long, progress=last,
                               message=f'有 {pending} 段没翻成功，重新勾选这些章节再翻一次会补上' if pending else '')
+
+    def _add_usage(self, bid: str, llm, judge) -> None:
+        try:
+            self.store.add_usage(bid, total_usage(llm.usage, judge.usage if judge is not None else None).to_dict())
+        except (KeyError, FileNotFoundError):
+            pass                        # 书在任务进行中被删了；别盖住原来的错误
+
+    def _long(self, job: Job) -> None:
+        bid = job.book_id
+        self.store.update(bid, status='preparing', kind='long', message='', progress={'stage': 'prepare'})
+        settings = self.settings_factory()
+        dic = self._open_dict()
+        try:
+            prep = prepare(self.store.path(bid, 'source.epub'), self.data, dic)
+            if job.stop.is_set():
+                self.store.update(bid, status='paused', chapters=job.chapters, progress={})
+                return
+            llm = self.llm_factory(settings, self.data / 'llm-cache')
+            judge = make_judge(self.jev_factory(), self.data / 'llm-cache')
+            self.store.update(bid, status='running')
+
+            def on_progress(event: dict) -> None:
+                self.store.update(bid, progress=event)
+
+            try:
+                res = run_long(prep, self.store.site_dir(bid), self.store.path(bid, 'book.json'), job.chapters, llm,
+                               dic, slug=bid, workers=settings.max_workers, web=True, judge=judge,
+                               progress=on_progress, stop=job.stop)
+            except LLMError:
+                self._record_done(bid)
+                raise
+            finally:
+                self._add_usage(bid, llm, judge)
+        finally:
+            dic.close()
+        meta = self.store.read_meta(bid)
+        long = long_map(res.book) if res.book is not None else meta.get('long', {})
+        left = [c for c in job.chapters if c not in res.done]
+        last = dict(meta.get('progress') or {})
+        last['usage'] = total_usage(llm.usage, judge.usage if judge is not None else None).to_dict()
+        if res.stopped and left:
+            self.store.update(bid, status='paused', chapters=left, long=long, progress=last, message='')
+        else:
+            self.store.update(bid, status='done', chapters=[], long=long, progress=last, message='')
 
     def _rebuild_dict(self) -> None:
         with self._cv:

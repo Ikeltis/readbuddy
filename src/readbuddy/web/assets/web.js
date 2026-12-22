@@ -1,4 +1,4 @@
-// 书搭子网页界面：上传、章节勾选和费用汇总、开始翻译、进度轮询、暂停和继续、删除、设置页。
+// 书搭子网页界面：上传、章节勾选和费用汇总、开始翻译、补做长难句、进度轮询、暂停和继续、删除、设置页。
 // 初始数据：window.RB_WEB（页面由 Python 生成，见 web/pages.py）。页面文字一律用 textContent 写入，不拼 HTML。
 (() => {
   'use strict';
@@ -98,13 +98,26 @@
     // 勾选与费用汇总
     const rows = $$('#rows tr');
     const start = $('#start');
+    const withLong = $('#withLong');
     function chosen() { return rows.filter(r => r.querySelector('input').checked); }
+    // 长难句单独一行：所选章节的候选句数和预估费用（勾了「同时解析长难句」才算进总数）
+    function longPart(sel) {
+      const longSum = $('#longSum');
+      if (!withLong || !withLong.checked || !sel.length) { if (longSum) longSum.textContent = ''; return {cost: 0, priced: true}; }
+      const n = sel.reduce((a, r) => a + (+r.querySelector('input').dataset.lc || 0), 0);
+      const costs = sel.map(r => r.querySelector('input').dataset.lcost);
+      const priced = costs.every(c => c !== '' && c !== undefined);
+      const cost = costs.reduce((a, c) => a + (c ? +c : 0), 0);
+      if (longSum) longSum.textContent = priced ? `长难句候选 ${n} 句，预估约 ${range(cost)}` : `长难句候选 ${n} 句`;
+      return {cost, priced};
+    }
     function updateSum() {
       if (!start) return;
       const sel = chosen();
       const costs = sel.map(r => r.dataset.cost);
-      const priced = costs.every(c => c !== '');
-      const sum = costs.reduce((a, c) => a + (c === '' ? 0 : +c), 0) + (sel.length ? (+W.light || 0) : 0);
+      const lp = longPart(sel);
+      const priced = costs.every(c => c !== '') && lp.priced;
+      const sum = costs.reduce((a, c) => a + (c === '' ? 0 : +c), 0) + (sel.length ? (+W.light || 0) : 0) + lp.cost;
       const sumEl = $('#selSum');
       if (!sel.length) {
         sumEl.textContent = '还没有选章节';
@@ -119,6 +132,7 @@
       start.disabled = !sel.length || isBusy(status.status);
     }
     rows.forEach(r => r.querySelector('input').addEventListener('change', updateSum));
+    withLong?.addEventListener('change', updateSum);
     $('#selAll')?.addEventListener('click', () => { rows.forEach(r => { r.querySelector('input').checked = true; }); updateSum(); });
     $('#selNone')?.addEventListener('click', () => { rows.forEach(r => { r.querySelector('input').checked = false; }); updateSum(); });
     start?.addEventListener('click', async () => {
@@ -126,13 +140,23 @@
       if (!ids.length) return;
       start.disabled = true;
       try {
-        render(await api('POST', `${base}/translate`, {chapters: ids}));
+        render(await api('POST', `${base}/translate`, {chapters: ids, long: withLong ? withLong.checked : true}));
         schedule();
-        // 按钮在页面底部的汇总条里，进度面板在章节表上方：滚过去让人看到任务已经开始
-        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (panel && !panel.hidden) panel.scrollIntoView({behavior: still ? 'auto' : 'smooth', block: 'start'});
+        showPanel();
       } catch (e) { toast(e.message); updateSum(); }
     });
+    // 补做长难句：只处理已翻译、还没做过长难句的章节（服务端挑）
+    const longBtn = $('#longBtn');
+    longBtn?.addEventListener('click', async () => {
+      longBtn.disabled = true;
+      try { render(await api('POST', `${base}/long`)); schedule(); showPanel(); }
+      catch (e) { toast(e.message); longBtn.disabled = false; }
+    });
+    // 按钮在页面下方，进度面板在章节表上方：滚过去让人看到任务已经开始
+    function showPanel() {
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (panel && !panel.hidden) panel.scrollIntoView({behavior: still ? 'auto' : 'smooth', block: 'start'});
+    }
 
     // 删除（二次确认）
     $('#del')?.addEventListener('click', async () => {
@@ -158,6 +182,10 @@
       else if (st.status === 'preparing') text = '正在重新分析全书（约 20 秒）…';
       else if (p.stage === 'glossary') text = '统一专名译名、翻译章节标题…';
       else if (p.stage === 'render') text = st.status === 'running' ? '生成阅读页…' : label(st.status);
+      else if (p.stage === 'long') {
+        text = `解析长难句 · 已完成 ${p.done} / ${p.total} 章`;
+        if (!active) text = `${label(st.status)} · 停在${text}`;
+      }
       else if (p.stage === 'translate') {
         const n = (p.chapter || '').replace(/^c/, '');
         text = `第 ${n} 章 · 第 ${p.batch} / ${p.batches} 批`;
@@ -170,10 +198,12 @@
       bar.setAttribute('aria-valuenow', String(pct));
       bar.firstElementChild.style.width = `${pct}%`;
       const u = p.usage || {};
+      const unit = p.stage === 'long' ? '章' : '批';
       $('#pMeta').textContent = p.total
-        ? `${p.done} / ${p.total} 批 · 本次已用 ${fmtInt(u.input_tokens)} + ${fmtInt(u.output_tokens)} tokens · ${money(u.cost)}`
+        ? `${p.done} / ${p.total} ${unit} · 本次已用 ${fmtInt(u.input_tokens)} + ${fmtInt(u.output_tokens)} tokens · ${money(u.cost)}`
         : '';
-      $('#pMsg').textContent = st.status === 'error' || st.status === 'interrupted' ? (st.message || '') : '';
+      $('#pMsg').textContent = st.status === 'error' || st.status === 'interrupted' ? (st.message || '')
+        : (typeof p.notice === 'string' ? p.notice : '');
       pauseBtn.hidden = !active || st.stopping;
       resumeBtn.hidden = !resumable;
       if (!rows.length) {                      // 没有章节表：分析阶段，按钮是「重新分析」
@@ -183,6 +213,7 @@
         if (st.status === 'error' || st.status === 'interrupted') $('#pText').textContent = '分析失败';
       }
       if (start) start.disabled = !chosen().length || active;
+      if (longBtn && active) longBtn.disabled = true;
     }
     pauseBtn?.addEventListener('click', async () => {
       pauseBtn.disabled = true;

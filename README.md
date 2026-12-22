@@ -57,6 +57,7 @@ docker compose up -d --build        # 常驻运行（restart: unless-stopped）�
 - 大模型凭据和模型名只从 `.env` 读（和命令行同一份），网页上只显示、不修改。改了 `.env` 之后在仓库目录执行 `docker compose up -d`，compose 会自动重建容器、读到新值（`docker compose restart` 不会重新读 .env）。
 - 数据都在 `./data`：词库和翻译缓存与命令行共用；每本书在 `data/books/<编号>/`（原书、预览、book.json、阅读页 `site/`）。第一次使用前先在「设置」里点「重建词库」，或运行 `./dev python -m readbuddy fetch-dict`。
 - 同一时间只翻一本书，其余排队。「暂停」会等当前这一批翻完再停，已翻完的章节马上能读；服务重启时没跑完的任务显示「已中断」，点「继续」接着翻（已翻过的批次走缓存，不重复花钱）。
+- 「开始翻译」上方的「同时解析长难句」默认勾上，长难句的候选数和预估费用单独一行。已经翻好的章节可以点「补做长难句解析」（只处理还没做过长难句的章节，同样可以暂停和继续）；章节表里做过的章节显示「长难句 N」。配置了 Jev 时，设置页显示它的主机名和模型名，「测试连接」一起测。
 - 「下载阅读页 zip」得到的网页解开后用浏览器直接打开（`file://`）就能读。
 - 开发时也可以直接在开发容器里起服务：`docker compose -f compose.dev.yml run --rm -p 127.0.0.1:8781:8781 dev python -m readbuddy serve --host 0.0.0.0`。
 
