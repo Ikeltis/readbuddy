@@ -86,7 +86,7 @@ def test_main_model_judges_and_explains():
     ch = chapter(HARD, EASY)
     llm = FakeLLM(responder_yes_for_hard)
     assert LongAnalyzer(llm).analyze_chapter(ch)
-    assert ch.long and [len(p.analyses) for p in ch.paras] == [1, 0, 0]
+    assert ch.long_done and [len(p.analyses) for p in ch.paras] == [1, 0, 0]
     a = ch.paras[0].analyses[0]
     assert a.level == 4 and a.trunk_zh == '这条真理扎根' and [c.role for c in a.chunks] == ['sub', 'main', 'sub']
     assert len(llm.calls) == 1 and llm.calls[0][2] == 'LongOut'
@@ -105,7 +105,7 @@ def test_system_prompts():
 def test_no_candidates_no_call_but_marked_done():
     ch = Chapter(id='c1', title='I', paras=[Para(id='c1-p1', en='Short.', sents=[(0, 6)])])
     llm = FakeLLM(responder_yes_for_hard)
-    assert LongAnalyzer(llm).analyze_chapter(ch) and ch.long and llm.calls == []
+    assert LongAnalyzer(llm).analyze_chapter(ch) and ch.long_done and llm.calls == []
 
 
 def test_batches_of_eight():
@@ -128,7 +128,7 @@ def test_content_blocked_skips_batch():
     def boom(*a):
         return ContentBlocked('拦下')
     ch = chapter(HARD)
-    assert LongAnalyzer(FakeLLM(boom)).analyze_chapter(ch) and ch.long and ch.paras[0].analyses == []
+    assert LongAnalyzer(FakeLLM(boom)).analyze_chapter(ch) and ch.long_done and ch.paras[0].analyses == []
 
 
 def test_stop_leaves_chapter_untouched():
@@ -138,7 +138,7 @@ def test_stop_leaves_chapter_untouched():
     stop.set()
     llm = FakeLLM(responder_yes_for_hard)
     assert not LongAnalyzer(llm, stop=stop).analyze_chapter(ch)
-    assert not ch.long and llm.calls == []
+    assert not ch.long_done and llm.calls == []
 
 
 def jev(handler):
@@ -204,7 +204,7 @@ def test_analyze_chapters_parallel_progress_and_error():
     chs = [chapter(HARD, cid=f'c{i}') for i in range(1, 4)]
     done = []
     analyze_chapters(chs, FakeLLM(responder_yes_for_hard), workers=2, progress=lambda ch: done.append(ch.id))
-    assert sorted(done) == ['c1', 'c2', 'c3'] and all(ch.long for ch in chs)
+    assert sorted(done) == ['c1', 'c2', 'c3'] and all(ch.long_done for ch in chs)
     from readbuddy.llm import LLMError
 
     def fail(*a):
@@ -216,4 +216,4 @@ def test_analyze_chapters_parallel_progress_and_error():
         assert '额度' in str(e)
     else:
         raise AssertionError('LLMError 应该抛出来')
-    assert not chs[0].long
+    assert not chs[0].long_done

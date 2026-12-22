@@ -24,7 +24,7 @@ def env(tmp_path, monkeypatch, dic_path):
 
 
 def longs(out) -> dict[str, int]:
-    return {ch.id: sum(len(p.analyses) for p in ch.paras) for ch in Book.load(out / 'book.json').chapters if ch.long}
+    return {ch.id: sum(len(p.analyses) for p in ch.paras) for ch in Book.load(out / 'book.json').chapters if ch.long_done}
 
 
 def test_translate_does_long_by_default(env, capsys):

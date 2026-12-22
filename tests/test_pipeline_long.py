@@ -43,7 +43,7 @@ def _book(setup) -> Book:
 
 
 def counts(book: Book) -> dict[str, int]:
-    return {ch.id: sum(len(p.analyses) for p in ch.paras) for ch in book.chapters if ch.long}
+    return {ch.id: sum(len(p.analyses) for p in ch.paras) for ch in book.chapters if ch.long_done}
 
 
 def test_translate_with_long(setup):
@@ -68,7 +68,7 @@ def test_translate_without_long(setup):
     llm = FakeLLM(web_responder)
     _run(setup, ['c1'], llm)
     assert all(c[2] != 'LongOut' for c in llm.calls)
-    assert counts(_book(setup)) == {} and not _book(setup).chapters[0].long
+    assert counts(_book(setup)) == {} and not _book(setup).chapters[0].long_done
 
 
 def test_supplement_only_translated_chapters_without_long(setup):
@@ -102,7 +102,7 @@ def test_old_book_json_without_analyses_can_be_supplemented(setup):
     bj = setup[0] / 'bk' / 'book.json'
     raw = json.loads(bj.read_text('utf-8'))
     for ch in raw['chapters']:
-        ch.pop('long', None)
+        ch.pop('long_done', None)
         for p in ch['paras']:
             p.pop('analyses', None)
     bj.write_text(json.dumps(raw), encoding='utf-8')
@@ -148,7 +148,7 @@ def test_long_error_keeps_translation_then_raises(setup):
     with pytest.raises(LLMError, match='429'):
         _run(setup, ['c1'], FakeLLM(resp), long=True)
     b = _book(setup)
-    assert [c.id for c in b.chapters] == ['c1'] and b.chapters[0].paras[0].zh == WEB_ZH and not b.chapters[0].long
+    assert [c.id for c in b.chapters] == ['c1'] and b.chapters[0].paras[0].zh == WEB_ZH and not b.chapters[0].long_done
 
 
 def test_stop_during_translation_skips_long(setup):

@@ -159,15 +159,15 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
 
     def chapter_rows(meta: dict, pv: dict | None) -> list[dict]:
         """preview 的章节加 state（done/new）、pending（待补段落数）、long_done（标出的长难句句数，没做过为 None）。"""
-        done, long = meta.get('done', {}), meta.get('long', {})
+        done, counts = meta.get('done', {}), meta.get('long_counts', {})
         return [{**c, 'state': 'done' if c['id'] in done else 'new', 'pending': done.get(c['id'], 0),
-                 'long_done': long.get(c['id'])}
+                 'long_done': counts.get(c['id'])}
                 for c in (pv or {}).get('chapters', [])]
 
     def long_todo(meta: dict, pv: dict | None) -> list[str]:
         """可以补做长难句的章节（按书中顺序）：已翻译、还没做过长难句。"""
-        done, long = meta.get('done', {}), meta.get('long', {})
-        return [c['id'] for c in (pv or {}).get('chapters', []) if c['id'] in done and c['id'] not in long]
+        done, counts = meta.get('done', {}), meta.get('long_counts', {})
+        return [c['id'] for c in (pv or {}).get('chapters', []) if c['id'] in done and c['id'] not in counts]
 
     # ---------- 书架 ----------
 

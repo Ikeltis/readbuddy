@@ -185,7 +185,7 @@ def _long(a, data: Path, dic: Dictionary) -> int:
     ids = None
     if a.chapters:
         ids = {book.chapters[i].id for i in parse_chapters(a.chapters, len(book.chapters))}
-    done = {ch.id for ch in stored.chapters if ch.long}
+    done = {ch.id for ch in stored.chapters if ch.long_done}
     have = {ch.id for ch in stored.chapters}
     todo = [ch for ch in book.chapters if ch.id in have and ch.id not in done and (ids is None or ch.id in ids)]
     if not todo:

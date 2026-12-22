@@ -65,7 +65,7 @@ def test_translate_with_long_by_default(web):
     assert web.post(f'/api/books/{web.bid}/translate', json={'chapters': ['c1', 'c2']}).status_code == 202
     web.jobs.run_pending()
     m = meta(web)
-    assert m['status'] == 'done' and m['long'] == {'c1': 1, 'c2': 0} and m['with_long'] is True
+    assert m['status'] == 'done' and m['long_counts'] == {'c1': 1, 'c2': 0} and m['with_long'] is True
     html = web.get(f'/book/{web.bid}').text
     assert '<span class="st ok">已译</span><span class="st ls">长难句 1</span>' in html
     assert '<span class="st ls">长难句 0</span>' in html
@@ -75,7 +75,7 @@ def test_translate_with_long_by_default(web):
 def test_translate_without_long_then_supplement(web):
     web.post(f'/api/books/{web.bid}/translate', json={'chapters': ['c1', 'c3'], 'long': False})
     web.jobs.run_pending()
-    assert meta(web).get('long', {}) == {}
+    assert meta(web).get('long_counts', {}) == {}
     html = web.get(f'/book/{web.bid}').text
     assert re.search(r'<button type="button" class="btn" id="longBtn">补做长难句解析（2 章，约 \$[\d.]+～\$[\d.]+）</button>', html)
     assert '候选 2 句' in html and '<span class="st ls">' not in html            # 还没做过：章节表不显示「长难句 N」
@@ -84,13 +84,13 @@ def test_translate_without_long_then_supplement(web):
     assert meta(web)['chapters'] == ['c1', 'c3']
     web.jobs.run_pending()
     m = meta(web)
-    assert m['status'] == 'done' and m['kind'] == 'long' and m['long'] == {'c1': 1, 'c3': 1} and m['chapters'] == []
+    assert m['status'] == 'done' and m['kind'] == 'long' and m['long_counts'] == {'c1': 1, 'c3': 1} and m['chapters'] == []
     assert m['progress']['stage'] == 'render'
     assert web.post(f'/api/books/{web.bid}/long').status_code == 409                # 都做过了
     html = web.get(f'/book/{web.bid}').text
     assert 'id="longBtn" disabled>补做长难句解析</button>' in html and '已翻译的章节都做过长难句解析' in html
     b = Book.load(web.data / 'books' / web.bid / 'book.json')
-    assert [c.id for c in b.chapters] == ['c1', 'c3'] and all(c.long for c in b.chapters)
+    assert [c.id for c in b.chapters] == ['c1', 'c3'] and all(c.long_done for c in b.chapters)
 
 
 def test_long_job_validation(web):
@@ -111,12 +111,12 @@ def test_long_job_pause_and_resume(web):
     web.post(f'/api/books/{web.bid}/long')
     web.jobs.run_pending()
     m = meta(web)
-    assert m['status'] == 'paused' and m['kind'] == 'long' and m['chapters'] == ['c3'] and m['long'] == {'c1': 1}
+    assert m['status'] == 'paused' and m['kind'] == 'long' and m['chapters'] == ['c3'] and m['long_counts'] == {'c1': 1}
     web.state['responder'] = web_responder
     assert web.post(f'/api/books/{web.bid}/resume').status_code == 202
     assert web.jobs._queue[0].kind == 'long'
     web.jobs.run_pending()
-    assert meta(web)['long'] == {'c1': 1, 'c3': 1} and meta(web)['status'] == 'done'
+    assert meta(web)['long_counts'] == {'c1': 1, 'c3': 1} and meta(web)['status'] == 'done'
 
 
 def test_paused_translate_resumes_with_long_flag(web):
@@ -143,11 +143,11 @@ def test_llm_error_in_long_job_records_progress(web):
     web.post(f'/api/books/{web.bid}/long')
     web.jobs.run_pending()
     m = meta(web)
-    assert m['status'] == 'error' and '429' in m['message'] and m['long'] == {'c1': 1}
+    assert m['status'] == 'error' and '429' in m['message'] and m['long_counts'] == {'c1': 1}
     web.state['responder'] = web_responder
     web.post(f'/api/books/{web.bid}/resume')
     web.jobs.run_pending()
-    assert meta(web)['long'] == {'c1': 1, 'c3': 1}
+    assert meta(web)['long_counts'] == {'c1': 1, 'c3': 1}
 
 
 def test_settings_show_jev_without_key(tmp_path, dic_path):

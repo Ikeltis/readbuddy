@@ -129,7 +129,7 @@ class Chapter(BaseModel):
     subtitle: str = ''             # 章名下面的副标题（照常翻译，不算正文段落）
     subtitle_zh: str = ''
     paras: list[Para] = []
-    long: bool = False             # 做过长难句解析（哪怕一句都没标出）；补做时跳过这些章
+    long_done: bool = False        # 做过长难句解析（哪怕一句都没标出）；补做时跳过这些章
 
 
 class GlossEntry(BaseModel):

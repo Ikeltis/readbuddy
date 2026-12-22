@@ -118,7 +118,7 @@ def _graft(book: Book, stored: Book) -> dict[str, tuple[str, str]]:
         if old is None:
             continue
         titles[ch.id] = (old.title_zh, old.subtitle_zh)
-        ch.long = old.long
+        ch.long_done = old.long_done
         old_paras = {p.id: p for p in old.paras}
         for p in ch.paras:
             q = old_paras.get(p.id)
@@ -205,7 +205,7 @@ def run(prep: Prepared, site_dir, book_json, chapter_ids: list[str], llm, dic: D
     merge=True：先读已有的 book.json——第一次翻译时建好的术语表、已翻章节的标题译名直接复用，已翻章节保留，
     这次翻的章节按 id 替换。merge=False（命令行）：只写这次翻的章节。
     stop 置位后当前这一批翻完就停下：翻完的章节写入，没翻完的不写（原来有旧版本的保留旧版本）。
-    long=True：翻完的章节接着做长难句（judge 是 JevJudge 或 None）；做完的章节 ch.long=True。暂停或出错时
+    long=True：翻完的章节接着做长难句（judge 是 JevJudge 或 None）；做完的章节 ch.long_done=True。暂停或出错时
     还没做长难句的章节照样写入（以后可以补做）。
     progress(event)：event['stage'] 是 'glossary'（术语表和标题）、'translate'（每批翻完一次，带 chapter、batch、
     batches、done、total、usage）、'long'（每做完一章长难句一次，带 chapter、title、done、total、usage，
@@ -284,7 +284,7 @@ def run(prep: Prepared, site_dir, book_json, chapter_ids: list[str], llm, dic: D
 def run_long(prep: Prepared, site_dir, book_json, chapter_ids: list[str] | None, llm, dic: Dictionary, *, slug: str,
              workers: int, web: bool = False, judge=None, progress: Callable[[dict], None] | None = None,
              stop: threading.Event | None = None, log: Callable[[str], None] | None = None) -> RunResult:
-    """补做长难句：只处理已有 book.json 里已翻译、还没做过长难句（ch.long=False）的章节；chapter_ids 不是 None 时
+    """补做长难句：只处理已有 book.json 里已翻译、还没做过长难句（ch.long_done=False）的章节；chapter_ids 不是 None 时
     再和它取交集。译文、词条、术语表、标题都照搬 book.json（不调用轻量模型、不重翻）。
 
     Prepared 只能用一次（同 run）。stop 置位后当前这一批做完就停：做完的章节写入，没做完的保持没做过。
@@ -304,7 +304,7 @@ def run_long(prep: Prepared, site_dir, book_json, chapter_ids: list[str] | None,
             ch.title_zh, ch.subtitle_zh = titles[ch.id]
     locate_names(book)
     want = None if chapter_ids is None else set(chapter_ids)
-    todo = [ch for ch in book.chapters if ch.id in titles and not ch.long and (want is None or ch.id in want)]
+    todo = [ch for ch in book.chapters if ch.id in titles and not ch.long_done and (want is None or ch.id in want)]
 
     def usage() -> dict:
         return total_usage(llm.usage, judge.usage if judge is not None else None).to_dict()
@@ -315,7 +315,7 @@ def run_long(prep: Prepared, site_dir, book_json, chapter_ids: list[str] | None,
             _long_step(todo, llm, judge, workers, stop, emit, usage, say)
         except LLMError as e:                   # 出错：先写下已做完的章节，再把错误抛出去
             error = e
-    done = [ch.id for ch in todo if ch.long]
+    done = [ch.id for ch in todo if ch.long_done]
     result = RunResult(report=Report(), done=done,
                        stopped=stop is not None and stop.is_set() and len(done) < len(todo))
     if done:

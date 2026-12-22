@@ -6,7 +6,7 @@
 - ready：分析完、还没翻译；done：这次选的章节都翻完了；paused：已暂停；
 - error：出错（message 是中文原因）；interrupted：服务重启时任务还没跑完。
 kind 是最近一次任务的种类（analyze / translate / long），「继续」按它重新入队。
-meta.json 的 long 是做过长难句的章节：章 id → 标出的句数；with_long 是最近一次翻译任务要不要顺带做长难句。
+meta.json 的 long_counts 是做过长难句的章节：章 id → 标出的句数；with_long 是最近一次翻译任务要不要顺带做长难句。
 
 进度（pipeline.run 的 progress 事件）写进 meta.json 的 progress，网页每 2 秒读一次。
 测试里用 JobQueue(start=False) + run_pending() 在当前线程同步执行，不留线程。
@@ -42,7 +42,7 @@ def done_map(book: Book) -> dict[str, int]:
 
 def long_map(book: Book) -> dict[str, int]:
     """做过长难句的章节：章 id → 标出的句数。"""
-    return {ch.id: sum(len(p.analyses) for p in ch.paras) for ch in book.chapters if ch.long}
+    return {ch.id: sum(len(p.analyses) for p in ch.paras) for ch in book.chapters if ch.long_done}
 
 
 class NoDictionary(Exception):
@@ -283,10 +283,10 @@ class JobQueue:
             raise NoDictionary(str(e)) from e
 
     def _record_done(self, bid: str) -> None:
-        """出错前已写进 book.json 的章节记进 meta 的 done（网页上显示为已翻）和 long（做过长难句的章节）。"""
+        """出错前已写进 book.json 的章节记进 meta 的 done（网页上显示为已翻）和 long_counts（做过长难句的章节）。"""
         try:
             book = Book.load(self.store.path(bid, 'book.json'))
-            self.store.update(bid, done=done_map(book), long=long_map(book))
+            self.store.update(bid, done=done_map(book), long_counts=long_map(book))
         except (KeyError, ValueError, OSError):
             pass
 
@@ -331,17 +331,17 @@ class JobQueue:
         finally:
             dic.close()
         meta = self.store.read_meta(bid)
-        done, long = meta.get('done', {}), meta.get('long', {})     # 什么都没写（第一批还没翻完就暂停了）：保持原样
+        done, counts = meta.get('done', {}), meta.get('long_counts', {})     # 什么都没写（第一批还没翻完就暂停了）：保持原样
         if res.book is not None:
-            done, long = done_map(res.book), long_map(res.book)
+            done, counts = done_map(res.book), long_map(res.book)
         left = [c for c in job.chapters if c not in res.done]
         last = dict(meta.get('progress') or {})
         last['usage'] = total_usage(llm.usage, judge.usage if judge is not None else None).to_dict()
         if res.stopped and left:
-            self.store.update(bid, status='paused', chapters=left, done=done, long=long, progress=last, message='')
+            self.store.update(bid, status='paused', chapters=left, done=done, long_counts=counts, progress=last, message='')
         else:
             pending = sum(done.get(c, 0) for c in job.chapters)
-            self.store.update(bid, status='done', chapters=[], done=done, long=long, progress=last,
+            self.store.update(bid, status='done', chapters=[], done=done, long_counts=counts, progress=last,
                               message=f'有 {pending} 段没翻成功，重新勾选这些章节再翻一次会补上' if pending else '')
 
     def _add_usage(self, bid: str, llm, judge) -> None:
@@ -379,14 +379,14 @@ class JobQueue:
         finally:
             dic.close()
         meta = self.store.read_meta(bid)
-        long = long_map(res.book) if res.book is not None else meta.get('long', {})
+        counts = long_map(res.book) if res.book is not None else meta.get('long_counts', {})
         left = [c for c in job.chapters if c not in res.done]
         last = dict(meta.get('progress') or {})
         last['usage'] = total_usage(llm.usage, judge.usage if judge is not None else None).to_dict()
         if res.stopped and left:
-            self.store.update(bid, status='paused', chapters=left, long=long, progress=last, message='')
+            self.store.update(bid, status='paused', chapters=left, long_counts=counts, progress=last, message='')
         else:
-            self.store.update(bid, status='done', chapters=[], long=long, progress=last, message='')
+            self.store.update(bid, status='done', chapters=[], long_counts=counts, progress=last, message='')
 
     def _rebuild_dict(self) -> None:
         with self._cv:
