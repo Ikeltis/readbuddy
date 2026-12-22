@@ -9,7 +9,7 @@ from importlib import resources
 from pathlib import Path
 
 from .ecdict import LEVEL_NAMES, best_sense
-from .model import WORD_RE, Book, Chapter, Note, NoteRef, Para, Part
+from .model import WORD_RE, Analysis, Book, Chapter, Chunk, Note, NoteRef, Para, Part
 
 LEVEL_OPTIONS = [(2, '四级及以上'), (3, '六级及以上'), (4, '考研及以上'), (5, '雅思/托福及以上'), (6, 'GRE 及以上')]
 DEFAULT_LEVEL = 3
@@ -72,12 +72,67 @@ def ref_html(fid: str, r: NoteRef) -> str:
     return f'<sup class="fn dead">{esc(r.label)}</sup>'
 
 
+def analyses_of(p: Para) -> dict[int, Analysis]:
+    """句子下标 → 解析；下标超出断句范围的丢掉（没有断句时整段算一句）。"""
+    n = len(p.sents) or 1
+    return {a.sent: a for a in p.analyses if 0 <= a.sent < n}
+
+
+def ls_button(pid: str, a: Analysis) -> str:
+    """句末的「析」按钮：data-lv 给难度筛选用，aria-controls 指向下面的解析面板。"""
+    return (f'<button type="button" class="ls" data-lv="{a.level}" aria-expanded="false" '
+            f'aria-controls="{pid}-a{a.sent}" title="长难句解析">析</button>')
+
+
+def _chunks_html(chunks: list[Chunk]) -> str:
+    """原句分块着色：块之间补一个空格，以标点开头的块紧贴前一块。"""
+    out = []
+    for i, c in enumerate(chunks):
+        sep = '' if i == 0 or re.match(r'[,.;:!?’”)\]…—]', c.text) else ' '
+        out.append(f'{sep}<span class="ck {c.role}">{esc(c.text)}</span>')
+    return ''.join(out)
+
+
+LEGEND = ('<div class="legend"><span><i class="main"></i>主干</span><span><i class="sub"></i>从句</span>'
+          '<span><i class="mod"></i>修饰成分</span><span><i class="ins"></i>插入语</span></div>')
+
+
+def analysis_html(pid: str, a: Analysis) -> str:
+    """长难句解析面板（默认隐藏，点句末的「析」展开）。所有文字都转义；空的小节不出现。"""
+    tags = ''.join(f'<span class="tag">{esc(t)}</span>' for t in a.tags)
+    h = (f'<section class="panel" id="{pid}-a{a.sent}" hidden aria-label="长难句解析">'
+         f'<div class="ph"><span class="t">长难句</span><span class="tag k">{LEVEL_NAMES[a.level]}</span>{tags}'
+         f'<span class="tag">{a.words} 词</span></div>'
+         f'<div class="sec"><div class="h">结构</div><div class="struct" lang="en">{_chunks_html(a.chunks)}</div>'
+         f'{LEGEND}</div>')
+    if a.trunk_en or a.trunk_zh:
+        h += (f'<div class="sec"><div class="h">主干</div><div class="trunk"><span class="sv" lang="en">'
+              f'{esc(a.trunk_en)}</span>　→　{esc(a.trunk_zh)}</div></div>')
+    if a.layers:                # 每层：第一行英文片段，第二行「作用」小标签（没有就不显示）加中文意思，不用分隔符
+        items = ''.join(f'<li><span class="en" lang="en">{esc(x.en)}</span><span class="cn">'
+                        + (f'<span class="tag">{esc(x.role)}</span>' if x.role else '') + f'{esc(x.zh)}</span></li>'
+                        for x in a.layers)
+        h += f'<div class="sec"><div class="h">逐层意思</div><ol class="layers">{items}</ol></div>'
+    if a.point:
+        h += f'<div class="sec point"><div class="h">难点</div>{esc(a.point)}</div>'
+    if a.how:
+        h += f'<div class="sec how"><div class="h">怎么读懂</div>{esc(a.how)}</div>'
+    return h + '</section>'
+
+
+def sentence_start(text: str, words: int = 8) -> str:
+    """章末列表里显示的句子开头：前 words 个词，后面还有就加省略号。"""
+    parts = text.split()
+    return ' '.join(parts[:words]) + (' …' if len(parts) > words else '')
+
+
 def render_en(p: Para, targets: Container[str] | None = None,
               dictionary: Mapping[str, tuple[str, str]] | None = None) -> str:
     """targets：网页里有的段落 id（脚注弹窗要从那里取注释）；None 表示不检查。
     dictionary：本书小词典（按词性挑弹窗第一行释义用）；None 表示不挑。"""
     en, lem = p.en, dict(p.lem)
     sense = sense_marks(p, dictionary) if dictionary else {}
+    ls = analyses_of(p)
     marks = ([(n.start, n.start + len(n.text), 'n', i, n) for i, n in enumerate(p.notes)]
              + [(r.start, r.start + len(r.text), 'p', 0, r) for r in p.names]
              + [(r.start, r.start, 'r', i, r) for i, r in enumerate(p.refs)])
@@ -113,6 +168,8 @@ def render_en(p: Para, targets: Container[str] | None = None,
             cur = e
         out.append(_words(en, cur, se, lem, after_mark=cur != ss, sense=sense))
         out.append('</span>')
+        if k in ls:
+            out.append(ls_button(p.id, ls[k]))
         pos = max(pos, se)
     out.append(esc(en[pos:]))
     out += [fn(i, r) for i, r in enumerate(p.refs) if i not in done]     # 断句没覆盖到的位置：放在段末
@@ -141,8 +198,18 @@ def note_html(nid: str, n: Note) -> str:
     return h + '</div>'
 
 
-def review_html(keys: list[tuple[str, Note]], vocab: dict[str, tuple[str, Note]]) -> str:
-    if not vocab:
+def long_list_html(longs: list[tuple[str, Analysis, str]]) -> str:
+    """章末「本章长难句」：（段落 id, 解析, 句子原文）→ 句子开头和等级，点了跳回原文并展开解析。"""
+    items = ''.join(
+        f'<li data-lv="{a.level}"><a class="lsjump" href="#{pid}-s{a.sent}" data-a="{pid}-a{a.sent}" lang="en">'
+        f'{esc(sentence_start(text))}</a><span class="tag">{LEVEL_NAMES[a.level]}</span></li>'
+        for pid, a, text in longs)
+    return f'<h2><span aria-hidden="true">■</span>本章长难句</h2><ol class="lslist">{items}</ol>'
+
+
+def review_html(keys: list[tuple[str, Note]], vocab: dict[str, tuple[str, Note]],
+                longs: list[tuple[str, Analysis, str]] | None = None) -> str:
+    if not vocab and not longs:
         return ''
     h = '<section class="review" id="review">'
     if keys:
@@ -152,6 +219,10 @@ def review_html(keys: list[tuple[str, Note]], vocab: dict[str, tuple[str, Note]]
             f'<div class="ex-en" lang="en">{esc(n.example_en)}</div><div class="ex-zh">{esc(n.example_zh)}</div></div>'
             for pid, n in keys)
         h += f'<h2><span aria-hidden="true">■</span>本章重点表达</h2><div class="cards">{cards}</div>'
+    if longs:
+        h += long_list_html(longs)
+    if not vocab:
+        return h + '</section>'
     rows = ''.join(
         f'<tr data-lv="{n.max_level()}"><td lang="en">{esc(n.lemma)}</td>'
         f'<td class="gl">{"<i>" + esc(n.pos) + "</i> " if n.pos else ""}{esc(n.gloss)}</td>'
@@ -205,6 +276,7 @@ def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, 
     seen_aside: set[str] = set()
     vocab: dict[str, tuple[str, Note]] = {}
     keys: list[tuple[str, Note]] = []
+    longs: list[tuple[str, Analysis, str]] = []
     for p in ch.paras:
         if p.kind == 'image':
             rows.append(f'<div class="row img" id="{p.id}"><figure><img src="{esc(p.src)}" alt="插图" loading="lazy">'
@@ -243,8 +315,13 @@ def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, 
                     f'{" " + esc(label) if label else ""}</a>')
         zh = (f'<p class="zh" lang="zh-CN">{esc(p.zh)}</p>' if p.zh
               else '<p class="zh pending" lang="zh-CN">（待翻译）</p>')
+        ls = analyses_of(p)
+        spans = p.sents or [(0, len(p.en))]
+        for k in sorted(ls):
+            longs.append((p.id, ls[k], p.en[spans[k][0]:spans[k][1]]))
+        panels = ''.join(analysis_html(p.id, ls[k]) for k in sorted(ls))
         rows.append(f'<div class="row" id="{p.id}"><div class="pair"><p class="en" lang="en">{back}{render_en(p, paras, book.dictionary)}</p>{zh}</div>'
-                    f'<aside class="notes">{"".join(aside)}</aside></div>')
+                    f'<aside class="notes">{"".join(aside)}</aside>{panels}</div>')
 
     opts = ''.join(f'<option value="{v}"{" selected" if v == DEFAULT_LEVEL else ""}>{t}</option>'
                    for v, t in LEVEL_OPTIONS)
@@ -276,7 +353,7 @@ def chapter_html(book: Book, i: int, slug: str, paras: dict[str, tuple[Chapter, 
             '</header>\n<main>\n'
             + chap_head(ch) + '\n'
             + '\n'.join(rows) + '\n'
-            + review_html(keys, vocab) + '\n'
+            + review_html(keys, vocab, longs) + '\n'
             f'<nav class="chapnav">{prev_link}{next_link}</nav>\n</main>\n'
             '<div class="pop" id="pop" aria-live="polite"></div>\n'
             f'<script>window.RB_CH={data};</script>\n'
