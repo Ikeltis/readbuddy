@@ -176,6 +176,18 @@ def test_total_usage_adds_up():
     assert (a.calls, b.calls) == (1, 2)                                 # 不改原来的
 
 
+def test_cache_hits_do_not_reset_failure_count(tmp_path):
+    """缓存命中不算 Jev 恢复：命中和失败交替时，真实请求连续失败 JEV_MAX_FAILS 次照样停用。"""
+    j = judge_with(lambda req: httpx.Response(200, json=ok_body()), tmp_path)
+    j.judge('Cached.')                                                 # 先存一条缓存
+    j.http = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(502)))
+    for i in range(JEV_MAX_FAILS):
+        assert j.try_judge('Cached.') is not None                      # 命中缓存
+        assert not j.disabled
+        assert j.try_judge(f'Fail{i}.') is None
+    assert j.disabled and j.usage.failed == JEV_MAX_FAILS
+
+
 def test_judge_closes_http_client():
     with judge_with(lambda req: httpx.Response(200, json=ok_body())) as j:
         j.judge('One.')

@@ -162,6 +162,7 @@ class JevJudge:
         inp = usage.get('input_tokens') if isinstance(usage.get('input_tokens'), int) else 0
         out = usage.get('output_tokens') if isinstance(usage.get('output_tokens'), int) else 0
         with self._lock:
+            self._fails = 0                         # 只有真的请求成功才算 Jev 恢复（缓存命中不算）
             self.usage.calls += 1
             self.usage.input_tokens += inp
             self.usage.output_tokens += out
@@ -170,7 +171,8 @@ class JevJudge:
         return verdict(p, score)
 
     def try_judge(self, sentence: str) -> Verdict | None:
-        """判定一句；失败或已停用返回 None（由主模型判定）。连续失败 JEV_MAX_FAILS 次后停用。"""
+        """判定一句；失败或已停用返回 None（由主模型判定）。真实请求连续失败 JEV_MAX_FAILS 次后停用
+        （成功的请求才清零，缓存命中不清零）。"""
         if self.disabled:
             return None
         try:
@@ -182,8 +184,6 @@ class JevJudge:
                 if self._fails >= JEV_MAX_FAILS:
                     self.disabled = True
             return None
-        with self._lock:
-            self._fails = 0
         return v
 
     def judge_many(self, sentences: list[str]) -> list[Verdict | None]:
