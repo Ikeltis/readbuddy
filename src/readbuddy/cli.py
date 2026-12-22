@@ -9,13 +9,14 @@ import re
 import sys
 from pathlib import Path
 
-from .cost import estimate
+from .cost import estimate, estimate_long, long_counts
 from .ecdict import Dictionary, fetch, fetch_cefrj
 from .epub import EpubError
-from .llm import LLMError, LLMSettings, make_llm
+from .jev import JevSettings, jev_ping, make_judge
+from .llm import LLMError, LLMSettings, make_llm, total_usage
 from .model import Book
 from .phrases import fetch_list
-from .pipeline import ping, prepare, run, title_count
+from .pipeline import ping, prepare, run, run_long, title_count
 from .render import render_book
 
 
@@ -62,6 +63,20 @@ def print_estimate(e: dict) -> None:
           file=sys.stderr)
 
 
+def print_long_estimate(e: dict) -> None:
+    if e['cost_usd'] is None:
+        cost = '（这个模型没有价目，无法估算费用）'
+    else:
+        cost = f'约 ${e["cost_low"]:.2f}~${e["cost_high"]:.2f}'
+    how = f'Jev 判定（约 {e["jev_tokens"]:,} tokens）+ {e["model"]} 讲解' if e['jev'] else f'{e["model"]} 判定和讲解'
+    print(f'长难句：候选 {e["cands"]} 句；{how}，{cost}', file=sys.stderr)
+
+
+def long_total(book: Book | None) -> int:
+    """book.json 里已标出的长难句句数。"""
+    return 0 if book is None else sum(len(p.analyses) for ch in book.chapters for p in ch.paras)
+
+
 def cmd_translate(a, data: Path) -> int:
     dic = Dictionary(data / 'ecdict.db')
     try:
@@ -95,8 +110,11 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
     book = prep.book
     chosen = [ch for ch in book.chapters if ch.id in chosen_ids]
     settings = LLMSettings.from_env()
-    print_estimate(estimate(book.model_copy(update={'chapters': chosen}), settings, names=len(prep.cands),
-                            titles=title_count(book)))
+    jev = JevSettings.from_env()
+    sub = book.model_copy(update={'chapters': chosen})
+    print_estimate(estimate(sub, settings, names=len(prep.cands), titles=title_count(book)))
+    if not a.no_long:
+        print_long_estimate(estimate_long(long_counts(sub), settings, jev.enabled))
     if a.dry_run:
         for name, reason in book.skipped_docs:
             print(f'  跳过 {name}：{reason}', file=sys.stderr)
@@ -120,23 +138,81 @@ def _translate(a, data: Path, dic: Dictionary) -> int:
             print('已取消', file=sys.stderr)
             return 0
     llm = make_llm(settings, data / 'llm-cache')
+    judge = make_judge(jev, data / 'llm-cache') if not a.no_long else None
     slug = book_slug(a.epub, book.title)
     out = Path(a.out) if a.out else Path('out') / slug
     res = run(prep, out, out / 'book.json', chosen_ids, llm, dic, slug=slug, workers=settings.max_workers,
-              merge=False, log=lambda s: print(s, file=sys.stderr))
+              merge=False, log=lambda s: print(s, file=sys.stderr), long=not a.no_long, judge=judge)
     report = res.report
-    u = llm.usage
+    u = total_usage(llm.usage, judge.usage if judge is not None else None)
     summary = {'seconds': res.seconds, 'usage': u.to_dict(), 'pending': report.pending,
-               'suspect': report.suspect, 'blocked': report.blocked}
+               'suspect': report.suspect, 'blocked': report.blocked, 'long': long_total(res.book)}
     (out / 'report.json').write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding='utf-8')
     print(f'完成：用时 {summary["seconds"]} 秒；调用 {u.calls} 次（缓存命中 {u.cached}）；'
           f'输入 {u.input_tokens:,} / 输出 {u.output_tokens:,} tokens；约 ${u.cost:.2f}', file=sys.stderr)
+    if not a.no_long:
+        print(f'长难句：标出 {summary["long"]} 句', file=sys.stderr)
     if report.pending:
         print(f'待翻译 {len(report.pending)} 段（其中被审核拦截 {len(report.blocked)} 段）：'
               f'{", ".join(report.pending[:20])}{" …" if len(report.pending) > 20 else ""}'
               f'。重跑同一条命令会自动补上。', file=sys.stderr)
     if report.suspect:
         print(f'译文长度可疑 {len(report.suspect)} 段：{", ".join(report.suspect[:20])}', file=sys.stderr)
+    print(f'网页：{out / "index.html"}', file=sys.stderr)
+    return 0
+
+
+def cmd_long(a, data: Path) -> int:
+    dic = Dictionary(data / 'ecdict.db')
+    try:
+        return _long(a, data, dic)
+    finally:
+        dic.close()
+
+
+def _long(a, data: Path, dic: Dictionary) -> int:
+    """补做长难句：读 -o 目录（默认 out/<书名>）里的 book.json，只处理已翻译、还没做过长难句的章节。"""
+    prep = prepare(a.epub, data, dic)
+    book = prep.book
+    out = Path(a.out) if a.out else Path('out') / book_slug(a.epub, book.title)
+    path = out / 'book.json'
+    if not path.exists():
+        raise EpubError(f'没有 {path}：先用 translate 翻译，再补做长难句')
+    try:
+        stored = Book.load(path)
+    except (ValueError, OSError) as e:
+        raise EpubError(f'{path} 无法读取：{" ".join(str(e).split())[:200]}') from None
+    ids = None
+    if a.chapters:
+        ids = {book.chapters[i].id for i in parse_chapters(a.chapters, len(book.chapters))}
+    done = {ch.id for ch in stored.chapters if ch.long}
+    have = {ch.id for ch in stored.chapters}
+    todo = [ch for ch in book.chapters if ch.id in have and ch.id not in done and (ids is None or ch.id in ids)]
+    if not todo:
+        print('没有要补做的章节：选中的章节都做过长难句，或者还没翻译', file=sys.stderr)
+        return 0
+    settings, jev = LLMSettings.from_env(), JevSettings.from_env()
+    print(f'《{book.title}》补做长难句：{len(todo)} 章', file=sys.stderr)
+    print_long_estimate(estimate_long(long_counts(book.model_copy(update={'chapters': todo})), settings, jev.enabled))
+    if a.dry_run:
+        return 0
+    if not a.yes:
+        try:
+            answer = input('开始补做？[y/N] ')
+        except EOFError:
+            print('非交互环境，请加 --yes 直接开始', file=sys.stderr)
+            return 1
+        if answer.strip().lower() not in ('y', 'yes'):
+            print('已取消', file=sys.stderr)
+            return 0
+    llm = make_llm(settings, data / 'llm-cache')
+    judge = make_judge(jev, data / 'llm-cache')
+    res = run_long(prep, out, path, [ch.id for ch in todo], llm, dic, slug=stored.slug or out.name,
+                   workers=settings.max_workers, judge=judge, log=lambda s: print(s, file=sys.stderr))
+    u = total_usage(llm.usage, judge.usage if judge is not None else None)
+    print(f'完成：{len(res.done)} 章，全书共标出长难句 {long_total(res.book or stored)} 句；用时 {res.seconds} 秒；'
+          f'调用 {u.calls} 次（缓存命中 {u.cached}）；输入 {u.input_tokens:,} / 输出 {u.output_tokens:,} tokens；'
+          f'约 ${u.cost:.2f}', file=sys.stderr)
     print(f'网页：{out / "index.html"}', file=sys.stderr)
     return 0
 
@@ -158,6 +234,11 @@ def cmd_render(a) -> int:
 def cmd_ping() -> int:
     ok, msg = ping(LLMSettings.from_env(), make_llm)
     print(msg, file=sys.stderr)
+    jev = JevSettings.from_env()
+    if jev.enabled:
+        jok, jmsg = jev_ping(jev)
+        print(jmsg, file=sys.stderr)
+        ok = ok and jok
     return 0 if ok else 1
 
 
@@ -179,6 +260,13 @@ def main(argv=None) -> int:
     t.add_argument('--chapters', help='只翻译部分章节，如 1-3 或 2,5')
     t.add_argument('--yes', action='store_true', help='不询问，直接开始')
     t.add_argument('--dry-run', action='store_true', help='只解析和估算费用，不调用大模型')
+    t.add_argument('--no-long', action='store_true', help='不做长难句解析（默认翻译时顺带做）')
+    lg = sub.add_parser('long', help='对已翻译的章节补做长难句解析（不重新翻译）')
+    lg.add_argument('epub')
+    lg.add_argument('-o', '--out', help='已有的输出目录（默认 out/<书名>，里面要有 book.json）')
+    lg.add_argument('--chapters', help='只补做部分章节，如 1-3 或 2,5')
+    lg.add_argument('--yes', action='store_true', help='不询问，直接开始')
+    lg.add_argument('--dry-run', action='store_true', help='只估算费用，不调用大模型')
     r = sub.add_parser('render', help='用已有的 book.json 重新生成网页（不调用大模型）')
     r.add_argument('book_json')
     r.add_argument('-o', '--out')
@@ -200,6 +288,8 @@ def main(argv=None) -> int:
             return cmd_ping()
         if a.cmd == 'serve':
             return cmd_serve(a, data)
+        if a.cmd == 'long':
+            return cmd_long(a, data)
         return cmd_translate(a, data)
     except (EpubError, LLMError, FileNotFoundError, RuntimeError) as e:
         print(f'错误：{e}', file=sys.stderr)
