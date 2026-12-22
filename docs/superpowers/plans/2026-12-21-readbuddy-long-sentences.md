@@ -1,88 +1,1331 @@
 # 书搭子（readbuddy）v2.1 长难句解析 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **执行方式：** 从 `main` 开一个新分支（如 `feat/long-sentences`），由**一个子代理按顺序做完 Task 1~11**：每个任务照步骤先写测试、确认失败、再写实现，跑**全部**测试通过后提交，然后才做下一个；不并行、不跳步、不合并任务。11 个任务都提交后，对整个分支（`main..HEAD`）做**一次** `code-review`，按结论改完再合并。Task 12 是实测（真的调用大模型和 Jev，会花钱），由主控手动做，不派给子代理。步骤用复选框（`- [ ]`）跟踪。
 
-**Goal:** 给真正难读的英文句子做 B 方案解析（结构分块着色、主干、逐层意思、难点、怎么读懂）：翻译时顺带做，已经翻好的书可以补做（命令行 `long`、网页「补做长难句解析」）；宁缺毋滥，没有难句就一句都不标。
+**Goal:** 先修两处会影响长难句初筛和边注的老问题（章首花体首字母丢字母；单词等级偏高），再给真正难读的英文句子做 B 方案解析（结构分块着色、主干、逐层意思、难点、怎么读懂）：翻译时顺带做，已经翻好的书可以补做（命令行 `long`、网页「补做长难句解析」）；宁缺毋滥，没有难句就一句都不标，也不设上限。
 
-**Architecture:** ① `sentences.py`：在 `nlp.analyze` 已有的那一遍 spaCy 里顺手给每句算指标、认 11 种结构，选出候选句写进 `Para.lscand`（不写进 book.json）。② `jev.py`：可选的 Jev 逐句判定（httpx，最多 4 个请求同时在路上，结果进 `llm-cache/`，单句失败改由主模型判定，连续失败 5 次后本次任务不再请求）。③ `longsent.py`：候选句按章分批（每批 ≤8 句）交给主模型（heavy）判定并讲解，或只讲解 Jev 判为值得的句子；程序校验 `chunks` 拼回原句，结果写进 `Para.analyses`，章节记 `Chapter.long=True`。④ `render.py` + `reader.js/css`：句末「析」按钮、服务端生成的解析面板、章末「本章长难句」。⑤ `cost.estimate_long`：按候选数单独估算。⑥ `pipeline.run(long=…, judge=…)` 翻完接着做；`pipeline.run_long` 补做（只处理已翻译、`long=False` 的章节）。⑦ 命令行 `translate --no-long`、新子命令 `long`；网页任务 `kind=long`、勾选项、补做按钮、章节表「长难句 N」、设置页显示 Jev。
+**Architecture:** ⓪ 顺带修复（Task 1~3）：`extract.py` 把段首「替代文字是单个字母」的花体首字母图片拼回正文；`ecdict.Dictionary.level` 改成考试标签、CEFR-J、wordfreq 取较低的一档（ADR 0001），AI 补充的注释词先还原成原形再定级；`enrich.finalize` 每次重新生成阅读页时按现在的规则重算全书单词等级（不花钱）。① `sentences.py`：在 `nlp.analyze` 已有的那一遍 spaCy 里顺手给每句算指标、认 11 种结构（否定倒装含 Only + 状语），选出**候选句**写进 `Para.lscand`（不写进 book.json）。② `jev.py`：可选的 Jev 逐句判定，一个请求问 worth（朴素问法 W0）和 level（分级描述 L2）两个问题，综合分 =（worth + score ÷ 4）÷ 2 ≥ 0.46 才算值得（httpx，最多 4 个请求同时在路上，结果进 `llm-cache/`，单句失败改由主模型判定，连续失败 5 次后本次任务不再请求）。③ `longsent.py`：候选句按章分批（每批 ≤8 句）交给主模型（heavy）判定并讲解，或只讲解 Jev 判为值得的句子（讲解时主模型仍可以说「否」）；程序校验 `chunks` 拼回原句，结果写进 `Para.analyses`，章节记 `Chapter.long=True`。④ `render.py` + `reader.js/css`：句末「析」按钮、服务端生成的**解析**面板（逐层意思带「作用」小标签）、章末「本章长难句」。⑤ `cost.estimate_long`：按候选数单独估算。⑥ `pipeline.run(long=…, judge=…)` 翻完接着做；`pipeline.run_long` **补做**（只处理已翻译、`long=False` 的章节）。⑦ 命令行 `translate --no-long`、新子命令 `long`；网页任务 `kind=long`、勾选项、补做按钮、章节表「长难句 N」、设置页显示 Jev 和 CEFR-J 词表。
 
-**Tech Stack:** 同前几版：Python 3.13、pydantic 2、spaCy 3.8 + `en_core_web_sm`、anthropic SDK 1.x、httpx（Jev 用，已是依赖）、FastAPI、pytest；前端原生 HTML/CSS/JS。**不加新依赖。**
+**Tech Stack:** 同前几版：Python 3.13、pydantic 2、spaCy 3.8 + `en_core_web_sm`、anthropic SDK 1.x、httpx（Jev 用，已是依赖）、FastAPI、pytest；前端原生 HTML/CSS/JS。**只新增一个依赖 `wordfreq>=3.1`**（单词词频分档，数据随包安装、不连网；数据授权 CC BY-SA 4.0）。CEFR-J 词表是数据文件，由 `fetch-dict` / 网页「重建词库」下载到 `data/cefrj.csv`。
 
-**Spec:** `docs/superpowers/specs/2026-12-21-readbuddy-long-sentences-design.md`（v2.1，含 §4.1 可选的 Jev 判定）；已认可的样例页 `mockup/long-sentence.html`（阅读页的类名 `ls`、`panel`、`ck main/sub/mod/ins`、`legend`、`trunk`、`layers`、`point`、`how` 和配色都照它来）。
+**依据：**
+- 规格 `docs/superpowers/specs/2026-12-21-readbuddy-long-sentences-design.md`（v2.1：§3.3 候选条件、§4.1 Jev 判定、§4.2 主模型判定和讲解、§5 数据、§6 网页显示、§9 顺带修复）；已认可的样例页 `mockup/long-sentence.html`（阅读页的类名 `ls`、`panel`、`ck main/sub/mod/ins`、`legend`、`trunk`、`layers`、`point`、`how` 和配色都照它来）。
+- 单词定级的决策 `docs/adr/0001-cefrj-first-word-levels.md`；术语 `GLOSSARY.md`（**候选句**、**长难句**、**解析**、**补做**、**等级**，代码注释、提示词和界面文案都照它用词）。
+- 实验和校准：`docs/research/2026-12-21-long-sentence-judging.md`（问法原文在 `docs/research/2026-12-21-long-sentence-judging-prompts.py` 的 `W0`、`L2`）、`docs/research/2026-12-21-pride-calibration.md`（阈值 0.46、初筛加「≥25 词且 ≥1 个从句」、首字母 bug）、`docs/research/2026-12-21-pride-external-long-sentences.md`。
 
 ## Global Constraints
 
 - 宿主机没有 pip，**所有 Python 命令都在开发容器里跑**：`./dev <命令>`（例：`./dev pytest -q`、`./dev python -m readbuddy ...`）；`./dev` 只挂载项目目录。宿主机有 `node`，JS 语法检查用 `node --check <文件>`（在宿主机跑，不加 `./dev`）。
-- `anthropic>=1.17,<2` 不动（2.x 会发 `anthropic-version 2026-10-21`，sub2api 只认 `2023-06-01`）。**不加新依赖**：Jev 用已有的 `httpx`。
+- **Task 2 改了 `docker/Dockerfile.dev`（加 wordfreq）**：改完先 `docker compose -f compose.dev.yml build` 重建开发镜像，之后的 `./dev` 才有 wordfreq。运行镜像 `docker/Dockerfile` 用 `pip install .`，依赖从 `pyproject.toml` 来，不用改。
+- `anthropic>=1.17,<2` 不动（2.x 会发 `anthropic-version 2026-10-21`，sub2api 只认 `2023-06-01`）。除 wordfreq 外**不加别的依赖**：Jev 用已有的 `httpx`，CEFR-J 词表用标准库 `csv` 读。
+- **单词等级**（ADR 0001，`Dictionary.level(key, upos='')`）：各来源取较低的一档。考试标签：词条本身没有时借原形的，但只限真正的变形（ECDICT `exchange` 的 `1:` 里有过去式 p、过去分词 d、三单 3、复数 s、比较级 r、最高级 t；只有现在分词 i 时要语境词性是 VERB/AUX）。CEFR-J 能查到（只按原词查，不借原形；A1→基础 0、A2→高考 1、B1→四级 2、B2→六级 3）：CEFR-J 档和考试标签取较低。CEFR-J 查不到：考试标签和 wordfreq 档取较低（常量 `ZIPF_BANDS`：≥4.5 四级、4.0~4.5 六级、3.5~4.0 考研、3.0~3.5 雅思/托福、2.5~3.0 GRE、<2.5 或查不到 超纲）。不再用 ECDICT 的 frq/bnc 名次，也不用牛津 3000/柯林斯星级兜底；**熟词僻义和短语的等级不变**（短语照旧用 PHRASE List 名次，`freq_level`、`FREQ_BANDS` 保留给它）。没有 `data/cefrj.csv` 时照常运行，只是不用 CEFR-J。
 - Jev 配置只从环境变量 / `.env` 读，**三项都有值才启用**：`READBUDDY_JEV_BASE_URL`（完整接口地址，如 `https://host/v1/systemone`，直接 POST 到这里）、`READBUDDY_JEV_API_KEY`、`READBUDDY_JEV_MODEL`。
-- Jev 请求：`POST {BASE_URL}`，请求头 `Authorization: Bearer <key>`、`Content-Type: application/json`、`User-Agent: readbuddy/<版本>`（中转对 Python 默认 UA 回 403）；请求体 `{"model": m, "state": 句子原文, "questions": {"worth": {"type": "noul", "instructions": …}, "level": {"type": "score", "instructions": …, "criteria": ["CET-4", "CET-6", "postgraduate exam", "IELTS/TOEFL", "GRE/advanced"]}}}`。
-- Jev 返回：`answers.worth.noul`（0~1）、`answers.level.score`（0~4）、`usage.input_tokens`。`worth ≥ 0.5`（常量 `JEV_WORTH`）才算值得；等级 = `clamp(2 + 四舍五入(score), 2, 7)`（四舍五入用 `floor(x + 0.5)`，不用 Python 的银行家舍入）。价格每百万输入 token $0.042（常量 `JEV_PRICE_IN`），输出免费；实测约 0.45 秒/句、约 420~500 输入 token。
+- Jev 请求：`POST {BASE_URL}`，请求头 `Authorization: Bearer <key>`、`Content-Type: application/json`、`User-Agent: readbuddy/<版本>`（中转对 Python 默认 UA 回 403）；请求体 `{"model": m, "state": 句子原文, "questions": jev.QUESTIONS}`，`QUESTIONS` 是 `{"worth": W0, "level": L2}`，**逐字照抄** `docs/research/2026-12-21-long-sentence-judging-prompts.py` 里的 `W0`（noul，朴素问法）和 `L2`（score，五档各写典型结构），不要改写。
+- Jev 返回：`answers.worth.noul`（0~1）、`answers.level.score`（0~4）、`usage.input_tokens`。综合分 =（worth + score ÷ 4）÷ 2，**综合分 ≥ 0.46（常量 `JEV_PASS`）才算值得**；不设交给主模型复核的灰区。等级 = `clamp(2 + 四舍五入(score), 2, 7)`，不加偏移（四舍五入用 `floor(x + 0.5)`，不用 Python 的银行家舍入）。价格每百万输入 token $0.042（常量 `JEV_PRICE_IN`），输出免费；推荐问法平均约 580 输入 token/句。
 - Jev 并发最多 4 个请求（`JEV_WORKERS`）；单句失败（超时、非 200、格式不对）改由主模型判定；连续失败 5 次（`JEV_MAX_FAILS`）后本次任务剩下的句子全部由主模型判定，进度信息里只提示一次「Jev 不可用，已改用主模型判定」。
+- 主模型讲解 Jev 判为值得的句子时，**仍可以回答 worth=false**，这句不显示。两套提示词都写明：只是长但结构平铺的、口语对话、**只靠一个词组或固定说法卡住**的句子（如 not half so … as）不算长难句。
+- **不设上限**：每章、每本书的长难句数量都不封顶（`MAX_LONG_BATCH=8` 只是每批几句）；花费靠预估里单独一行和「同时解析长难句」勾选项控制。
 - **任何时候不打印、不记录、不缓存 API 令牌**：Jev 的报错只写状态码，不带响应正文；设置页、测试连接只显示主机名和模型名。
-- 没有 `analyses`、`long` 字段的旧 book.json 必须照样能读（默认空列表 / `False`）。
-- 界面文案照规格：句末按钮「析」（`title="长难句解析"`）；面板标题「长难句」，小节「结构」「主干」「逐层意思」「难点」「怎么读懂」，图例「主干」「从句」「修饰成分」「插入语」；章末小节「本章长难句」；详情页勾选项「同时解析长难句」、按钮「补做长难句解析」、章节表状态「长难句 N」。
-- 结构分块配色：主干 = 正文色、加粗、2px 下划线；从句 `#2F5D8A`；修饰成分 `#3F7A4A`；插入语 `#8A6A2F` 虚线；夜间用对应亮色（`#8DB4DE`、`#8CC49A`、`#D2B274`）。
-- 中文文字上**不加竖线，也不用「— •」之类的分隔符**；只用系统字体；阅读页必须能用 `file://` 直接打开（解析面板由服务端生成进 HTML，不用 fetch）。
+- 没有 `analyses`、`long` 字段的旧 book.json、没有 `role` 的旧逐层意思都必须照样能读（默认空列表 / `False` / 空串）。
+- 界面文案照规格：句末按钮「析」（`title="长难句解析"`）；面板标题「长难句」，小节「结构」「主干」「逐层意思」「难点」「怎么读懂」，图例「主干」「从句」「修饰成分」「插入语」；章末小节「本章长难句」；详情页勾选项「同时解析长难句」、按钮「补做长难句解析」、章节表状态「长难句 N」；设置页「CEFR-J 词表」。
+- 逐层意思：每层第一行英文片段，第二行「作用」小标签（`<span class="tag">`，和边注里「熟词僻义」同一个样式）加中文意思；作用为空不显示标签。结构分块配色：主干 = 正文色、加粗、2px 下划线；从句 `#2F5D8A`；修饰成分 `#3F7A4A`；插入语 `#8A6A2F` 虚线；夜间用对应亮色（`#8DB4DE`、`#8CC49A`、`#D2B274`）。
+- 中文文字上**不加竖线，也不用「— | •」之类的分隔符**；只用系统字体；阅读页必须能用 `file://` 直接打开（解析面板由服务端生成进 HTML，不用 fetch）。
 - 转义：阅读页和网页里所有来自 EPUB 或大模型的文字一律 `esc()`；内联 JSON 一律 `_js_json()`；`web.js` 只用 `textContent`，不用 `innerHTML`。
-- 测试：一律用 `tests/helpers.py` 的小 EPUB、ECDICT 小样本、`FakeLLM`，Jev 用 `httpx.MockTransport`，**不连网、不调真模型**。仓库的 `.env` 里有真的 Jev 配置，`tests/conftest.py` 的自动夹具会清掉 `READBUDDY_JEV_*`（Task 1 加）。
-- 已有机制保留：翻译缓存键 `build_prompt(batch, [], glossary, dic)` 不变；长难句的缓存键同理只由本批原文和程序指标决定（不含段落译文）；`unify_phrase_levels`、`finalize`、图片只写已翻章节用到的、`site/` 整个重建，都照旧。
-- 改已有文件的步骤都是「把 A 替换为 B」的逐字替换块（由脚本从跑通的副本生成，旧文本在原文件里唯一），按给出的顺序用 Edit 工具套用；新文件给的是完整内容，照抄。
-- 每个任务结束都要提交，提交信息末尾空一行再加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。
-- 真实调用大模型和 Jev 只在 Task 9（由主控按步骤手动做，不派给子代理），总花费上限 $2。
+- 测试：一律用 `tests/helpers.py` 的小 EPUB、ECDICT 小样本、CEFR-J 小样本（`CEFRJ_CSV`）、`FakeLLM`，Jev 用 `httpx.MockTransport`，**不连网、不调真模型**（wordfreq 的数据在包里，不连网）。`conftest.py` 的 `dic` 夹具没有 CEFR-J 词表（等于「文件缺失」的情形），要 CEFR-J 的用例自己建 `Dictionary(db, cefrj_path)`。仓库的 `.env` 里有真的 Jev 配置，`tests/conftest.py` 的自动夹具会清掉 `READBUDDY_JEV_*`（Task 4 加）。
+- 已有机制保留：翻译缓存键 `build_prompt(batch, [], glossary, dic)` 不变（但单词等级变了，候选难词那一行会变，旧书重翻不会命中旧缓存）；长难句的缓存键同理只由本批原文和程序指标决定（不含段落译文）；`unify_phrase_levels`、`finalize`、图片只写已翻章节用到的、`site/` 整个重建，都照旧。
+- 改已有文件的步骤都是「把 A 替换为 B」的逐字替换块（由脚本从跑通的副本生成，旧文本在套用时的文件里唯一），按给出的顺序用 Edit 工具套用；新文件给的是完整内容，照抄。
+- 每个任务结束都要跑全部测试并提交，提交信息末尾空一行再加 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。
+- 真实调用大模型和 Jev 只在 Task 12（由主控按步骤手动做，不派给子代理），总花费上限 $2。
 
 ## 文件结构
 
 ```
 src/readbuddy/
-├── model.py          # 改：LongCand（不写进 book.json）、Chunk、Layer、Analysis；Para.analyses、Para.lscand；Chapter.long
+├── extract.py        # 改（Task 1）：段首花体首字母图片（alt 是单个字母）拼回正文
+├── ecdict.py         # 改（Task 2）：CEFR-J 词表（下载、读取）、wordfreq 分档、真正变形的判定、新的 level、lemma
+├── translate.py      # 改（Task 2）：候选难词按语境词性定级；AI 补充的单词先还原原形再定级
+├── enrich.py         # 改（Task 3）：relevel（重算全书单词等级），finalize 开头调用
+├── model.py          # 改：LongCand（不写进 book.json）、Chunk、Layer（含 role）、Analysis；Para.analyses、Para.lscand；Chapter.long
 ├── sentences.py      # 新：程序初筛（指标、11 种结构标签、is_candidate、candidates(doc)）
 ├── nlp.py            # 改：analyze 顺手写 p.lscand
 ├── llm/client.py     # 改：cache_read / cache_write 抽成模块函数（Jev 共用）；total_usage
 ├── llm/__init__.py   # 改：导出上面三个
-├── jev.py            # 新：JevSettings、JevJudge、Verdict、jev_level、make_judge、jev_ping、常量
+├── jev.py            # 新：JevSettings、JevJudge、Verdict、combined_score、jev_level、make_judge、jev_ping、问法和常量
 ├── longsent.py       # 新：提示词、LongOut 等输出格式、chunks 校验、LongAnalyzer、analyze_chapters
-├── render.py         # 改：「析」按钮、解析面板、章末「本章长难句」
+├── render.py         # 改：「析」按钮、解析面板（逐层意思带作用标签）、章末「本章长难句」
 ├── assets/reader.js  # 改：展开/收起面板、难度筛选含按钮、章末跳回并展开
 ├── assets/reader.css # 改：样例页的样式 + 夜间配色
 ├── cost.py           # 改：estimate_long、long_counts 和系数
 ├── pipeline.py       # 改：preview 加每章 long / long_cost；_graft 接上解析；run(long, judge)；run_long；_save
-├── cli.py            # 改：translate --no-long、预估多一行；新子命令 long；ping 同时测 Jev
+├── cli.py            # 改：fetch-dict 也下 CEFR-J、缺词表时提示；translate --no-long、预估多一行；新子命令 long；ping 同时测 Jev
 └── web/
-    ├── jobs.py       # 改：kind=long、submit_long、暂停/继续、meta 的 long / with_long、Jev 用量
-    ├── app.py        # 改：TranslateIn.long、POST /api/books/{id}/long、章节的 long_done、设置和测试连接带 Jev
-    ├── pages.py      # 改：勾选项、补做按钮、章节表「长难句 N」、设置页的 Jev
+    ├── jobs.py       # 改：重建词库也下 CEFR-J；kind=long、submit_long、暂停/继续、meta 的 long / with_long、Jev 用量
+    ├── app.py        # 改：设置接口报告 CEFR-J；TranslateIn.long、POST /api/books/{id}/long、章节的 long_done、设置和测试连接带 Jev
+    ├── pages.py      # 改：设置页「CEFR-J 词表」；勾选项、补做按钮、章节表「长难句 N」、设置页的 Jev
     └── assets/web.js, web.css   # 改：长难句费用一行、补做按钮、进度里的长难句阶段和提示
+pyproject.toml, docker/Dockerfile.dev   # 改（Task 2）：加 wordfreq
 tests/
 ├── conftest.py       # 改：自动清掉 READBUDDY_JEV_*
-├── helpers.py        # 改：LONG_BODY（带一句真长难句的小书）、long_answer、web_responder 会答 LongOut
+├── helpers.py        # 改：ECDICT 小样本加定级用的词、CEFRJ_CSV；LONG_BODY、long_answer、web_responder 会答 LongOut
 ├── test_sentences.py, test_jev.py, test_longsent.py, test_pipeline_long.py, test_cli_long.py, test_web_long.py   # 新
-└── test_model.py, test_render.py, test_cost.py      # 追加用例
-README.md             # 改：Jev 配置、long 命令、--no-long、网页的补做
+└── test_extract.py, test_ecdict.py, test_translate.py, test_enrich.py, test_pipeline.py, test_cli.py,
+    test_web_api.py, test_web_jobs.py, test_web_pages.py, test_model.py, test_render.py, test_cost.py   # 追加或改用例
+README.md             # 改：CEFR-J / wordfreq 升级说明和数据来源；Jev 配置、long 命令、--no-long、网页的补做
 ```
 
 ## 规格里没说死、本计划的取舍
 
-实现前已在仓库副本（`/tmp/rbchk-long`）里按本计划写完全部代码，再在另一个副本（`/tmp/rbchk-seq`）里按任务顺序逐个套用、每步跑全部测试（382 → 403 → 418 → 431 → 436 → 439 → 451 → 460 → 470），`node --check` 过了两个 JS 文件，并用 agent-browser 打开生成的阅读页截图核对了样例页的观感（纸色、夜间）。以下取舍都基于这次核对：
+上一版计划（382 → 470）在副本里跑通过，并用 agent-browser 截图核对过阅读页的观感。这一版先在副本里把 Task 1~3 写好、把 Task 4~11 按新规格改好，每个任务一次提交、每步跑全部测试；再在另一个干净副本里按本文件逐个任务套用（替换块、新文件都照抄），每个任务后跑全部测试（382 → 383 → 391 → 394 → 418 → 434 → 448 → 453 → 456 → 469 → 478 → 488），`node --check` 过了两个 JS 文件。实测数字（候选数、战时日记的定级变化）是在副本里用真实的书和词库算的，不花钱。以下取舍都基于这些核对：
 
-1. **`Chapter.long`（规格 §5 没有）**：要区分「做过、一句都没标」和「还没做过」，否则「宁缺毋滥」的章节每次补做都会重跑、网页也没法显示「长难句 0」。默认 `False`，旧 book.json 照样能读。
-2. **`Layer` 只有 `en`、`zh`（照规格 §5）**：规格 §4.2 说每层还有「作用说明」，样例页写成「意思——作用」。为了不在中文里用破折号当分隔符，提示词要求把作用写在 `zh` 末尾的括号里，如「不管他的心思多么不为人知（让步，先放一边）」。
-3. **候选句在 `nlp.analyze` 那一遍 spaCy 里顺手算**（`Para.lscand`，和 `phrases`、`tokpos` 一样不写进 book.json），不另跑一遍。补做时（命令行 `long BOOK.epub`、网页的 `source.epub`）重新 `prepare` 一次即可拿到；不需要「从 book.json 重新断句」的代码路径。
-4. **结构标签是启发式规则**：`en_core_web_sm` 的依存分析常出错（如把 *The dinner finished* 的 finished 标成 VBD、把 *However little known …* 标成 csubj），规则按实测结果写，每种标签至少一正一反的用例都过了。候选只是交给 AI 的范围，宽一点没关系（实测《傲慢与偏见》正文第 1、2 章各 8、11 个候选，战时日记全书 199 个）。
-5. **Jev 判为不值得的句子直接跳过**，不再交给主模型；Jev 判为值得的用 `SYSTEM_EXPLAIN`（只讲解、等级用 Jev 的），Jev 没判出来的单独成批用 `SYSTEM_JUDGE`（主模型判定并讲解）。两种提示词的输出格式相同（`LongOut`）。
-6. **「连续失败 5 次以上」= 第 5 次连续失败时停用**；成功一次清零。4 个请求并发时「连续」是近似的，已经在路上的请求照常完成。最多 4 个并发由 `JevJudge` 里的信号量保证（各章并行时也不超过 4 个）。
-7. **用量**：Jev 有自己的 `Usage`（不和大模型客户端共用一把锁），进度事件、`report.json`、网页 meta 的累计用量都用 `total_usage(llm.usage, judge.usage)` 加起来；Jev 的调用次数也算进「调用 N 次」。
-8. **暂停的语义**：长难句以章为单位，一章做完才写入并记 `long=True`；中途暂停的章保持「没做过」。翻译任务（顺带做长难句）在长难句阶段被暂停时，翻好的章节照样写入，任务算「已完成」（翻译部分完成了），没做完长难句的章节之后可以点「补做」。
-9. **缓存键**：主模型的缓存键是不含段落译文的提示词（`build_long_prompt(items, with_zh=False)`），和翻译一样保证续跑命中；Jev 的缓存键是（模型名、句子、问题内容）的哈希，存在同一个 `llm-cache/`，值只有 `{worth, score}`。
-10. **费用系数是估计值**（`cost.py` 里 `LONG_IN=330`、`LONG_SYSTEM=1100`、`LONG_OUT_YES=1200`、`LONG_OUT_NO=40`、`PASS_RATE=0.3`、`JEV_IN=450`），Task 9 用两次实测校准。preview.json 里每章存 `long`（候选数）和 `long_cost`；有没有配置 Jev 在**分析时**定下（`preview['jev']`），之后改 `.env` 要点「重新分析」预估才会变（实际判定照新的 `.env` 走）。
-11. **命令行 `long` 也带 `--yes`、`--dry-run`**（规格只列了 `-o`、`--chapters`），和 `translate` 一样先显示预估、确认后才花钱。`--chapters` 里还没翻译的章节直接跳过。
-12. **网页**：「同时解析长难句」放在页面底部固定的汇总条里、「开始翻译」按钮的上方，后面跟一行长难句的候选数和预估；「补做长难句解析（N 章，约 $a～$b）」放在汇总条下面，只有翻过章节时才出现，都做过了就灰掉。长难句费用数据放在每行复选框的 `data-lc`、`data-lcost` 上（不改 `<tr>` 的属性，已有的页面测试不用改）。补做任务运行时徽章仍显示「翻译中」（共用状态），进度文字是「解析长难句 · 已完成 n / N 章」。旧的 meta.json 没有 `long`：所有已翻章节都算可以补做，`run_long` 再按 book.json 里的 `ch.long` 把关。
-13. **测试连接**：配置了 Jev 时两项都测，结果用「；」接成一句（如「连接正常：… ；Jev 连接正常：jev-latest @ host，0.5 秒（示例句 worth 0.67、等级 5）」）；两项都正常才算正常。
-14. **阅读页**：「本章长难句」放在「本章重点表达」和「本章词汇」之间；列表项和「析」按钮一样按难度筛选（`data-lv`），按钮被筛掉时自动收起它的面板。没有长难句的章这一节不出现；只有长难句、没有词条的章也会有复习区。
-15. **校验之外的宽容**：AI 返回的 id 不在本批里的忽略；`tags` 为空时用程序给的（最多 3 个）；`trunk`、`layers`、`point`、`how` 为空时网页上不出现对应小节；ContentBlocked 只跳过这一批；拿不到合格回答时不走缓存重问一次，还不行这一批就不标（不报错）。
-16. **任务顺序**和任务说明里的建议略有不同：渲染（Task 4）和费用预估（Task 5）放在 pipeline（Task 6）前面，因为 pipeline 的测试要检查生成的阅读页，`preview` 要用 `estimate_long`。
+**顺带修复（Task 1~3）**
+
+1. **花体首字母只认最窄的情形**：`<img>`、`alt` 正好是一个英文字母、位于文字块的最前面（前面没有看得见的文字），而且后面还有正文。满足时把字母拼回正文（「OT all that」→「NOT all that」），这张图不再当插图、也不拷进阅读页；只有一张图没有正文（`<p><img alt="M"/></p>`）或图在句中时，照旧当插图。后果：《傲慢与偏见》第 2 章起每章少一个图片段，段落编号前移一位（如 `c3-p3` 变成 `c3-p2`），`out/` 里命令行的旧输出这些章接不上旧译文，要重翻；网页书架上的战时日记没有这种图，不受影响。
+2. **「真正的变形」怎么判**：用 ECDICT 的 `exchange`：`0:` 是原形，`1:` 是变形类型；有 p、d、3、s、r、t 之一就算；只有 i（-ing）时要看 spaCy 的语境词性，VERB/AUX 才算（名词化的 the shelling 不算）；原形就是自己的（excited 是 `0:excited/1:dp`）不算。实测：longing 自己有六级标签，不借；shelling 作名词不借，按词频（Zipf 3.18）是雅思/托福；excited CEFR-J A1 → 基础；comes 是三单 → 借 come 的标签 → 基础。
+3. **AI 补充的注释词「先还原成原形」**：`Dictionary.lemma(key, upos)` 把真正的变形换成有释义的原形（comes → come、rang → ring），`make_note` 和 Task 3 的重算都用它，词条显示原形；候选难词（`candidate_words`）也按语境词性定级。
+4. **牛津 3000 / 柯林斯星级的兜底也不用了**：ADR 只列了考试标签、CEFR-J、wordfreq 三个来源，规格说「都没有 → 超纲」。代价是 cannot 这类没标签、不在 CEFR-J 的常用词按词频算四级（以前算基础），只在难度选「四级及以上」时看得到。`Dictionary.legacy`（旧库缺这两列）照旧检测，只影响提示文字。
+5. **CEFR-J 词表**：存 `data/cefrj.csv`（钉死 v1.5 的 raw 地址），`fetch-dict` 和网页「重建词库」都会下载（已下载就跳过；下载到的内容解析不出词条就报错、不留文件）。`Dictionary` 打开时读词库同目录的 `cefrj.csv`；没有或读不了就不用 CEFR-J：命令行翻译时提示一次，设置页显示「没有（单词等级只按考试标签和词频定）」，但**不算「需要重建」**（和短语表一样是可选的）。词头里用 `/` 分开的异体（OK/okay）各算一个；同一个词几个词性取最低一档；C1 及以上（v1.5 本来就没有）不认。
+6. **wordfreq**：分档写成常量 `ZIPF_BANDS`，查不到（Zipf 0）自然落在「<2.5 → 超纲」；按词缓存（`lru_cache`），第一次查时才载入数据。规格说分档「实施时用战时日记全书注释词抽查后微调」：副本里抽查过（见取舍 8，掉下去的都是 thousands、app、combat 这类常用词，没有新冒出来的），分档照规格原样，不改。
+7. **自动重新定级放在 `enrich.finalize` 开头（`relevel`）**：`finalize` 是每次生成阅读页都要走的一步（`run` 和后面的 `run_long` 都经过它），所以翻译、补翻、补做都会重算，`pipeline` 不用另加调用。重算范围：非熟词僻义的单词词条和短语的子条目（极少数由熟词僻义变成的子条目也会被重算，可以接受）；词头不在词库里的不动；短语本身的等级不动。重算后低于 `MIN_NOTE_LEVEL`（四级）的词条**保留**（等级如实记，难度下拉框最低是四级，所以看不到；以后规则再变还能恢复），但不再算重点表达（和 `unify_phrase_levels` 同一条规则）。
+8. **战时日记的定级变化**（副本里用真实 book.json、ECDICT、CEFR-J v1.5 算的）：默认「六级及以上」时显示的 436 个单词词头里，CEFR-J 能精确查到、因此掉到六级以下的是 **72** 个（就是 ADR 里的数）；再加上 wordfreq（comes、getting、thousands、app 等 17 个）和变形还原（rang、fled、geese、louder 等 17 个），全部规则一起是 **106** 个掉到六级以下，**没有新冒出来的**。Task 12 Step 2 由主控复核这几个数。
+9. **测试里的 ECDICT 小样本**：`universal` 原来故意没有标签（测「无标签按名次」），现在改成真 ECDICT 的标签（`gk …`，高考），否则它按词频算六级，熟词僻义候选的几个用例会变；另外加了 cute、excited、come/comes、ring/rang、get/getting、shell/shelling、long/longing，数据照抄真 ECDICT。
+
+**长难句（Task 4~11）**
+
+10. **`Chapter.long`（规格 §5 没有）**：要区分「做过、一句都没标」和「还没做过」，否则「宁缺毋滥」的章节每次补做都会重跑、网页也没法显示「长难句 0」。默认 `False`，旧 book.json 照样能读。
+11. **`Layer.role`**（规格 §5）：提示词要求 `zh` 只写意思、不写作用，也不用破折号、括号补充作用；程序只去掉首尾空白，不再清洗。渲染时作用为空（旧数据）不显示标签。逐层意思的 `role` 和结构分块 `chunks[].role`（main/sub/mod/ins）同名但在不同对象里，提示词分开写清楚。
+12. **候选句在 `nlp.analyze` 那一遍 spaCy 里顺手算**（`Para.lscand`，和 `phrases`、`tokpos` 一样不写进 book.json），不另跑一遍。补做时（命令行 `long BOOK.epub`、网页的 `source.epub`）重新 `prepare` 一次即可拿到；不需要「从 book.json 重新断句」的代码路径。
+13. **结构标签是启发式规则**：`en_core_web_sm` 的依存分析常出错（如把 *The dinner finished* 的 finished 标成 VBD、把 *However little known …* 标成 csubj），规则按实测结果写，每种标签至少一正一反的用例都过了。Only + 状语的倒装：句首 only 后面紧跟 after/by/if/in/then/when/once/until/through/with/on/at/because/later/now 之一，后面**某处**有「助动词 + 挂在同一个谓语上的主语」即算（状语本身可以很长，如 *Only when the guests had gone was she …*）；原来 `NEG_OPENERS` 里的 only then / only when 并进这条。新候选条件「≥25 词且 ≥1 个从句」是常量 `MID_WORDS=25`。实测候选数：《傲慢与偏见》正文第 1、2 章 10、12 句（全书约 2170 句），战时日记全书 223 句。
+14. **Jev 判为不值得的句子直接跳过**，不再交给主模型；Jev 判为值得的用 `SYSTEM_EXPLAIN`（等级用 Jev 的；主模型仍可回答 worth=false），Jev 没判出来的单独成批用 `SYSTEM_JUDGE`（主模型判定并讲解）。两种提示词的输出格式相同（`LongOut`），「不算长难句」的几条（`_NOT_HARD`）两边共用一段文字。
+15. **综合分**：`Verdict` 多存一个 `combined`，`test_combined_score_threshold_and_level` 里有「只看 worth 会判反」的两个例子（worth 0.2、score 3.0 过；worth 0.62、score 0.4 不过）。阈值常量叫 `JEV_PASS`（原来的 `JEV_WORTH` 不再有）。
+16. **「连续失败 5 次以上」= 第 5 次连续失败时停用**；成功一次清零。4 个请求并发时「连续」是近似的，已经在路上的请求照常完成。最多 4 个并发由 `JevJudge` 里的信号量保证（各章并行时也不超过 4 个）。
+17. **用量**：Jev 有自己的 `Usage`（不和大模型客户端共用一把锁），进度事件、`report.json`、网页 meta 的累计用量都用 `total_usage(llm.usage, judge.usage)` 加起来；Jev 的调用次数也算进「调用 N 次」。
+18. **暂停的语义**：长难句以章为单位，一章做完才写入并记 `long=True`；中途暂停的章保持「没做过」。翻译任务（顺带做长难句）在长难句阶段被暂停时，翻好的章节照样写入，任务算「已完成」（翻译部分完成了），没做完长难句的章节之后可以点「补做」。
+19. **缓存键**：主模型的缓存键是不含段落译文的提示词（`build_long_prompt(items, with_zh=False)`），和翻译一样保证续跑命中；Jev 的缓存键是（模型名、句子、整个 `QUESTIONS`）的哈希，存在同一个 `llm-cache/`，值只有 `{worth, score}`——问法改了任何一个字都不会命中旧缓存（有用例）。
+20. **费用系数是估计值**（`cost.py` 里 `LONG_IN=330`、`LONG_SYSTEM=1100`、`LONG_OUT_YES=1200`、`LONG_OUT_NO=40`、`PASS_RATE=0.3`、`JEV_IN=580`），Task 12 用两次实测校准。preview.json 里每章存 `long`（候选数）和 `long_cost`；有没有配置 Jev 在**分析时**定下（`preview['jev']`），之后改 `.env` 要点「重新分析」预估才会变（实际判定照新的 `.env` 走）。
+21. **命令行 `long` 也带 `--yes`、`--dry-run`**（规格只列了 `-o`、`--chapters`），和 `translate` 一样先显示预估、确认后才花钱。`--chapters` 里还没翻译的章节直接跳过。
+22. **网页**：「同时解析长难句」放在页面底部固定的汇总条里、「开始翻译」按钮的上方，后面跟一行长难句的候选数和预估；「补做长难句解析（N 章，约 $a～$b）」放在汇总条下面，只有翻过章节时才出现，都做过了就灰掉。长难句费用数据放在每行复选框的 `data-lc`、`data-lcost` 上（不改 `<tr>` 的属性，已有的页面测试不用改）。补做任务运行时徽章仍显示「翻译中」（共用状态），进度文字是「解析长难句 · 已完成 n / N 章」。旧的 meta.json 没有 `long`：所有已翻章节都算可以补做，`run_long` 再按 book.json 里的 `ch.long` 把关。
+23. **测试连接**：配置了 Jev 时两项都测，结果用「；」接成一句（如「连接正常：… ；Jev 连接正常：jev-latest @ host，0.5 秒（示例句综合分 0.6x、等级 4）」）；两项都正常才算正常。
+24. **阅读页**：「本章长难句」放在「本章重点表达」和「本章词汇」之间；列表项和「析」按钮一样按难度筛选（`data-lv`），按钮被筛掉时自动收起它的面板。没有长难句的章这一节不出现；只有长难句、没有词条的章也会有复习区。
+25. **校验之外的宽容**：AI 返回的 id 不在本批里的忽略；`tags` 为空时用程序给的（最多 3 个）；`trunk`、`layers`、`point`、`how` 为空时网页上不出现对应小节；ContentBlocked 只跳过这一批；拿不到合格回答时不走缓存重问一次，还不行这一批就不标（不报错）。
+26. **任务顺序**：顺带修复放最前（Task 1~3），因为长难句的初筛要用修好的正文、实测要看修好的边注；长难句部分渲染（Task 7）和费用预估（Task 8）放在 pipeline（Task 9）前面，因为 pipeline 的测试要检查生成的阅读页，`preview` 要用 `estimate_long`。
 
 ---
-### Task 1: 数据模型 + 程序初筛（sentences.py）
+### Task 1: 花体首字母拼回正文（extract.py）
+
+**Files:**
+- Modify: `src/readbuddy/extract.py`
+- Test: `tests/test_extract.py`（追加）
+
+**Interfaces:**
+- Consumes: 已有的 `_text`、`_walk`、`_finish`、`HAS_LETTER`、`_ln`。
+- Produces: 常量 `CAP = '\ue001'`（私用区占位符，和 `SENT` 同一套做法）；`_cap_letter(e) -> str`（`<img>` 的 alt 是单个英文字母时返回这个字母，否则空串）；`_text(el, refs=None, path='', found=None, caps: list | None = None)`（给了 `caps` 时，块里第一张单字母 alt 的图换成 `CAP`，图追加进 `caps`）；`_drop_cap(raw, caps) -> str`（图在块首、后面还有正文：把字母拼回去、`caps` 留着这张图；否则去掉占位符、清空 `caps`）。`_walk` 的叶子块分支：先算文字，再输出图片段，`caps` 里的图不再输出。
+- 行为：`<p><span class="letra"><img alt="N" …/></span>OT all that …</p>` → 一段正文「NOT all that …」，没有图片段；只有图片、或图片不在段首时照旧是插图。
+
+- [ ] **Step 1: 写失败的测试**
+
+`tests/test_extract.py` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/test_extract.py 修改 1/1**：把
+
+```python
+    assert [q.src for ch in book.chapters for q in ch.paras if q.kind == 'image'] == ['images/ok.png']
+```
+
+替换为：
+
+```python
+    assert [q.src for ch in book.chapters for q in ch.paras if q.kind == 'image'] == ['images/ok.png']
+
+
+def test_drop_cap_letter_spliced_back(tmp_path):
+    body = ('<h2>CHAPTER III.</h2><p class="nind"><span class="letra">\n<img alt="N" src="img/n.png"/></span>OT all that '
+            'Mrs. Bennet could ask was sufficient.</p>'
+            '<p><img alt="M" src="img/m.png"/></p>'                                     # 只有图：照旧是插图
+            '<p>The sign <img alt="x" src="img/x.png"/> means stop.</p>')                 # 不在段首：照旧是插图
+    p = make_epub(tmp_path / 'b.epub', {'c1.xhtml': body}, [('Chapter III', 'c1.xhtml')],
+                  images={'img/n.png': b'N', 'img/m.png': b'M', 'img/x.png': b'X'})
+    book, images = extract(Epub.load(p))
+    paras = book.chapters[0].paras
+    assert [(x.kind, x.en or x.src) for x in paras] == [
+        ('text', 'NOT all that Mrs. Bennet could ask was sufficient.'), ('image', 'images/m.png'),
+        ('image', 'images/x.png'), ('text', 'The sign means stop.')]
+    assert set(images) == {'images/m.png', 'images/x.png'}                             # 首字母图不再拷进阅读页
+```
+
+- [ ] **Step 2: 跑测试，确认失败**
+
+Run: `./dev pytest -q tests/test_extract.py 2>&1 | tail -3`
+Expected: `test_drop_cap_letter_spliced_back` 失败（第一段还是图片 `images/n.png`，正文还是「OT all that…」），`1 failed, 61 passed`。
+
+- [ ] **Step 3: 改 `extract.py`**
+
+`src/readbuddy/extract.py` 共 6 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**src/readbuddy/extract.py 修改 1/6**：把
+
+```python
+SENT = '\ue000'                              # 抽文字时脚注编号的占位符（私用区字符）
+```
+
+替换为：
+
+```python
+SENT = '\ue000'                              # 抽文字时脚注编号的占位符（私用区字符）
+CAP = '\ue001'                               # 抽文字时花体首字母图片的占位符（私用区字符）
+```
+
+**src/readbuddy/extract.py 修改 2/6**：把
+
+```python
+def _text(el, refs: _Refs | None = None, path: str = '', found: list | None = None) -> str:
+    """块的文字（空白规范化）。给了 refs 和 found 时，脚注引用换成占位符 SENT，引用信息按顺序追加到 found。"""
+```
+
+替换为：
+
+```python
+def _cap_letter(e) -> str:
+    """花体首字母图片的替代文字：<img> 的 alt 是单个英文字母（如《傲慢与偏见》章首的 <img alt="N">）；不是就返回空串。"""
+    alt = (e.get('alt') or '').strip() if isinstance(e.tag, str) and _ln(e) == 'img' else ''
+    return alt if len(alt) == 1 and alt.isascii() and alt.isalpha() else ''
+
+
+def _text(el, refs: _Refs | None = None, path: str = '', found: list | None = None,
+          caps: list | None = None) -> str:
+    """块的文字（空白规范化）。给了 refs 和 found 时，脚注引用换成占位符 SENT，引用信息按顺序追加到 found。
+    给了 caps 时，块里第一张替代文字是单个字母的图片换成占位符 CAP，图片追加到 caps（由调用方决定是不是花体首字母）。"""
+```
+
+**src/readbuddy/extract.py 修改 3/6**：把
+
+```python
+            out.append(SENT)
+```
+
+替换为：
+
+```python
+            out.append(SENT)
+        elif caps is not None and not caps and _cap_letter(e):
+            caps.append(e)
+            out.append(CAP)
+```
+
+**src/readbuddy/extract.py 修改 4/6**：把
+
+```python
+def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_anchors: set, refs: _Refs) -> None:
+```
+
+替换为：
+
+```python
+def _drop_cap(raw: str, caps: list) -> str:
+    """处理 _text 留下的占位符 CAP：图片在块的最前面、后面还有正文时是花体首字母，把字母拼回正文
+    （「<img alt="N">OT all that」→「NOT all that」），caps 里留着这张图（不再当插图）；否则去掉占位符、清空 caps，
+    图片照旧当插图。"""
+    if not caps:
+        return raw
+    before, _, after = raw.partition(CAP)
+    if not before.strip() and HAS_LETTER.search(after):
+        return _cap_letter(caps[0]) + after
+    caps.clear()
+    return before + after
+
+
+def _walk(el, path: str, ep: Epub, blocks: list[dict], anchors: dict, skipped_anchors: set, refs: _Refs) -> None:
+```
+
+**src/readbuddy/extract.py 修改 5/6**：把
+
+```python
+    if _is_leaf(el):
+```
+
+替换为：
+
+```python
+    if _is_leaf(el):
+        found: list[dict] = []
+        caps: list = []
+        raw = _drop_cap(_text(el, refs, path, found, caps), caps)
+```
+
+**src/readbuddy/extract.py 修改 6/6**：把
+
+```python
+            if _ln(d) in ('img', 'image') and _image_src(d):
+                blocks.append({'kind': 'image', 'path': ep.resolve(path, _image_src(d))})
+        found: list[dict] = []
+        text, marks, back = _finish(_text(el, refs, path, found), found)
+```
+
+替换为：
+
+```python
+            if _ln(d) in ('img', 'image') and _image_src(d) and not any(d is c for c in caps):
+                blocks.append({'kind': 'image', 'path': ep.resolve(path, _image_src(d))})
+        text, marks, back = _finish(raw, found)
+```
+
+- [ ] **Step 4: 跑测试，确认通过；用真书核对**
+
+Run: `./dev pytest -q tests/test_extract.py 2>&1 | tail -1`
+Expected: `62 passed`
+
+Run: `./dev pytest -q 2>&1 | tail -1`
+Expected: `383 passed`
+
+Run（`books/` 不进仓库，没有这个文件就跳过这一条）:
+```bash
+./dev python -c "
+from readbuddy.epub import Epub
+from readbuddy.extract import extract
+book, _ = extract(Epub.load('books/pride.epub'))
+for ch in book.chapters[2:4]:
+    p = next(q for q in ch.paras if q.kind == 'text')
+    print(p.id, p.en[:30])
+"
+```
+Expected:
+```
+c3-p2 MR. BENNET was among the earli
+c4-p2 NOT all that Mrs. Bennet, howe
+```
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add src/readbuddy/extract.py tests/test_extract.py
+git commit -m "fix: 章首花体首字母图片拼回正文（不再丢字母）
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task 2: 单词等级纠偏（CEFR-J、wordfreq、真正的变形）
+
+**Files:**
+- Modify: `pyproject.toml`、`docker/Dockerfile.dev`（加 `wordfreq>=3.1`）
+- Modify: `src/readbuddy/ecdict.py`、`src/readbuddy/translate.py`
+- Modify: `src/readbuddy/cli.py`、`src/readbuddy/web/jobs.py`、`src/readbuddy/web/app.py`、`src/readbuddy/web/pages.py`（下载 CEFR-J、报告它在不在）
+- Modify: `README.md`（升级说明、数据来源）
+- Test: `tests/helpers.py`、`tests/test_ecdict.py`、`tests/test_translate.py`、`tests/test_cli.py`、`tests/test_web_api.py`、`tests/test_web_jobs.py`、`tests/test_web_pages.py`
+
+**Interfaces:**
+- Consumes: 已有的 `Dictionary.entry / resolve`、`LEVEL_TAGS`、`BEYOND`、`Para.tokpos`（`nlp.analyze` 写的 `[词起始偏移, spaCy 词性]`）、`MIN_NOTE_LEVEL`。
+- Produces（`ecdict`）：`CEFRJ_URL`（`https://raw.githubusercontent.com/openlanguageprofiles/olp-en-cefrj/master/cefrj-vocabulary-profile-1.5.csv`）、`CEFRJ_FILE='cefrj.csv'`、`CEFR_LEVELS={'A1': 0, 'A2': 1, 'B1': 2, 'B2': 3}`、`ZIPF_BANDS=[(4.5, 2), (4.0, 3), (3.5, 4), (3.0, 5), (2.5, 6)]`、`INFLECTIONS=frozenset('pd3srt')`、`VERB_POS`；`zipf_level(word) -> int`；`load_cefrj(path) -> dict[str, int]`；`fetch_cefrj(data_dir) -> Path`（失败抛 `RuntimeError('下载 CEFR-J 词表失败：…')`）；`Dictionary(db_path, cefrj_path=None)`（默认读同目录的 `cefrj.csv`，属性 `cefrj: dict[str, int]`，没有或读不了是 `{}`）；`Dictionary.inflection_base(key, upos='') -> str | None`、`.lemma(key, upos='') -> str`、`.exam_level(key) -> int | None`、`.level(key, upos='') -> int`（新规则，见 Global Constraints）。删掉 `COLLINS_BASIC`、`COLLINS_ONE_LEVEL`；`FREQ_BANDS`、`freq_level` 保留（只给短语用）。
+- Produces（`translate`）：`candidate_words` 按 `p.tokpos` 的语境词性定级；`make_note` 对非熟词僻义的单词先 `dic.lemma(key, upos)` 再 `dic.level(lemma, upos)`，词条的 `lemma` 是还原后的原形。
+- Produces（入口）：`fetch-dict` 依次 `fetch`、`fetch_list`、`fetch_cefrj`；网页「重建词库」同样；`GET /api/settings` 的 `dict` 多一个 `cefrj: bool`（不影响 `needs_rebuild`）；设置页多一行「CEFR-J 词表」；命令行翻译时没有词表就提示一次。
+
+- [ ] **Step 1: 加依赖，重建开发镜像**
+
+`pyproject.toml` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**pyproject.toml 修改 1/1**：把
+
+```toml
+    "python-multipart>=0.0.9", # 上传文件
+```
+
+替换为：
+
+```toml
+    "python-multipart>=0.0.9", # 上传文件
+    "wordfreq>=3.1",           # 单词等级的词频档（数据 CC BY-SA 4.0）
+```
+
+`docker/Dockerfile.dev` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**docker/Dockerfile.dev 修改 1/1**：把
+
+```dockerfile
+RUN pip install --no-cache-dir "lxml>=5" "pydantic>=2.7" "anthropic>=1.17,<2" "httpx>=0.27" "spacy>=3.8,<3.9" "pytest>=8" "fastapi>=0.115" "uvicorn>=0.30" "python-multipart>=0.0.9" \
+```
+
+替换为：
+
+```dockerfile
+RUN pip install --no-cache-dir "lxml>=5" "pydantic>=2.7" "anthropic>=1.17,<2" "httpx>=0.27" "spacy>=3.8,<3.9" "pytest>=8" "fastapi>=0.115" "uvicorn>=0.30" "python-multipart>=0.0.9" "wordfreq>=3.1" \
+```
+
+Run: `docker compose -f compose.dev.yml build 2>&1 | tail -1 && ./dev python -c "from wordfreq import zipf_frequency as z; print(z('excited', 'en'), z('shelling', 'en'))"`
+Expected: 镜像建好，最后一行 `4.74 3.18`
+
+- [ ] **Step 2: 写失败的测试**
+
+ECDICT 小样本加几个定级用的词（数据照抄真 ECDICT），`universal` 改成真实的标签；加 CEFR-J 小样本 `CEFRJ_CSV`。
+
+`tests/helpers.py` 共 2 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/helpers.py 修改 1/2**：把
+
+```python
+    ('universal', '', 'a. 宇宙的, 全世界的, 普遍的, 一般的, 普通的, 全体的\\n[医] 通用的', '', 900, 1000, ''),
+```
+
+替换为：
+
+```python
+    ('universal', '', 'a. 宇宙的, 全世界的, 普遍的, 一般的, 普通的, 全体的\\n[医] 通用的', 'gk cet4 cet6 ky toefl ielts',
+     2968, 2642, 's:universals'),
+```
+
+**tests/helpers.py 修改 2/2**：把
+
+```python
+    ('m', '', '[计] 尾数, 主要', '', 34055, 4442, ''),
+]
+```
+
+替换为：
+
+```python
+    ('m', '', '[计] 尾数, 主要', '', 34055, 4442, ''),
+    # 定级用（和真 ECDICT 一致）：没有标签的变形（comes、rang、getting、shelling）、名词化的 -ing 词、新词
+    ('cute', '', 'a. 可爱的, 聪明的', 'ielts', 11929, 4345, 't:cutest/r:cuter'),
+    ('excited', '', 'a. 兴奋的, 激动的', '', 4106, 3426, 'd:excited/0:excited/1:dp/p:excited'),
+    ('come', '', 'vi. 过来, 来, 到达', 'zk gk ielts', 65, 70, 'p:came/i:coming/3:comes/d:come/0:come/1:d'),
+    ('comes', '', 'v. 来自；从…来（come的三单形式）', '', 0, 0, '0:come/1:3'),
+    ('ring', '', 'n. 环, 铃\\nv. 按铃, 打电话', 'zk gk toefl', 1305, 1678, 'p:rang/s:rings/i:ringing/d:rung/3:rings'),
+    ('rang', '', 'ring的过去式', '', 0, 0, '0:ring/1:pd'),
+    ('get', '', 'vt. 得到, 获得, 变成', 'zk gk ielts', 41, 39, 'd:got/p:got/i:getting/3:gets'),
+    ('getting', '', 'n. 采煤, 采掘；获得', '', 0, 0, '0:get/1:i'),
+    ('shell', '', 'n. 贝壳, 炮弹\\nvt. 去壳, 炮击', 'cet4 cet6 ky toefl ielts gre', 2687, 2560,
+     's:shells/i:shelling/d:shelled/p:shelled/3:shells'),
+    ('shelling', '', 'n. 去壳, 炮轰', '', 17534, 16755, '0:shell/1:i/i:shelling'),
+    ('long', '', 'a. 长的, 长久的\\nvi. 渴望', 'zk gk toefl', 217, 254, 'r:longer/t:longest/p:longed/i:longing/d:longed'),
+    ('longing', '', 'n. 渴望, 热望\\na. 渴望的', 'cet6 toefl gre', 8159, 8143, '0:long/1:i/i:longing/s:longings'),
+]
+# CEFR-J 词表小样本（和 v1.5 的格式一样；bogus 那行是 C1，不认）
+CEFRJ_CSV = ('headword,pos,CEFR,CoreInventory 1,CoreInventory 2,Threshold\n'
+             'come,verb,A1,,,\ncute,adjective,A1,,,\nexcited,adjective,A1,,,\nOK/okay,adjective,A1,,,\n'
+             'OK/okay,adverb,A1,,,\nimpatiently,adverb,B2,,,\nshell,noun,A2,,,\nshell,verb,B2,,,\n'
+             'truth,noun,A2,"News, lifestyles and current affairs",,\nbogus,adjective,C1,,,\n')
+```
+
+`tests/test_ecdict.py`：原来的 `test_levels`、`test_level_fallback_oxford_collins`、`test_legacy_db_uses_old_rules` 按新规则重写，加 CEFR-J、wordfreq、变形和下载的用例（Zipf 值都避开了分档边界）。
+
+`tests/test_ecdict.py` 共 2 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/test_ecdict.py 修改 1/2**：把
+
+```python
+import pytest
+from helpers import write_legacy_db
+
+from readbuddy.ecdict import BEYOND, Dictionary, freq_level
+
+
+def test_levels(dic):
+    assert dic.level('truth') == 0          # 中考词
+    assert dic.level('fortune') == 1        # 高考
+    assert dic.level('impatiently') == 2    # 四级
+    assert dic.level('universally') == 4    # 考研
+    assert dic.level('chaise') == BEYOND    # 没有词表标签、词频低
+    assert dic.level('okay') == 0           # 没有词表标签、但很常用
+    assert dic.level('aback') == 5          # 无标签、词频 11826 → 5 档
+    assert dic.level('universal') == 0      # 无标签、词频 900 → 基础
+    assert dic.level('zzzz') == BEYOND
+```
+
+替换为：
+
+```python
+from pathlib import Path
+
+import pytest
+from helpers import CEFRJ_CSV, write_legacy_db
+
+from readbuddy.ecdict import BEYOND, CEFRJ_URL, ZIPF_BANDS, Dictionary, fetch_cefrj, freq_level, load_cefrj, zipf_level
+
+
+def test_levels_without_cefrj(dic):
+    """没有 CEFR-J 词表（data/cefrj.csv）：考试标签和 wordfreq 词频档取较低，不报错。"""
+    assert dic.cefrj == {}
+    assert dic.level('truth') == 0          # 中考词
+    assert dic.level('fortune') == 1        # 高考
+    assert dic.level('impatiently') == 2    # 四级（词频档是 GRE，取较低）
+    assert dic.level('universally') == 4    # 考研
+    assert dic.level('cute') == 2           # 标签是雅思，但很常用（Zipf 4.65 → 四级）
+    assert dic.level('excited') == 2        # 没有标签：按 wordfreq（Zipf 4.74），不再按 ECDICT 的词频名次
+    assert dic.level('chaise') == 6         # 没有标签，Zipf 2.64 → GRE
+    assert dic.level('zzzz') == BEYOND      # 都查不到 → 超纲
+
+
+def test_zipf_bands():
+    assert ZIPF_BANDS == [(4.5, 2), (4.0, 3), (3.5, 4), (3.0, 5), (2.5, 6)]
+    assert [zipf_level(w) for w in ('the', 'texted', 'shelling', 'chaise', 'zzzz')] == [2, 5, 5, 6, BEYOND]
+
+
+def test_levels_with_cefrj(dic_path, tmp_path):
+    cj = tmp_path / 'cj.csv'
+    cj.write_text(CEFRJ_CSV, encoding='utf-8')
+    d = Dictionary(dic_path, cj)
+    try:
+        assert d.cefrj['ok'] == d.cefrj['okay'] == 0 and 'bogus' not in d.cefrj     # 异体各算一个；C1 不认
+        assert d.cefrj['shell'] == 1                                                # 几个词性取最低的一档
+        assert d.level('cute') == 0 and d.level('excited') == 0                     # A1：比考试标签、词频都低
+        assert d.level('impatiently') == 2                                          # B2（六级），考试标签四级更低
+        assert d.level('truth') == 0                                                # A2（高考），考试标签中考更低
+        assert d.level('comes') == 0                # CEFR-J 只按原词查（comes 查不到）；没有标签，借原形 come 的
+        assert d.level('shelling', 'NOUN') == 5     # 名词化的 -ing：不借 shell 的 CEFR-J 和标签，按词频（Zipf 3.18）
+        assert d.level('chaise') == 6               # CEFR-J 查不到：考试标签和词频
+    finally:
+        d.close()
+
+
+def test_cefrj_file_next_to_db_and_broken_file(dic_path):
+    (dic_path.parent / 'cefrj.csv').write_text(CEFRJ_CSV, encoding='utf-8')
+    d = Dictionary(dic_path)                                    # 默认读词库同目录的 cefrj.csv
+    assert d.level('cute') == 0
+    d.close()
+    (dic_path.parent / 'cefrj.csv').write_bytes(b'\xff\xfe\x00garbage')
+    d = Dictionary(dic_path)                                    # 读不了：不用 CEFR-J，不报错
+    assert d.cefrj == {} and d.level('cute') == 2
+    d.close()
+
+
+def test_inflection_base_and_lemma(dic):
+    assert dic.inflection_base('comes') == 'come' and dic.lemma('comes') == 'come'     # 三单
+    assert dic.inflection_base('rang') == 'ring' and dic.level('rang') == 0            # 过去式：借 ring 的标签
+    assert dic.inflection_base('getting', 'AUX') == 'get'                              # -ing 当动词用才算变形
+    assert dic.inflection_base('getting') is None and dic.inflection_base('getting', 'NOUN') is None
+    assert dic.inflection_base('shelling', 'NOUN') is None and dic.lemma('shelling', 'NOUN') == 'shelling'
+    assert dic.inflection_base('longing', 'NOUN') is None and dic.level('longing', 'NOUN') == 3   # 自己的标签：六级
+    assert dic.inflection_base('excited', 'ADJ') is None and dic.lemma('excited') == 'excited'   # 原形就是自己
+    assert dic.inflection_base('truth') is None and dic.lemma('Truth') == 'truth'
+    assert dic.lemma('zzzz') == 'zzzz'
+```
+
+**tests/test_ecdict.py 修改 2/2**：把
+
+```python
+def test_level_fallback_oxford_collins(dic):
+    assert dic.level('cannot') == 0          # 没标签、没名次，牛津 3000 → 基础
+    assert dic.level('a.m.') == 0            # 柯林斯 2 星 → 基础
+    assert dic.level('perchance') == 4       # 柯林斯 1 星 → 考研
+    assert dic.level('hastily') == BEYOND    # 都没有 → 超纲
+    assert dic.level('chaise') == BEYOND     # 有名次的照旧按名次分档（名次 40000）
+    assert dic.entry('can').oxford == 1 and dic.entry('can').collins == 2
+
+
+def test_legacy_db_uses_old_rules(tmp_path):
+    d = Dictionary(write_legacy_db(tmp_path / 'old.db'))
+    try:
+        assert d.legacy
+        assert d.level('cannot') == BEYOND and d.level('truth') == 0     # 不报错，没名次的照旧算超纲
+        assert d.entry('can').collins == 0
+    finally:
+        d.close()
+```
+
+替换为：
+
+```python
+def test_oxford_collins_not_used_for_levels(dic):
+    assert dic.entry('can').oxford == 1 and dic.entry('can').collins == 2      # 两列照样读
+    assert dic.level('cannot') == 2          # 没标签：按词频（Zipf 5.11 → 四级），不再因为牛津 3000 算基础
+    assert dic.level('hastily') == 5         # 没标签：Zipf 3.30 → 雅思/托福
+
+
+def test_legacy_db_still_levels(tmp_path):
+    d = Dictionary(write_legacy_db(tmp_path / 'old.db'))
+    try:
+        assert d.legacy
+        assert d.level('cannot') == 2 and d.level('truth') == 0          # 旧库照样定级（定级不用 oxford、collins）
+        assert d.entry('can').collins == 0
+    finally:
+        d.close()
+
+
+def test_load_cefrj(tmp_path):
+    p = tmp_path / 'c.csv'
+    p.write_text('\ufeff' + CEFRJ_CSV + 'broken line without columns\n,noun,A1,,,\n', encoding='utf-8')
+    cj = load_cefrj(p)
+    assert cj['come'] == 0 and cj['impatiently'] == 3 and cj['shell'] == 1 and '' not in cj and 'bogus' not in cj
+
+
+def test_fetch_cefrj(tmp_path, monkeypatch, capsys):
+    import urllib.error
+
+    import readbuddy.ecdict as ecdict
+    urls = []
+
+    def fake(url, path):
+        urls.append(url)
+        Path(path).write_text(CEFRJ_CSV, encoding='utf-8')
+    monkeypatch.setattr(ecdict.urllib.request, 'urlretrieve', fake)
+    p = fetch_cefrj(tmp_path / 'd')
+    assert p == tmp_path / 'd' / 'cefrj.csv' and load_cefrj(p)['cute'] == 0 and urls == [CEFRJ_URL]
+    assert CEFRJ_URL.endswith('olp-en-cefrj/master/cefrj-vocabulary-profile-1.5.csv')
+    fetch_cefrj(tmp_path / 'd')                                     # 已下载：跳过
+    assert len(urls) == 1 and 'CEFR-J 词表' in capsys.readouterr().err
+
+    def boom(url, path):
+        raise urllib.error.URLError('no route')
+    monkeypatch.setattr(ecdict.urllib.request, 'urlretrieve', boom)
+    with pytest.raises(RuntimeError, match='下载 CEFR-J 词表失败'):
+        fetch_cefrj(tmp_path / 'e')
+    monkeypatch.setattr(ecdict.urllib.request, 'urlretrieve', lambda url, path: Path(path).write_text('<html>', 'utf-8'))
+    with pytest.raises(RuntimeError, match='没有词条'):
+        fetch_cefrj(tmp_path / 'e')                                 # 下载到的不是词表（网页等）：不留文件
+    assert not list((tmp_path / 'e').iterdir())
+```
+
+`tests/test_translate.py` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/test_translate.py 修改 1/1**：把
+
+```python
+    assert n.start == EN1.index('universally') and n.level == 4 and n.lemma == 'universally'
+```
+
+替换为：
+
+```python
+    assert n.start == EN1.index('universally') and n.level == 4 and n.lemma == 'universally'
+
+
+def test_make_note_lemmatizes_inflections_before_leveling(dic):
+    en = 'Nadya comes in. The shelling began, so we rang them, excited.'
+    tokpos = [(en.index(w), u) for w, u in (('comes', 'AUX'), ('shelling', 'NOUN'), ('rang', 'NOUN'), ('excited', 'ADJ'))]
+    p = para('c1-p1', en, tokpos=tokpos)
+    note = lambda w: make_note(p, NoteOut(text=w, lemma=w, kind='word', gloss='义'), [], dic)   # noqa: E731
+    assert note('comes') is None and note('rang') is None        # spaCy 没还原的变形：按原形 come、ring（基础）定级，不出词条
+    n = note('shelling')
+    assert (n.lemma, n.level) == ('shelling', 5)                 # 名词化的 -ing：不借 shell 的标签，按词频
+    assert note('excited').level == 2                            # 没有标签（测试词库没有 CEFR-J）：按词频，四级
+    assert [k for _, k, _ in candidate_words(p, dic)] == ['shelling', 'excited']
+```
+
+`tests/test_cli.py` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/test_cli.py 修改 1/1**：把
+
+```python
+def test_translate_without_phrase_list_hints(env, monkeypatch, capsys):
+```
+
+替换为：
+
+```python
+def test_cefrj_hint_and_fetch_dict(env, monkeypatch, capsys):
+    from helpers import CEFRJ_CSV
+    tmp_path, epub = env
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    assert '没有 CEFR-J 词表' in capsys.readouterr().err                   # 没有也照样能跑，只提示
+    (tmp_path / 'data' / 'cefrj.csv').write_text(CEFRJ_CSV, encoding='utf-8')
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    assert 'CEFR-J' not in capsys.readouterr().err
+    calls = []
+    for name in ('fetch', 'fetch_list', 'fetch_cefrj'):
+        monkeypatch.setattr(cli, name, lambda d, name=name: calls.append(name))
+    assert cli.main(['fetch-dict']) == 0 and calls == ['fetch', 'fetch_list', 'fetch_cefrj']
+
+
+def test_translate_without_phrase_list_hints(env, monkeypatch, capsys):
+```
+
+`tests/test_web_api.py` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/test_web_api.py 修改 1/1**：把
+
+```python
+    assert s['dict'] == {'ecdict': True, 'legacy': False, 'needs_rebuild': False, 'phrase_list': False} and s['rebuild']['state'] == 'idle'
+```
+
+替换为：
+
+```python
+    assert s['dict'] == {'ecdict': True, 'legacy': False, 'needs_rebuild': False, 'phrase_list': False,
+                         'cefrj': False} and s['rebuild']['state'] == 'idle'
+```
+
+`tests/test_web_jobs.py` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/test_web_jobs.py 修改 1/1**：把
+
+```python
+    assert env.q.submit_rebuild_dict() and not env.q.submit_rebuild_dict()
+    assert env.q.dict_status['state'] == 'queued'
+    env.q.run_pending()
+    assert calls == ['ecdict', 'phrases'] and env.q.dict_status['state'] == 'done'
+```
+
+替换为：
+
+```python
+    monkeypatch.setattr(jobs, 'fetch_cefrj', lambda d: calls.append('cefrj'))
+    assert env.q.submit_rebuild_dict() and not env.q.submit_rebuild_dict()
+    assert env.q.dict_status['state'] == 'queued'
+    env.q.run_pending()
+    assert calls == ['ecdict', 'phrases', 'cefrj'] and env.q.dict_status['state'] == 'done'
+```
+
+`tests/test_web_pages.py` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/test_web_pages.py 修改 1/1**：把
+
+```python
+    assert 'claude-sonnet-5-5' in html and 'api.anthropic.com' in html and '测试连接' in html and '重建词库' in html
+```
+
+替换为：
+
+```python
+    assert 'claude-sonnet-5-5' in html and 'api.anthropic.com' in html and '测试连接' in html and '重建词库' in html
+    assert '<dt>CEFR-J 词表</dt><dd>没有（单词等级只按考试标签和词频定）</dd>' in html
+```
+
+- [ ] **Step 3: 跑测试，确认失败**
+
+Run: `./dev pytest -q tests/test_ecdict.py tests/test_translate.py tests/test_cli.py tests/test_web_api.py tests/test_web_jobs.py tests/test_web_pages.py 2>&1 | tail -8`
+Expected: 收集阶段报错 `ImportError: cannot import name 'CEFRJ_URL' from 'readbuddy.ecdict'`（`1 error during collection`）。去掉 `tests/test_ecdict.py` 再跑，`test_translate`、`test_cli`、`test_web_*` 里新加和改过的用例各自失败。
+
+- [ ] **Step 4: 改 `ecdict.py`（CEFR-J、wordfreq、变形、新的定级）**
+
+`src/readbuddy/ecdict.py` 共 7 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**src/readbuddy/ecdict.py 修改 1/7**：把
+
+```python
+"""ECDICT 词库（MIT，https://github.com/skywind3000/ECDICT）：下载 CSV → 建 SQLite → 查等级、音标、短释义、原形。"""
+from __future__ import annotations
+
+import csv
+```
+
+替换为：
+
+```python
+"""ECDICT 词库（MIT，https://github.com/skywind3000/ECDICT）：下载 CSV → 建 SQLite → 查等级、音标、短释义、原形。
+
+单词等级（docs/adr/0001-cefrj-first-word-levels.md）：考试标签、CEFR-J 词表、wordfreq 词频档取较低的一档。
+"""
+from __future__ import annotations
+
+import csv
+import functools
+```
+
+**src/readbuddy/ecdict.py 修改 2/7**：把
+
+```python
+LEVEL_TAGS = {'zk': 0, 'gk': 1, 'cet4': 2, 'cet6': 3, 'ky': 4, 'toefl': 5, 'ielts': 5, 'gre': 6}
+LEVEL_NAMES = {0: '基础', 1: '高考', 2: '四级', 3: '六级', 4: '考研', 5: '雅思/托福', 6: 'GRE', 7: '超纲'}
+BEYOND = 7
+# 无考试标签的词按词频（frq/bnc 取较小的非零排名）定级：(排名上限, 等级)，超出最后一档 → 超纲
+FREQ_BANDS = [(3000, 0), (6000, 3), (10000, 4), (15000, 5), (25000, 6)]
+# 既没有考试标签、也没有词频名次的词（cannot、a.m.）：牛津 3000 或柯林斯 ≥2 星算基础，柯林斯 1 星算考研
+COLLINS_BASIC = 2
+COLLINS_ONE_LEVEL = 4
+```
+
+替换为：
+
+```python
+# CEFR-J Wordlist v1.5（东京外国语大学投野研究室，注明出处可免费用）：A1~B2 约 7800 词
+CEFRJ_URL = ('https://raw.githubusercontent.com/openlanguageprofiles/olp-en-cefrj/master/'
+             'cefrj-vocabulary-profile-1.5.csv')
+CEFRJ_FILE = 'cefrj.csv'       # 放在词库同一个目录（data/）
+LEVEL_TAGS = {'zk': 0, 'gk': 1, 'cet4': 2, 'cet6': 3, 'ky': 4, 'toefl': 5, 'ielts': 5, 'gre': 6}
+LEVEL_NAMES = {0: '基础', 1: '高考', 2: '四级', 3: '六级', 4: '考研', 5: '雅思/托福', 6: 'GRE', 7: '超纲'}
+BEYOND = 7
+CEFR_LEVELS = {'A1': 0, 'A2': 1, 'B1': 2, 'B2': 3}     # CEFR-J 档 → 等级
+# CEFR-J 查不到的词按 wordfreq 的 Zipf 词频分档：(Zipf 下限, 等级)，低于最后一档（含查不到）→ 超纲
+ZIPF_BANDS = [(4.5, 2), (4.0, 3), (3.5, 4), (3.0, 5), (2.5, 6)]
+# PHRASE List 短语按名次定级：(名次上限, 等级)，超出最后一档 → 超纲（单词不再用 ECDICT 的词频名次）
+FREQ_BANDS = [(3000, 0), (6000, 3), (10000, 4), (15000, 5), (25000, 6)]
+# ECDICT exchange 的「1:」字段里算真正变形的类型：过去式、过去分词、三单、复数、比较级、最高级。
+# 现在分词（i）要看语境词性：当动词用才算（名词化的 longing、shelling 不算）
+INFLECTIONS = frozenset('pd3srt')
+VERB_POS = ('VERB', 'AUX')
+```
+
+**src/readbuddy/ecdict.py 修改 3/7**：把
+
+```python
+    """按词频名次分档（FREQ_BANDS）；名次 ≤0 或超出最后一档 → 超纲。单词和 PHRASE List 短语共用。"""
+```
+
+替换为：
+
+```python
+    """按名次分档（FREQ_BANDS）；名次 ≤0 或超出最后一档 → 超纲。只给 PHRASE List 短语用。"""
+```
+
+**src/readbuddy/ecdict.py 修改 4/7**：把
+
+```python
+                return level
+    return BEYOND
+```
+
+替换为：
+
+```python
+                return level
+    return BEYOND
+
+
+@functools.lru_cache(maxsize=65536)
+def zipf_level(word: str) -> int:
+    """wordfreq 的 Zipf 词频分档（ZIPF_BANDS）；低于最后一档或查不到 → 超纲。"""
+    from wordfreq import zipf_frequency        # 第一次查时才载入词频数据
+    z = zipf_frequency(word, 'en')
+    return next((level for low, level in ZIPF_BANDS if z >= low), BEYOND)
+
+
+def load_cefrj(path) -> dict[str, int]:
+    """读 CEFR-J 词表 CSV（列 headword、pos、CEFR）→ {小写词: 等级}。词头里用 / 分开的异体（adviser/advisor）各算一个；
+    同一个词有几个词性时取最低的一档。读不了、格式不对的行跳过。"""
+    out: dict[str, int] = {}
+    with open(path, encoding='utf-8-sig', newline='') as f:
+        for r in csv.DictReader(f):
+            level = CEFR_LEVELS.get((r.get('CEFR') or '').strip().upper())
+            if level is None:
+                continue
+            for w in (r.get('headword') or '').split('/'):
+                w = w.strip().lower()
+                if w:
+                    out[w] = min(level, out.get(w, level))
+    return out
+```
+
+**src/readbuddy/ecdict.py 修改 5/7**：把
+
+```python
+class Dictionary:
+    def __init__(self, db_path):
+        if not Path(db_path).exists():
+            raise FileNotFoundError(f'找不到词库 {db_path}，请先运行：python -m readbuddy fetch-dict')
+```
+
+替换为：
+
+```python
+def fetch_cefrj(data_dir) -> Path:
+    """下载 CEFR-J 词表（约 230 KB，已下载就跳过），返回 CSV 路径。"""
+    data_dir = Path(data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    path = data_dir / CEFRJ_FILE
+    if not path.exists():
+        print('下载 CEFR-J 词表（约 230 KB）…', file=sys.stderr)
+        part = path.with_suffix('.part')
+        try:
+            urllib.request.urlretrieve(CEFRJ_URL, part)
+            if not load_cefrj(part):
+                raise OSError('文件里没有词条')
+            os.replace(part, path)
+        except (OSError, ValueError, csv.Error) as e:   # 含 URLError / HTTPError / 磁盘写入错误 / 内容不对
+            try:
+                part.unlink()
+            except OSError:
+                pass
+            raise RuntimeError(f'下载 CEFR-J 词表失败：{e}。请检查网络后重试') from None
+    print(f'CEFR-J 词表：{len(load_cefrj(path))} 词 → {path}', file=sys.stderr)
+    return path
+
+
+class Dictionary:
+    def __init__(self, db_path, cefrj_path=None):
+        """cefrj_path 默认是词库同目录的 cefrj.csv；没有这个文件（或读不了）时不用 CEFR-J，只按考试标签和词频定级。"""
+        if not Path(db_path).exists():
+            raise FileNotFoundError(f'找不到词库 {db_path}，请先运行：python -m readbuddy fetch-dict')
+        cefrj_path = Path(db_path).with_name(CEFRJ_FILE) if cefrj_path is None else Path(cefrj_path)
+        try:
+            self.cefrj = load_cefrj(cefrj_path)
+        except (OSError, ValueError, csv.Error):
+            self.cefrj = {}
+```
+
+**src/readbuddy/ecdict.py 修改 6/7**：把
+
+```python
+        # v1.3 之前建的库没有 oxford、collins 两列：照旧规则定级（没名次 = 超纲），由命令行提示重建
+```
+
+替换为：
+
+```python
+        # v1.3 之前建的库没有 oxford、collins 两列：照样能用（定级不用这两列），由命令行提示重建
+```
+
+**src/readbuddy/ecdict.py 修改 7/7**：把
+
+```python
+    def level(self, key: str) -> int:
+        e = self.entry(key)
+        if e is None:
+            return BEYOND
+        lv = [LEVEL_TAGS[t] for t in e.tags if t in LEVEL_TAGS]
+        if lv:
+            return min(lv)
+        ranks = [r for r in (e.frq, e.bnc) if r > 0]
+        if ranks:
+            return freq_level(min(ranks))
+        if e.oxford or e.collins >= COLLINS_BASIC:
+            return 0
+        return COLLINS_ONE_LEVEL if e.collins == 1 else BEYOND
+```
+
+替换为：
+
+```python
+    def inflection_base(self, key: str, upos: str = '') -> str | None:
+        """key 是另一个词的真正变形（时态、复数、比较级、分词）时返回那个原形，否则 None。依据 ECDICT 的 exchange：
+        「0:」是原形，「1:」是变形类型；只是现在分词（i）时还要看语境词性 upos，当动词用才算变形，
+        名词化的 -ing 词（the shelling）不算。原形就是自己（excited）或词库里没有原形的，返回 None。"""
+        e = self.entry(key)
+        if e is None:
+            return None
+        fields = dict(part.split(':', 1) for part in e.exchange.split('/') if ':' in part)
+        base, kinds = fields.get('0', '').lower(), set(fields.get('1', ''))
+        if not base or base == key.lower() or self.entry(base) is None:
+            return None
+        return base if kinds & INFLECTIONS or ('i' in kinds and upos in VERB_POS) else None
+
+    def lemma(self, key: str, upos: str = '') -> str:
+        """词条用的原形：真正的变形（comes、rang、landmarks）换成有释义的原形，其他照旧。"""
+        base = self.inflection_base(key, upos)
+        be = self.entry(base) if base else None
+        return base if be is not None and be.translation else key.lower()
+
+    def exam_level(self, key: str) -> int | None:
+        """词条本身的考试标签里最低的一档；没有标签返回 None。"""
+        e = self.entry(key)
+        levels = [LEVEL_TAGS[t] for t in e.tags if t in LEVEL_TAGS] if e is not None else []
+        return min(levels) if levels else None
+
+    def level(self, key: str, upos: str = '') -> int:
+        """单词等级：各来源取较低的一档（docs/adr/0001-cefrj-first-word-levels.md）。
+        - 考试标签：词条本身没有时，借原形的，但只限真正的变形（见 inflection_base，-ing 词要看语境词性 upos）；
+        - CEFR-J 能查到（只按原词查，不借原形）：CEFR-J 档和考试标签取较低；
+        - CEFR-J 查不到：考试标签和 wordfreq 词频档取较低；都没有 → 超纲。"""
+        k = key.lower()
+        exam = self.exam_level(k)
+        if exam is None:
+            base = self.inflection_base(k, upos)
+            exam = self.exam_level(base) if base else None
+        other = self.cefrj.get(k)
+        if other is None:
+            other = zipf_level(k)
+        return other if exam is None else min(exam, other)
+```
+
+- [ ] **Step 5: 改 `translate.py`（按语境词性定级；AI 补充的单词先还原原形）**
+
+`src/readbuddy/translate.py` 共 3 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**src/readbuddy/translate.py 修改 1/3**：把
+
+```python
+    """（原文形式, 词典词头, 等级）：四级及以上、按词头去重、避开专名。"""
+    lem = dict(p.lem)
+```
+
+替换为：
+
+```python
+    """（原文形式, 词典词头, 等级）：四级及以上、按词头去重、避开专名。"""
+    lem, tokpos = dict(p.lem), dict(p.tokpos)
+```
+
+**src/readbuddy/translate.py 修改 2/3**：把
+
+```python
+        lv = dic.level(key)
+```
+
+替换为：
+
+```python
+        lv = dic.level(key, tokpos.get(s, ''))
+```
+
+**src/readbuddy/translate.py 修改 3/3**：把
+
+```python
+        level = dic.level(key)
+        if level < MIN_NOTE_LEVEL:
+            return None
+        lemma = key
+```
+
+替换为：
+
+```python
+        upos = dict(p.tokpos).get(s, '')
+        lemma = dic.lemma(key, upos)       # spaCy 没还原的变形（comes、rang）先换成原形，再定级
+        level = dic.level(lemma, upos)
+        if level < MIN_NOTE_LEVEL:
+            return None
+```
+
+- [ ] **Step 6: 入口：fetch-dict / 重建词库下载 CEFR-J，命令行提示，设置页显示**
+
+`src/readbuddy/cli.py` 共 4 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**src/readbuddy/cli.py 修改 1/4**：把
+
+```python
+from .ecdict import Dictionary, fetch
+```
+
+替换为：
+
+```python
+from .ecdict import Dictionary, fetch, fetch_cefrj
+```
+
+**src/readbuddy/cli.py 修改 2/4**：把
+
+```python
+        print('提示：词库是旧版（缺牛津 3000 和柯林斯星级），cannot 这类没有词频名次的词会被当成超纲；'
+              '运行 python -m readbuddy fetch-dict 重建（已下载的文件不会重新下载）', file=sys.stderr)
+```
+
+替换为：
+
+```python
+        print('提示：词库是旧版（缺牛津 3000 和柯林斯星级）；'
+              '运行 python -m readbuddy fetch-dict 重建（已下载的文件不会重新下载）', file=sys.stderr)
+    if not dic.cefrj:
+        print(f'提示：没有 CEFR-J 词表 {data / "cefrj.csv"}，单词等级只按考试标签和词频定（cute、excited 这类常用词会偏高）；'
+              f'运行 python -m readbuddy fetch-dict 可以补上', file=sys.stderr)
+```
+
+**src/readbuddy/cli.py 修改 3/4**：把
+
+```python
+    sub.add_parser('fetch-dict', help='下载 ECDICT 和 PHRASE List 并建词库（只需一次）')
+```
+
+替换为：
+
+```python
+    sub.add_parser('fetch-dict', help='下载 ECDICT、PHRASE List 和 CEFR-J 词表并建词库（只需一次）')
+```
+
+**src/readbuddy/cli.py 修改 4/4**：把
+
+```python
+            fetch_list(data)
+```
+
+替换为：
+
+```python
+            fetch_list(data)
+            fetch_cefrj(data)
+```
+
+`src/readbuddy/web/jobs.py` 共 2 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**src/readbuddy/web/jobs.py 修改 1/2**：把
+
+```python
+from ..ecdict import Dictionary, fetch
+```
+
+替换为：
+
+```python
+from ..ecdict import Dictionary, fetch, fetch_cefrj
+```
+
+**src/readbuddy/web/jobs.py 修改 2/2**：把
+
+```python
+            fetch_list(self.data)
+```
+
+替换为：
+
+```python
+            fetch_list(self.data)
+            fetch_cefrj(self.data)
+```
+
+`src/readbuddy/web/app.py` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**src/readbuddy/web/app.py 修改 1/1**：把
+
+```python
+                        'phrase_list': (data / 'phrase-list.tsv').exists()},
+```
+
+替换为：
+
+```python
+                        'phrase_list': (data / 'phrase-list.tsv').exists(), 'cefrj': (data / 'cefrj.csv').exists()},
+```
+
+`src/readbuddy/web/pages.py` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**src/readbuddy/web/pages.py 修改 1/1**：把
+
+```python
+            f'<dt>短语表</dt><dd>{"有" if d["phrase_list"] else "没有"}</dd></dl>'
+            '<p class="hint">重建会下载 ECDICT（约 63 MB）和 PHRASE List（已下载的不会重新下载），排在翻译任务后面做。</p>'
+```
+
+替换为：
+
+```python
+            f'<dt>短语表</dt><dd>{"有" if d["phrase_list"] else "没有"}</dd>'
+            f'<dt>CEFR-J 词表</dt><dd>{"有" if d.get("cefrj") else "没有（单词等级只按考试标签和词频定）"}</dd></dl>'
+            '<p class="hint">重建会下载 ECDICT（约 63 MB）、PHRASE List 和 CEFR-J 词表（已下载的不会重新下载），'
+            '排在翻译任务后面做。</p>'
+```
+
+- [ ] **Step 7: 更新 README（升级说明、数据来源）**
+
+`README.md` 共 2 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**README.md 修改 1/2**：把
+
+````markdown
+./dev python -m readbuddy fetch-dict         # 下载 ECDICT 词库（约 63 MB，只需一次）
+./dev python -m readbuddy ping               # 测试大模型连接
+```
+
+从 v1.3 之前的版本升级后，要重新运行一次 `./dev python -m readbuddy fetch-dict`：v1.3 的词库多了牛津 3000 和柯林斯星级两列（oxford、collins），旧词库能用，但没有名次的常见词（如 cannot）会被当成超纲。已下载的文件不会重新下载。
+````
+
+替换为：
+
+````markdown
+./dev python -m readbuddy fetch-dict         # 下载 ECDICT 词库（约 63 MB）、短语表和 CEFR-J 词表，只需一次
+./dev python -m readbuddy ping               # 测试大模型连接
+```
+
+从 v1.3 之前的版本升级后，要重新运行一次 `./dev python -m readbuddy fetch-dict`：v1.3 的词库多了牛津 3000 和柯林斯星级两列（oxford、collins）。已下载的文件不会重新下载。
+
+单词等级改成「考试标签、CEFR-J、wordfreq 词频取较低的一档」（理由见 `docs/adr/0001-cefrj-first-word-levels.md`）之后：先重建开发镜像（`docker compose -f compose.dev.yml build`，新增依赖 wordfreq），再运行一次 `fetch-dict`（或在网页「设置」里点「重建词库」）下载 CEFR-J 词表。没有这个词表也能用，只是 cute、excited 这类常用词的等级会偏高。已经翻好的书不用重新翻译：以后每次重新生成阅读页（补翻、补做长难句）都会按新规则重算全书单词的等级，不花钱。
+````
+
+**README.md 修改 2/2**：把
+
+```markdown
+设计文档：`docs/superpowers/specs/2026-12-20-readbuddy-design.md`。
+```
+
+替换为：
+
+```markdown
+设计文档：`docs/superpowers/specs/2026-12-20-readbuddy-design.md`。
+
+## 数据来源
+
+- 词典：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）。
+- 单词等级用到 CEFR-J 词表（`data/cefrj.csv`，由 `fetch-dict` 从 [olp-en-cefrj](https://github.com/openlanguageprofiles/olp-en-cefrj) 下载）：The CEFR-J Wordlist Version 1.5. Compiled by Yukio Tono, Tokyo University of Foreign Studies.
+- 词频分档用 [wordfreq](https://github.com/rspeer/wordfreq)，它的数据按 CC BY-SA 4.0 授权。
+```
+
+- [ ] **Step 8: 跑测试，确认通过**
+
+Run: `./dev pytest -q tests/test_ecdict.py tests/test_translate.py tests/test_cli.py tests/test_web_api.py tests/test_web_jobs.py tests/test_web_pages.py 2>&1 | tail -1`
+Expected: `165 passed`
+
+Run: `./dev pytest -q 2>&1 | tail -1`
+Expected: `391 passed`
+
+- [ ] **Step 9: 提交**
+
+```bash
+git add pyproject.toml docker/Dockerfile.dev src/readbuddy/ecdict.py src/readbuddy/translate.py src/readbuddy/cli.py \
+  src/readbuddy/web/jobs.py src/readbuddy/web/app.py src/readbuddy/web/pages.py README.md tests/helpers.py \
+  tests/test_ecdict.py tests/test_translate.py tests/test_cli.py tests/test_web_api.py tests/test_web_jobs.py \
+  tests/test_web_pages.py
+git commit -m "fix: 单词等级改为考试标签、CEFR-J、wordfreq 取较低（ADR 0001）；变形先还原原形
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task 3: 重新生成阅读页时自动重算单词等级（enrich.relevel）
+
+**Files:**
+- Modify: `src/readbuddy/enrich.py`
+- Test: `tests/test_enrich.py`、`tests/test_pipeline.py`（追加）
+
+**Interfaces:**
+- Consumes: `Dictionary.lemma / level / entry`（Task 2）；`translate.MIN_NOTE_LEVEL`（函数内导入，避免循环导入）；`Note`、`Part`、`Para.tokpos`。
+- Produces: `enrich.relevel(book, dic) -> None`：非熟词僻义的单词词条和短语子条目，词头在词库里的，按语境词性换成原形、重算等级；整条（连子条目）低于 `MIN_NOTE_LEVEL` 的词条清掉重点表达（`key`、`usage`、例句）；熟词僻义、短语本身的等级、词库里没有的词头都不动。`finalize(book, dic)` 开头先调 `relevel`，所以 `pipeline.run`（翻译、补翻）和之后的 `run_long`（补做长难句，Task 9）每次重新生成阅读页都会重算，不调用大模型。
+
+- [ ] **Step 1: 写失败的测试**
+
+`tests/test_enrich.py` 共 2 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/test_enrich.py 修改 1/2**：把
+
+```python
+from readbuddy.enrich import finalize
+from readbuddy.model import Book, Chapter, Para
+```
+
+替换为：
+
+```python
+from readbuddy.enrich import finalize, relevel
+from readbuddy.model import Book, Chapter, Note, Para, Part
+```
+
+**tests/test_enrich.py 修改 2/2**：把
+
+```python
+    assert p.wpos == []
+```
+
+替换为：
+
+```python
+    assert p.wpos == []
+
+
+def test_relevel_words_and_parts(dic):
+    en = 'Nadya comes in. The shelling began, so we took possession of it, longing for peace.'
+    at = en.index
+    notes = [
+        Note(text='comes', start=at('comes'), lemma='comes', kind='word', level=7, gloss='来', key=True, usage='u',
+             example_en='e', example_zh='例'),                                        # 旧数据：变形当成超纲
+        Note(text='shelling', start=at('shelling'), lemma='shelling', kind='word', level=6, gloss='炮击'),
+        Note(text='took possession of', start=at('took'), lemma='take possession of', kind='phrase', level=4, gloss='占有',
+             parts=[Part(text='possession', start=at('possession'), lemma='possession', level=6, gloss='拥有')]),
+        Note(text='longing', start=at('longing'), lemma='longing', kind='word', level=6, gloss='渴望', rare=True),
+        Note(text='Nadya', start=0, lemma='nadya', kind='word', level=7, gloss='娜佳'),       # 词库里没有：不动
+    ]
+    p = Para(id='c1-p1', en=en, sents=[(0, len(en))], notes=notes,
+             tokpos=[(at('comes'), 'AUX'), (at('shelling'), 'NOUN'), (at('longing'), 'NOUN')])
+    relevel(Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[p])]), dic)
+    comes, shelling, phrase, longing, nadya = p.notes
+    assert (comes.lemma, comes.level, comes.key, comes.usage) == ('come', 0, False, '')   # 换成原形；低于四级不再算重点
+    assert (shelling.lemma, shelling.level) == ('shelling', 5)                          # 名词化的 -ing：按词频
+    assert (phrase.level, phrase.parts[0].level) == (4, 2)                              # 短语不动，子条目重算
+    assert (longing.level, longing.rare) == (6, True)                                   # 熟词僻义不动
+    assert (nadya.lemma, nadya.level) == ('nadya', 7)
+
+
+def test_finalize_relevels(dic):
+    en = 'The shelling began.'
+    p = Para(id='c1-p1', en=en, notes=[Note(text='shelling', start=4, lemma='shelling', kind='word', level=6, gloss='炮击')])
+    finalize(Book(title='T', chapters=[Chapter(id='c1', title='I', paras=[p])]), dic)
+    assert p.notes[0].level == 5
+```
+
+`tests/test_pipeline.py` 共 1 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**tests/test_pipeline.py 修改 1/1**：把
+
+```python
+    assert f'class="shelf" href="{SHELF_HREF}" hidden' in (site / 'c1.html').read_text('utf-8')
+```
+
+替换为：
+
+```python
+    assert f'class="shelf" href="{SHELF_HREF}" hidden' in (site / 'c1.html').read_text('utf-8')
+
+
+def test_regenerating_site_relevels_stored_words(setup):
+    _run(setup, ['c1'], FakeLLM(responder))
+    bj = setup[0] / 'bk' / 'book.json'
+    book = Book.load(bj)
+    note = book.chapters[0].paras[0].notes[0]
+    assert (note.lemma, note.level) == ('universally', 4)
+    note.level = 7                                                   # 按旧规则定的等级
+    book.save(bj)
+    llm = FakeLLM(responder)
+    _run(setup, ['c2'], llm)                                         # 补翻别的章：全书单词按现在的规则重算
+    assert Book.load(bj).chapters[0].paras[0].notes[0].level == 4
+    assert all(c[2] != 'BatchOut' or '[c1-' not in c[1] for c in llm.calls)     # c1 没有重翻
+    assert '"lv": 4' in (setup[0] / 'bk' / 'site' / 'c1.html').read_text('utf-8')
+```
+
+- [ ] **Step 2: 跑测试，确认失败**
+
+Run: `./dev pytest -q tests/test_enrich.py tests/test_pipeline.py 2>&1 | tail -3`
+Expected: 收集阶段报错 `ImportError: cannot import name 'relevel' from 'readbuddy.enrich'`。单独跑 `tests/test_pipeline.py`：`test_regenerating_site_relevels_stored_words` 失败（`assert 7 == 4`，等级没有重算），其余 15 个通过。
+
+- [ ] **Step 3: 改 `enrich.py`**
+
+`src/readbuddy/enrich.py` 共 2 处修改（逐字替换，旧文本在原文件里都只出现一次）：
+
+**src/readbuddy/enrich.py 修改 1/2**：把
+
+```python
+"""④ 把正文每个单词解析成词典词头，并收集本书小词典（网页点词查义用）。"""
+```
+
+替换为：
+
+```python
+"""④ 按现在的规则重算单词等级，把正文每个单词解析成词典词头，并收集本书小词典（网页点词查义用）。"""
+```
+
+**src/readbuddy/enrich.py 修改 2/2**：把
+
+```python
+def finalize(book: Book, dic: Dictionary) -> None:
+    """写入 p.lem（词头）、p.wpos（词性能让弹窗换一行释义打头的词）和 book.dictionary（每词最多 4 行释义）。"""
+```
+
+替换为：
+
+```python
+def relevel(book: Book, dic: Dictionary) -> None:
+    """按现在的规则（Dictionary.level）重算全书单词词条和短语子条目的等级，不调用大模型。
+    每次重新生成阅读页都会调用（翻译、补翻、补做长难句），已经翻好的书不用重翻就能用上新规则。
+    - spaCy 没还原的变形（comes、rang）顺手换成原形（Dictionary.lemma），语境词性取 p.tokpos；
+    - 熟词僻义（等级是 AI 按语境给的）和短语本身的等级不动；词头不在词库里的（换过词库）不动；
+    - 重算后整条（连子条目）低于 MIN_NOTE_LEVEL 的词条不再算重点表达（和 unify_phrase_levels 同一条规则）。"""
+    from .translate import MIN_NOTE_LEVEL      # translate 也引用本模块的上游，放函数内避免循环导入
+    for ch in book.chapters:
+        for p in ch.paras:
+            if p.kind != 'text' or not p.notes:
+                continue
+            tokpos = dict(p.tokpos)
+            for n in p.notes:
+                words = [n] if n.kind == 'word' and not n.rare else []
+                for x in words + list(n.parts):
+                    if dic.entry(x.lemma) is None:
+                        continue
+                    upos = tokpos.get(x.start, '')
+                    x.lemma = dic.lemma(x.lemma, upos)
+                    x.level = dic.level(x.lemma, upos)
+                if not n.rare and n.max_level() < MIN_NOTE_LEVEL:
+                    n.key, n.usage, n.example_en, n.example_zh = False, '', '', ''
+
+
+def finalize(book: Book, dic: Dictionary) -> None:
+    """先按现在的规则重算单词等级（relevel），再写入 p.lem（词头）、p.wpos（词性能让弹窗换一行释义打头的词）
+    和 book.dictionary（每词最多 4 行释义）。"""
+    relevel(book, dic)
+```
+
+- [ ] **Step 4: 跑测试，确认通过**
+
+Run: `./dev pytest -q tests/test_enrich.py tests/test_pipeline.py 2>&1 | tail -1`
+Expected: `22 passed`
+
+Run: `./dev pytest -q 2>&1 | tail -1`
+Expected: `394 passed`
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add src/readbuddy/enrich.py tests/test_enrich.py tests/test_pipeline.py
+git commit -m "feat: 重新生成阅读页时按现在的规则重算全书单词等级
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+### Task 4: 数据模型 + 程序初筛（sentences.py）
 
 **Files:**
 - Modify: `src/readbuddy/model.py`（`LongCand`、`Chunk`、`Layer`、`Analysis`；`Para.analyses`、`Para.lscand`；`Chapter.long`）
@@ -93,8 +1336,9 @@ README.md             # 改：Jev 配置、long 命令、--no-long、网页的�
 
 **Interfaces:**
 - Consumes: `model.WORD_RE`；`nlp.get_nlp()`、`nlp.analyze(book, phrases=None)`（已有）。
-- Produces: `model.LongCand(sent: int, words: int, clauses: int, depth: int, subj: int, gap: int, coord: float, tags: list[str] = [])`；`model.Chunk(text: str, role: Literal['main','sub','mod','ins'])`；`model.Layer(en: str, zh: str)`；`model.Analysis(sent: int, level: int, tags: list[str] = [], words: int, chunks: list[Chunk], trunk_en: str, trunk_zh: str, layers: list[Layer], point: str, how: str)`；`Para.analyses: list[Analysis] = []`（写进 book.json）；`Para.lscand: list[LongCand]`（`exclude=True`，`nlp.analyze` 填）；`Chapter.long: bool = False`。
-- Produces: `sentences` 的标签常量 `CONCESSIVE='让步倒装'`、`NEG_INV='否定倒装'`、`SUBJ_INV='虚拟倒装'`、`CLEFT='强调句'`、`ABSOLUTE='独立主格'`、`PARTICIPLE='前置分词状语'`、`LONG_SUBJ='长主语'`、`INTERRUPT='插入语隔断'`、`NESTED='多层嵌套'`、`COMPARE='比较结构'`、`SO_THAT='so/such…that 结果状语'`，`TAGS`、`STRONG`、`MIN_WORDS=20`、`LONG_WORDS=40`、`FLAT_COORD=0.15`、`LONG_SUBJ_WORDS=8`；`features(sent: spacy.tokens.Span, k: int) -> LongCand`；`is_candidate(c: LongCand) -> bool`；`candidates(doc: spacy.tokens.Doc) -> list[LongCand]`（`sent` 是 `doc.sents` 的下标，和 `p.sents` 一致）。
+- Produces: `model.LongCand(sent: int, words: int, clauses: int, depth: int, subj: int, gap: int, coord: float, tags: list[str] = [])`；`model.Chunk(text: str, role: Literal['main','sub','mod','ins'])`；`model.Layer(en: str, zh: str, role: str = '')`；`model.Analysis(sent: int, level: int, tags: list[str] = [], words: int, chunks: list[Chunk], trunk_en: str, trunk_zh: str, layers: list[Layer], point: str, how: str)`；`Para.analyses: list[Analysis] = []`（写进 book.json）；`Para.lscand: list[LongCand]`（`exclude=True`，`nlp.analyze` 填）；`Chapter.long: bool = False`。
+- Produces: `sentences` 的标签常量 `CONCESSIVE='让步倒装'`、`NEG_INV='否定倒装'`、`SUBJ_INV='虚拟倒装'`、`CLEFT='强调句'`、`ABSOLUTE='独立主格'`、`PARTICIPLE='前置分词状语'`、`LONG_SUBJ='长主语'`、`INTERRUPT='插入语隔断'`、`NESTED='多层嵌套'`、`COMPARE='比较结构'`、`SO_THAT='so/such…that 结果状语'`，`TAGS`、`STRONG`、`NEG_OPENERS`、`ONLY_ADVERBIALS`、`MIN_WORDS=20`、`MID_WORDS=25`、`LONG_WORDS=40`、`FLAT_COORD=0.15`、`LONG_SUBJ_WORDS=8`；`features(sent: spacy.tokens.Span, k: int) -> LongCand`；`is_candidate(c: LongCand) -> bool`；`candidates(doc: spacy.tokens.Doc) -> list[LongCand]`（`sent` 是 `doc.sents` 的下标，和 `p.sents` 一致）。
+- 规格 v2.1 的两处初筛改动：否定倒装含 Only + 状语（*Only after the war ended did he return*，助动词不必紧跟状语，见取舍 13）；候选条件多一条「≥25 词且 ≥1 个从句」。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -151,6 +1395,9 @@ def feats(text: str) -> LongCand:
     (S.CONCESSIVE, PRIDE, 'Whatever you want is fine.'),
     (S.NEG_INV, 'Never had she seen such a crowd.', 'Hardly anyone came to the party.'),
     (S.NEG_INV, 'Not only did he lie, but he also stole.', 'Little children play in the park.'),
+    (S.NEG_INV, 'Only after the war ended did he return home.', 'Only after the war ended, he returned home.'),
+    (S.NEG_INV, 'Only when the guests had gone was she able to rest.', 'Only a few people came to the party.'),
+    (S.NEG_INV, 'Only then did I realise the truth.', 'Only then he smiled at her.'),
     (S.SUBJ_INV, 'Had I known the truth, I would have stayed.', 'Had you seen it before?'),
     (S.CLEFT, 'It was John who broke the window.', 'It is clear that he is wrong.'),
     (S.CLEFT, 'It was in London that I first met her.', 'It was such a cold day that we stayed in.'),
@@ -192,6 +1439,9 @@ def test_candidate_rules():
     assert not S.is_candidate(LongCand(**{**base, 'words': 19, 'clauses': 2}))
     assert S.is_candidate(LongCand(**{**base, 'words': 20, 'tags': [S.LONG_SUBJ]}))
     assert S.is_candidate(LongCand(**{**base, 'words': 20, 'tags': [S.INTERRUPT]}))
+    assert S.is_candidate(LongCand(**{**base, 'words': 25, 'clauses': 1}))                  # 很长、只有一个从句
+    assert not S.is_candidate(LongCand(**{**base, 'words': 24, 'clauses': 1}))
+    assert not S.is_candidate(LongCand(**{**base, 'words': 39, 'clauses': 0}))
     assert S.is_candidate(LongCand(**{**base, 'words': 40, 'coord': 0.1}))
     assert not S.is_candidate(LongCand(**{**base, 'words': 40, 'coord': 0.2}))
 
@@ -224,7 +1474,7 @@ def test_analyze_fills_lscand_with_sentence_index():
 def test_analyses_roundtrip_and_old_book_json(tmp_path):
     from readbuddy.model import Analysis, Chunk, Layer, LongCand
     a = Analysis(sent=0, level=4, tags=['让步倒装'], words=5, chunks=[Chunk(text='Hello there.', role='main')],
-                 trunk_en='Hello', trunk_zh='你好', layers=[Layer(en='Hello', zh='你好（主干）')], point='难点', how='读法')
+                 trunk_en='Hello', trunk_zh='你好', layers=[Layer(en='Hello', zh='你好', role='主干')], point='难点', how='读法')
     p = Para(id='c1-p1', en='Hello there.', sents=[(0, 12)], analyses=[a],
              lscand=[LongCand(sent=0, words=2, clauses=0, depth=0, subj=1, gap=0, coord=0.0)])
     b = Book(title='T', chapters=[Chapter(id='c1', title='I', long=True, paras=[p])])
@@ -237,6 +1487,7 @@ def test_analyses_roundtrip_and_old_book_json(tmp_path):
     (tmp_path / 'old.json').write_text(old, encoding='utf-8')
     ob = Book.load(tmp_path / 'old.json')                                  # 没有 analyses、long 的旧 book.json
     assert ob.chapters[0].long is False and ob.chapters[0].paras[0].analyses == []
+    assert Layer.model_validate({'en': 'a', 'zh': '甲'}).role == ''         # 没有 role 的旧解析
 ```
 
 - [ ] **Step 2: 跑测试，确认失败**
@@ -275,8 +1526,9 @@ class Chunk(BaseModel):
 
 
 class Layer(BaseModel):
-    en: str
-    zh: str                        # 中文意思，作用说明写在末尾的括号里
+    en: str                        # 原文片段
+    zh: str                        # 这一层的中文意思（不含作用）
+    role: str = ''                 # 作用，2~4 个字（让步、时间、主干、结果）；旧数据没有时为空
 
 
 class Analysis(BaseModel):
@@ -358,13 +1610,17 @@ STRONG = frozenset({CONCESSIVE, NEG_INV, SUBJ_INV, CLEFT, ABSOLUTE})    # 有一
 CLAUSE_DEPS = frozenset({'advcl', 'relcl', 'ccomp', 'csubj', 'csubjpass', 'acl'})
 SUBJ_DEPS = ('nsubj', 'nsubjpass', 'csubj', 'csubjpass')
 WH_EVER = frozenset({'whatever', 'whoever', 'whichever', 'wherever', 'whenever'})
-NEG_OPENERS = (('not', 'only'), ('no', 'sooner'), ('not', 'until'), ('only', 'then'), ('only', 'when'),
+NEG_OPENERS = (('not', 'only'), ('no', 'sooner'), ('not', 'until'),
                ('never',), ('seldom',), ('hardly',), ('scarcely',), ('rarely',), ('little',), ('nowhere',),
                ('nor',), ('neither',))
+# Only + 状语开头的倒装（Only after the war ended did he return）：only 后面紧跟的词
+ONLY_ADVERBIALS = frozenset({'after', 'by', 'if', 'in', 'then', 'when', 'once', 'until', 'through', 'with', 'on',
+                             'at', 'because', 'later', 'now'})
 BREAKS = frozenset({',', '—', '–', '--', '(', ')'})
 QUOTES = frozenset('"“”‘’\'')
 LONG_SUBJ_WORDS = 8
 MIN_WORDS = 20                 # 结构复杂（从句、长主语、插入语）的句子至少这么多词才成为候选
+MID_WORDS = 25                 # 这么长、有一个从句就成为候选（校准时发现「很长、只有一个从句」的难句常被漏掉）
 LONG_WORDS = 40                # 没有特别结构、但很长的句子
 FLAT_COORD = 0.15              # 并列占比不低于这个就算平铺的列举句
 
@@ -410,15 +1666,31 @@ def _concessive(toks) -> bool:
     return a in WH_EVER and toks[0].head.dep_ in ('advcl', 'ccomp') and ',' in toks[0].sent.text
 
 
+def _is_subject(t) -> bool:
+    return t.dep_ in ('nsubj', 'nsubjpass') or t.pos_ in ('PRON', 'PROPN')
+
+
+def _only_inversion(toks) -> bool:
+    """Only + 状语开头，后面某处助动词提到了主语前面（Only when the guests had gone was she able to rest）。
+    状语本身可以很长，所以不要求助动词紧跟在状语后面；主语必须挂在这个助动词所在的谓语上。"""
+    if len(toks) < 4 or toks[0].lower_ != 'only' or toks[1].lower_ not in ONLY_ADVERBIALS:
+        return False
+    for aux, subj in zip(toks[2:], toks[3:]):
+        verb = aux.i if aux.dep_ == 'ROOT' else aux.head.i
+        if aux.pos_ == 'AUX' and _is_subject(subj) and subj.head.i == verb:
+            return True
+    return False
+
+
 def _neg_inversion(toks) -> bool:
     low = [t.lower_ for t in toks]
     for op in NEG_OPENERS:
         n = len(op)
         if tuple(low[:n]) == op and len(toks) > n + 1:
             aux, subj = toks[n], toks[n + 1]
-            if aux.pos_ == 'AUX' and (subj.dep_ in ('nsubj', 'nsubjpass') or subj.pos_ in ('PRON', 'PROPN')):
+            if aux.pos_ == 'AUX' and _is_subject(subj):
                 return True
-    return False
+    return _only_inversion(toks)
 
 
 def _subj_inversion(toks, sent) -> bool:
@@ -561,6 +1833,8 @@ def is_candidate(c: LongCand) -> bool:
         return True
     if c.words >= MIN_WORDS and (c.clauses >= 2 or c.depth >= 2 or LONG_SUBJ in c.tags or INTERRUPT in c.tags):
         return True
+    if c.words >= MID_WORDS and c.clauses >= 1:
+        return True
     return c.words >= LONG_WORDS and c.coord < FLAT_COORD
 
 
@@ -621,10 +1895,10 @@ def analyze(book: Book, phrases: PhraseIndex | None = None) -> dict[str, Candida
 - [ ] **Step 6: 跑测试，确认通过**
 
 Run: `./dev pytest -q tests/test_sentences.py tests/test_model.py tests/test_nlp.py 2>&1 | tail -1`
-Expected: `34 passed`
+Expected: `37 passed`
 
 Run: `./dev pytest -q 2>&1 | tail -1`
-Expected: `403 passed`
+Expected: `418 passed`
 
 - [ ] **Step 7: 提交**
 
@@ -637,7 +1911,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 2: Jev 客户端（jev.py）；缓存读写抽成公共函数
+### Task 5: Jev 客户端（jev.py）；缓存读写抽成公共函数
 
 **Files:**
 - Modify: `src/readbuddy/llm/client.py`（`cache_read`、`cache_write`、`total_usage`；`BaseLLM._get/_put` 改为调用它们，行为不变）
@@ -648,7 +1922,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: `readbuddy.__version__`（`'0.1.0'`）；`llm.Usage`。
 - Produces: `llm.cache_read(cache_dir: Path | None, key: str) -> dict | None`；`llm.cache_write(cache_dir: Path | None, key: str, value) -> None`；`llm.total_usage(*items: Usage | None) -> Usage`（新对象，各字段相加，`None` 跳过）。
-- Produces: `jev.JEV_WORTH=0.5`、`JEV_PRICE_IN=0.042`、`JEV_WORKERS=4`、`JEV_MAX_FAILS=5`、`JEV_TIMEOUT=30.0`、`JEV_DOWN='Jev 不可用，已改用主模型判定'`、`USER_AGENT`、`WORTH_Q`、`LEVEL_Q`、`CRITERIA`、`QUESTIONS`、`PING_SENTENCE`；`class JevError(RuntimeError)`；`@dataclass JevSettings(base_url='', api_key='', model='')`，`JevSettings.from_env(env=None)`、`.enabled -> bool`、`.host -> str`；`@dataclass Verdict(worth: bool, level: int, p: float, score: float)`；`jev_level(score: float) -> int`；`verdict(p, score) -> Verdict`；`class JevJudge(settings, cache_dir=None, transport=None)`：属性 `usage: Usage`、`disabled: bool`，方法 `judge(sentence, use_cache=True) -> Verdict`（失败抛 `JevError`）、`try_judge(sentence) -> Verdict | None`、`judge_many(sentences: list[str]) -> list[Verdict | None]`（按输入顺序）、`take_notice() -> bool`（停用后只返回一次 True）；`make_judge(settings, cache_dir, transport=None) -> JevJudge | None`（没配置返回 None）；`jev_ping(settings, transport=None) -> tuple[bool, str]`（说明里只有模型名和主机名）。
+- Produces: `jev.JEV_PASS=0.46`、`JEV_PRICE_IN=0.042`、`JEV_WORKERS=4`、`JEV_MAX_FAILS=5`、`JEV_TIMEOUT=30.0`、`JEV_DOWN='Jev 不可用，已改用主模型判定'`、`USER_AGENT`、`WORTH_Q`、`LEVEL_Q`、`CRITERIA`、`QUESTIONS`（逐字照抄 research 的 `W0`、`L2`）、`PING_SENTENCE`；`class JevError(RuntimeError)`；`@dataclass JevSettings(base_url='', api_key='', model='')`，`JevSettings.from_env(env=None)`、`.enabled -> bool`、`.host -> str`；`@dataclass Verdict(worth: bool, level: int, p: float, score: float, combined: float)`；`jev_level(score: float) -> int`；`combined_score(p, score) -> float`（`(p + score / 4) / 2`）；`verdict(p, score) -> Verdict`（`worth = combined ≥ JEV_PASS`）；`class JevJudge(settings, cache_dir=None, transport=None)`：属性 `usage: Usage`、`disabled: bool`，方法 `judge(sentence, use_cache=True) -> Verdict`（失败抛 `JevError`）、`try_judge(sentence) -> Verdict | None`、`judge_many(sentences: list[str]) -> list[Verdict | None]`（按输入顺序）、`take_notice() -> bool`（停用后只返回一次 True）；`make_judge(settings, cache_dir, transport=None) -> JevJudge | None`（没配置返回 None）；`jev_ping(settings, transport=None) -> tuple[bool, str]`（说明里只有模型名、主机名和示例句的综合分、等级）。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -664,8 +1938,9 @@ import httpx
 import pytest
 
 from readbuddy import __version__
-from readbuddy.jev import (CRITERIA, JEV_DOWN, JEV_MAX_FAILS, JEV_PRICE_IN, JEV_WORKERS, JEV_WORTH, JevError,
-                           JevJudge, JevSettings, jev_level, jev_ping, make_judge, verdict)
+from readbuddy.jev import (CRITERIA, JEV_DOWN, JEV_MAX_FAILS, JEV_PASS, JEV_PRICE_IN, JEV_WORKERS, LEVEL_Q, QUESTIONS,
+                           WORTH_Q, JevError, JevJudge, JevSettings, combined_score, jev_level, jev_ping, make_judge,
+                           verdict)
 from readbuddy.llm import Usage, total_usage
 
 KEY = 'SECRET-JEV-KEY-123'
@@ -708,15 +1983,20 @@ def test_request_format_and_headers():
     body = json.loads(req.content)
     assert body['model'] == 'jev-latest' and body['state'] == 'A hard sentence.'
     q = body['questions']
-    assert q['worth']['type'] == 'noul' and 'CET-6' in q['worth']['instructions']
-    assert q['level']['type'] == 'score' and q['level']['criteria'] == CRITERIA
-    assert CRITERIA == ['CET-4', 'CET-6', 'postgraduate exam', 'IELTS/TOEFL', 'GRE/advanced']
+    assert q == QUESTIONS and set(q) == {'worth', 'level'}                  # 一个请求问两个问题
+    assert q['worth'] == {'type': 'noul', 'instructions': WORTH_Q} and 'CET-6 level struggle' in WORTH_Q
+    assert q['level'] == {'type': 'score', 'instructions': LEVEL_Q, 'criteria': CRITERIA}
+    assert 'GRAMMATICAL STRUCTURE (not vocabulary, not length alone)' in LEVEL_Q
+    assert [c.split(':')[0] for c in CRITERIA] == ['CET-4', 'CET-6', 'Postgraduate exam (考研)', 'IELTS/TOEFL', 'GRE']
     assert v.worth and v.level == 5 and v.p == 0.62 and v.score == 3.06
 
 
-def test_worth_threshold_and_level():
-    assert JEV_WORTH == 0.5
-    assert verdict(0.5, 0).worth and not verdict(0.49, 0).worth
+def test_combined_score_threshold_and_level():
+    assert JEV_PASS == 0.46
+    assert combined_score(0.6, 2.0) == pytest.approx(0.55)
+    assert verdict(0.6, 1.4).worth and not verdict(0.5, 1.6).worth           # 0.475 过；0.45 不过
+    assert verdict(0.2, 3.0).worth and not verdict(0.62, 0.4).worth          # 两个分互相补：只看 worth 会判反
+    assert verdict(0.67, 2.98).combined == pytest.approx(0.7075)
     assert [jev_level(x) for x in (0.22, 0.53, 1.77, 2.34, 2.5, 2.98, 3.06, -1, 9)] == [2, 3, 4, 4, 5, 5, 5, 2, 7]
 
 
@@ -737,6 +2017,16 @@ def test_usage_and_cache(tmp_path):
     j2 = JevJudge(JevSettings(S.base_url, S.api_key, 'jev-other'), tmp_path, transport=httpx.MockTransport(handler))
     j2.judge('One.')                                                   # 换模型：缓存键不同
     assert len(calls) == 2
+    j.judge('Two.')                                                    # 换句子：缓存键不同
+    assert len(calls) == 3
+
+
+def test_cache_key_covers_question_set(tmp_path, monkeypatch):
+    import readbuddy.jev as jev
+    j = JevJudge(S, tmp_path)
+    before = j._key('One.')
+    monkeypatch.setitem(jev.QUESTIONS, 'level', {**QUESTIONS['level'], 'criteria': CRITERIA[:4]})
+    assert j._key('One.') != before                                   # 改了问法（哪怕只是一档的说明）就不命中旧缓存
 
 
 @pytest.mark.parametrize('resp', [
@@ -805,6 +2095,7 @@ def test_at_most_four_requests_in_flight():
 def test_ping_shows_host_and_model_only():
     ok, msg = jev_ping(S, transport=httpx.MockTransport(lambda req: httpx.Response(200, json=ok_body())))
     assert ok and 'jev-latest @ jev.example.com' in msg and KEY not in msg and '/v1/systemone' not in msg
+    assert '综合分 0.69、等级 5' in msg
     ok, msg = jev_ping(S, transport=httpx.MockTransport(lambda req: httpx.Response(401)))
     assert not ok and '401' in msg and KEY not in msg
 
@@ -937,7 +2228,8 @@ __all__ = ['AnthropicLLM', 'BaseLLM', 'ContentBlocked', 'LLMError', 'LLMSettings
 - [ ] **Step 4: 写 `src/readbuddy/jev.py`**
 
 ```python
-"""可选的长难句判定接口 Jev：逐句判断值不值得解析（worth）、算难度分（level）。
+"""可选的长难句判定接口 Jev：逐句问两个问题，值不值得解析（worth，0~1）和语法结构的难度（level，0~4 分），
+两者合成综合分决定标不标（依据 docs/research/2026-12-21-long-sentence-judging.md、2026-12-21-pride-calibration.md）。
 
 配置只从环境变量读（`.env`），三项都有值才启用：
 - READBUDDY_JEV_BASE_URL：完整的接口地址（如 https://host/v1/systemone），直接 POST 到这里
@@ -964,17 +2256,28 @@ import httpx
 from . import __version__
 from .llm import Usage, cache_read, cache_write
 
-JEV_WORTH = 0.5                # worth ≥ 这个值才算值得解析（实测后再调）
+JEV_PASS = 0.46                # 综合分 =（worth + score ÷ 4）÷ 2，不低于这个值才算值得解析（《傲慢与偏见》校准）
 JEV_PRICE_IN = 0.042           # 每百万输入 token 的价格（美元）；输出免费
 JEV_WORKERS = 4                # 最多同时发几个请求
 JEV_MAX_FAILS = 5              # 连续失败这么多次，本次任务剩下的句子都改由主模型判定
 JEV_TIMEOUT = 30.0
 JEV_DOWN = 'Jev 不可用，已改用主模型判定'
 USER_AGENT = f'readbuddy/{__version__}'          # 中转会拦 Python 默认的 UA（返回 403）
+# 问法逐字照抄实验（docs/research/2026-12-21-long-sentence-judging-prompts.py）：worth 是朴素的 W0，level 是 L2
 WORTH_Q = ("Would a Chinese reader at CET-6 level struggle to parse this sentence's grammatical structure on first "
            "reading? Sentences that are merely long but flat (lists, chains of 'and') or casual dialogue do not count.")
-LEVEL_Q = "How hard is this sentence's grammar structure for a Chinese learner?"
-CRITERIA = ['CET-4', 'CET-6', 'postgraduate exam', 'IELTS/TOEFL', 'GRE/advanced']
+LEVEL_Q = ("Rate the difficulty of this sentence's GRAMMATICAL STRUCTURE (not vocabulary, not length alone) for a "
+           "Chinese learner of English, by the exam level whose reading passages typically contain sentences this hard.")
+CRITERIA = [
+    'CET-4: simple or compound sentences, at most one ordinary subordinate clause; flat lists and dialogue',
+    'CET-6: two or three ordinary clauses (relative, object, adverbial), participle phrases, passives; '
+    'linear and readable on first pass',
+    'Postgraduate exam (考研): classic long difficult sentence: nested clauses, insertions between subject and verb, '
+    'long subjects, common inversion; the reader must stop and analyse',
+    'IELTS/TOEFL: dense academic or literary sentence combining several devices (inversion plus nested clauses plus '
+    'insertions), long-distance dependencies',
+    'GRE: highly compressed, multiple embeddings, ellipsis, rare constructions; meaning hinges on subtle logic',
+]
 QUESTIONS = {'worth': {'type': 'noul', 'instructions': WORTH_Q},
              'level': {'type': 'score', 'instructions': LEVEL_Q, 'criteria': CRITERIA}}
 PING_SENTENCE = ('However little known the feelings or views of such a man may be on his first entering a '
@@ -1008,19 +2311,26 @@ class JevSettings:
 
 @dataclass
 class Verdict:
-    worth: bool
+    worth: bool                # 综合分 ≥ JEV_PASS
     level: int                 # 2~7
     p: float                   # worth 的原始概率
     score: float               # level 的原始分（0~4）
+    combined: float            # 综合分 =（p + score ÷ 4）÷ 2
 
 
 def jev_level(score: float) -> int:
-    """Jev 的 0~4 分 → 词汇等级：2 + 四舍五入，截到 2~7。"""
+    """Jev 的 0~4 分 → 词汇等级：2 + 四舍五入，截到 2~7，不加偏移。"""
     return min(7, max(2, 2 + math.floor(score + 0.5)))
 
 
+def combined_score(p: float, score: float) -> float:
+    """两个问题的平均：worth 的概率和 level 分（0~4，除以 4 折成 0~1）。"""
+    return (p + score / 4) / 2
+
+
 def verdict(p: float, score: float) -> Verdict:
-    return Verdict(worth=p >= JEV_WORTH, level=jev_level(score), p=p, score=score)
+    c = combined_score(p, score)
+    return Verdict(worth=c >= JEV_PASS, level=jev_level(score), p=p, score=score, combined=c)
 
 
 def _num(v) -> float:
@@ -1135,37 +2445,37 @@ def jev_ping(settings: JevSettings, transport=None) -> tuple[bool, str]:
     except JevError as e:
         return False, f'Jev 连接失败：{e}（{settings.model} @ {settings.host}）'
     return True, (f'Jev 连接正常：{settings.model} @ {settings.host}，{time.time() - t0:.1f} 秒'
-                  f'（示例句 worth {v.p:.2f}、等级 {v.level}）')
+                  f'（示例句综合分 {v.combined:.2f}、等级 {v.level}）')
 ```
 
 - [ ] **Step 5: 跑测试，确认通过**
 
 Run: `./dev pytest -q tests/test_jev.py tests/test_llm.py 2>&1 | tail -1`
-Expected: `58 passed`
+Expected: `59 passed`
 
 Run: `./dev pytest -q 2>&1 | tail -1`
-Expected: `418 passed`
+Expected: `434 passed`
 
 - [ ] **Step 6: 提交**
 
 ```bash
 git add src/readbuddy/llm/client.py src/readbuddy/llm/__init__.py src/readbuddy/jev.py tests/test_jev.py
-git commit -m "feat: 可选的 Jev 长难句判定客户端（并发上限、缓存、失败停用）
+git commit -m "feat: 可选的 Jev 长难句判定客户端（两个问题合成综合分、并发上限、缓存、失败停用）
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
 
-### Task 3: 主模型判定和讲解（longsent.py）
+### Task 6: 主模型判定和讲解（longsent.py）
 
 **Files:**
 - Create: `src/readbuddy/longsent.py`
 - Test: `tests/test_longsent.py`（新）
 
 **Interfaces:**
-- Consumes: `model.Analysis / Chunk / Layer / LongCand / Para / Chapter`（Task 1）；`jev.JEV_DOWN`、`JevJudge`（Task 2，鸭子类型：`judge_many(list[str])`、`take_notice()`、`usage`）；`llm.ContentBlocked`；`ecdict.LEVEL_NAMES`；大模型客户端的 `ask(tier, system, content, schema, max_tokens=…, use_cache=…, cache_key=…, meta=…)`（`tests/helpers.FakeLLM` 同签名）。
-- Produces: `MAX_LONG_BATCH=8`、`LONG_MAX_TOKENS=16000`、`ROLES`、`SYSTEM_JUDGE`、`SYSTEM_EXPLAIN`；输出格式 `ChunkOut(text, role='mod')`、`LayerOut(en, zh)`、`SentOut(id, worth, level=0, tags=[], chunks=[], trunk_en='', trunk_zh='', layers=[], point='', how='')`、`LongOut(items: list[SentOut])`；`@dataclass Item(p: Para, c: LongCand, level: int = 0)`，属性 `id`（`c{n}-p{m}-s{k}`）、`text`；`chapter_items(ch) -> list[Item]`；`metrics_line(c) -> str`；`build_long_prompt(items, with_zh=True) -> str`；`chunks_match(chunks, text) -> bool`；`make_analysis(it, o: SentOut) -> Analysis | None`；`class LongAnalyzer(llm, judge=None, stop=None, notice=None)`，`analyze_chapter(ch) -> bool`（做完写 `p.analyses`、`ch.long=True` 并返回 True；被 stop 停下返回 False、什么都不改）；`analyze_chapters(chapters, llm, *, judge=None, workers=1, stop=None, progress=None, notice=None) -> None`（各章并行；`progress(ch)` 每做完一章一次；`notice(str)` 只会收到 `JEV_DOWN`；`LLMError` 照常抛出）。
+- Consumes: `model.Analysis / Chunk / Layer / LongCand / Para / Chapter`（Task 4）；`jev.JEV_DOWN`、`JevJudge`（Task 5，鸭子类型：`judge_many(list[str])`、`take_notice()`、`usage`）；`llm.ContentBlocked`；`ecdict.LEVEL_NAMES`；大模型客户端的 `ask(tier, system, content, schema, max_tokens=…, use_cache=…, cache_key=…, meta=…)`（`tests/helpers.FakeLLM` 同签名）。
+- Produces: `MAX_LONG_BATCH=8`、`LONG_MAX_TOKENS=16000`、`ROLES`、`SYSTEM_JUDGE`、`SYSTEM_EXPLAIN`（两者共用「不算长难句」的 `_NOT_HARD`；`SYSTEM_EXPLAIN` 允许回答 worth=false）；输出格式 `ChunkOut(text, role='mod')`、`LayerOut(en, zh, role='')`、`SentOut(id, worth, level=0, tags=[], chunks=[], trunk_en='', trunk_zh='', layers=[], point='', how='')`、`LongOut(items: list[SentOut])`；`@dataclass Item(p: Para, c: LongCand, level: int = 0)`，属性 `id`（`c{n}-p{m}-s{k}`）、`text`；`chapter_items(ch) -> list[Item]`；`metrics_line(c) -> str`；`build_long_prompt(items, with_zh=True) -> str`；`chunks_match(chunks, text) -> bool`；`make_analysis(it, o: SentOut) -> Analysis | None`；`class LongAnalyzer(llm, judge=None, stop=None, notice=None)`，`analyze_chapter(ch) -> bool`（做完写 `p.analyses`、`ch.long=True` 并返回 True；被 stop 停下返回 False、什么都不改）；`analyze_chapters(chapters, llm, *, judge=None, workers=1, stop=None, progress=None, notice=None) -> None`（各章并行；`progress(ch)` 每做完一章一次；`notice(str)` 只会收到 `JEV_DOWN`；`LLMError` 照常抛出）。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -1209,7 +2519,7 @@ def good(sid, level=4, worth=True):
     return SentOut(id=sid, worth=worth, level=level, tags=['让步倒装', 'so…that'],
                    chunks=[ChunkOut(text=t, role=r) for t, r in CHUNKS] if worth else [],
                    trunk_en='this truth is fixed' if worth else '', trunk_zh='这条真理扎根' if worth else '',
-                   layers=[LayerOut(en='However … may be', zh='不管多么不为人知（让步）')] if worth else [],
+                   layers=[LayerOut(en='However … may be', zh='不管多么不为人知', role='让步')] if worth else [],
                    point='难点' if worth else '', how='读法' if worth else '')
 
 
@@ -1247,6 +2557,7 @@ def test_make_analysis_validates_and_clamps():
     o.chunks[0].role = 'clause'
     a = make_analysis(it, o)
     assert a.level == 7 and a.chunks[0].role == 'mod' and a.words == 19 and a.sent == 0
+    assert [(x.en, x.zh, x.role) for x in a.layers] == [('However … may be', '不管多么不为人知', '让步')]
     assert make_analysis(it, good('c1-p1-s0', level=1)).level == 2
     bad = good('c1-p1-s0')
     bad.chunks = bad.chunks[:2]
@@ -1269,7 +2580,10 @@ def test_main_model_judges_and_explains():
 
 def test_system_prompts():
     assert '宁缺毋滥' in SYSTEM_JUDGE and '不要为了凑数' in SYSTEM_JUDGE and '平铺' in SYSTEM_JUDGE
-    assert '已经判定为值得解析' in SYSTEM_EXPLAIN and 'chunks' in SYSTEM_EXPLAIN
+    assert '初步判定为值得解析' in SYSTEM_EXPLAIN and 'worth=false' in SYSTEM_EXPLAIN and 'chunks' in SYSTEM_EXPLAIN
+    for s in (SYSTEM_JUDGE, SYSTEM_EXPLAIN):
+        assert '固定说法' in s and 'not half so' in s                   # 只靠一个词组卡住的不算长难句
+        assert 'role 是这一层在句中的作用' in s and '不要用破折号、括号补充作用' in s
 
 
 def test_no_candidates_no_call_but_marked_done():
@@ -1341,6 +2655,16 @@ def test_with_jev_only_worthy_sentences_go_to_main_model():
     assert judge.usage.calls == 2 and judge.usage.input_tokens == 800
 
 
+def test_with_jev_main_model_can_still_say_no():
+    ch = chapter(HARD, EASY)
+
+    def resp(tier, content, schema, use_cache):
+        return LongOut(items=[good(i, level=3, worth=i == 'c1-p1-s0') for i in ID.findall(content)])
+    llm = FakeLLM(resp)
+    assert LongAnalyzer(llm, jev(lambda req: httpx.Response(200, json=body(0.67, 2.98)))).analyze_chapter(ch)
+    assert llm.calls and [len(p.analyses) for p in ch.paras if p.kind == 'text'] == [1, 0]   # 两句都过了 Jev，主模型否了一句
+
+
 def test_jev_failure_falls_back_to_main_model_judging():
     def handler(req):
         return httpx.Response(500)
@@ -1387,8 +2711,8 @@ Expected: `ModuleNotFoundError: No module named 'readbuddy.longsent'`
 - [ ] **Step 3: 写 `src/readbuddy/longsent.py`**
 
 ```python
-"""③′ 长难句的 AI 判定和讲解：候选句按章分批交给主模型（配置了 Jev 时先由 Jev 逐句判定），
-校验后写进 Para.analyses，并把章节标记为做过（Chapter.long）。"""
+"""③′ 长难句的 AI 判定和讲解：候选句按章分批交给主模型（配置了 Jev 时先由 Jev 逐句判定，主模型讲解时仍可以说「否」），
+校验后写进 Para.analyses，并把章节标记为做过（Chapter.long）。每章、每本书都不设数量上限。"""
 from __future__ import annotations
 
 import re
@@ -1419,22 +2743,28 @@ _RULES = """读者是母语为中文、英语水平在六级左右的成年人�
   ins（插入语）之一；
 - trunk_en：主干的英文骨架（去掉修饰，可以用括号保留关键小词，如 this truth is (so well) fixed）；trunk_zh：主干的中文意思；
 - layers：按阅读顺序逐层拆开（2~5 层），每层 en 是原文片段（中间可以用 … 省略），zh 是这一层的中文意思，
-  末尾用括号写它在句中的作用（如「不管他的心思多么不为人知（让步，先放一边）」）；
+  role 是这一层在句中的作用，2~4 个字（如 让步、时间、条件、原因、主干、结果、插入）。zh 里只写意思，不写作用，
+  也不要用破折号、括号补充作用（例：en「However little known … may be」，zh「不管他的心思多么不为人知」，role「让步」）；
 - point：难点（不超过 80 字），说清楚为什么第一遍读不顺；
 - how：怎么读懂（不超过 80 字），给出读这类句子的顺序或方法。
 不值得解析的句子只回答 worth=false，其他字段留空。所有说明用简体中文，引号用弯引号“”。"""
+
+_NOT_HARD = """- 只是长、但结构平铺的句子（并列、列举、一串经历）不解析；对话里口语化的长句一般不解析；
+- 只靠一个词组或固定说法卡住的句子（如 not half so … as「远不如」）不算长难句，查一下这个说法就懂，交给边注的重点表达。"""
 
 SYSTEM_JUDGE = """你在给一本英文书挑长难句并讲解。
 
 【判定】先逐句判断值不值得解析，宁缺毋滥：
 - 只有六级左右的中文读者第一遍读不顺结构的句子才值得解析（倒装、长主语、多层从句嵌套、插入语把主谓隔开等）；
-- 只是长、但结构平铺的句子（并列、列举、一串经历）不解析；对话里口语化的长句一般不解析；
+""" + _NOT_HARD + """
 - 程序给的指标和结构标签只是提示，可能不准；
 - 一批里没有值得解析的句子，就全部回答 worth=false，不要为了凑数而解析。
 
 """ + _RULES
 
-SYSTEM_EXPLAIN = """你在给一本英文书讲解长难句。下面每一句都已经判定为值得解析，请全部回答 worth=true 并给出解析。
+SYSTEM_EXPLAIN = """你在给一本英文书讲解长难句。下面每一句都已经初步判定为值得解析、难度也已定好，请回答 worth=true 并给出解析。
+如果你认为某句其实不值得解析，就回答 worth=false、其他字段留空，这句不会显示：
+""" + _NOT_HARD + """
 
 """ + _RULES
 
@@ -1447,6 +2777,7 @@ class ChunkOut(BaseModel):
 class LayerOut(BaseModel):
     en: str
     zh: str
+    role: str = ''
 
 
 class SentOut(BaseModel):
@@ -1527,7 +2858,8 @@ def make_analysis(it: Item, o: SentOut) -> Analysis | None:
     tags = [t.strip() for t in o.tags if t.strip()][:3] or list(it.c.tags[:3])
     return Analysis(sent=it.c.sent, level=level, tags=tags, words=it.c.words, chunks=chunks,
                     trunk_en=o.trunk_en.strip(), trunk_zh=o.trunk_zh.strip(),
-                    layers=[Layer(en=x.en.strip(), zh=x.zh.strip()) for x in o.layers if x.en.strip() or x.zh.strip()],
+                    layers=[Layer(en=x.en.strip(), zh=x.zh.strip(), role=x.role.strip())
+                            for x in o.layers if x.en.strip() or x.zh.strip()],
                     point=o.point.strip(), how=o.how.strip())
 
 
@@ -1564,7 +2896,7 @@ class LongAnalyzer:
         found: dict[str, Analysis] = {}
         for o in out.items:
             it = by_id.get(_norm_id(o.id))
-            if it is None or it.id in found or not (o.worth or explain):
+            if it is None or it.id in found or not o.worth:     # 讲解时主模型也可以说「否」
                 continue
             a = make_analysis(it, o)
             if a is not None:
@@ -1634,10 +2966,10 @@ def analyze_chapters(chapters: list[Chapter], llm, *, judge=None, workers: int =
 - [ ] **Step 4: 跑测试，确认通过**
 
 Run: `./dev pytest -q tests/test_longsent.py 2>&1 | tail -1`
-Expected: `13 passed`
+Expected: `14 passed`
 
 Run: `./dev pytest -q 2>&1 | tail -1`
-Expected: `431 passed`
+Expected: `448 passed`
 
 - [ ] **Step 5: 提交**
 
@@ -1650,7 +2982,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 4: 阅读页：「析」按钮、解析面板、章末「本章长难句」
+### Task 7: 阅读页：「析」按钮、解析面板、章末「本章长难句」
 
 **Files:**
 - Modify: `src/readbuddy/render.py`
@@ -1658,9 +2990,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Test: `tests/test_render.py`（追加）
 
 **Interfaces:**
-- Consumes: `model.Analysis / Chunk`（Task 1）；`ecdict.LEVEL_NAMES`；已有的 `esc`、`render_en`、`review_html`、`chapter_html`。
+- Consumes: `model.Analysis / Chunk`（Task 4）；`ecdict.LEVEL_NAMES`；已有的 `esc`、`render_en`、`review_html`、`chapter_html`。
 - Produces: `render.analyses_of(p: Para) -> dict[int, Analysis]`（下标超出断句范围的丢掉）；`ls_button(pid: str, a: Analysis) -> str`；`analysis_html(pid: str, a: Analysis) -> str`（面板 id `{pid}-a{sent}`）；`LEGEND`；`sentence_start(text: str, words: int = 8) -> str`；`long_list_html(longs: list[tuple[str, Analysis, str]]) -> str`；`review_html(keys, vocab, longs=None)`（多一个可选参数，没有词条但有长难句时也输出复习区）。`render_en` 在第 k 句的 `</span>` 后面紧跟按钮；`chapter_html` 把面板放在段落那一行里、边注之后。
-- Produces（前端约定）：按钮 `<button type="button" class="ls" data-lv="…" aria-expanded="false" aria-controls="{pid}-a{k}" title="长难句解析">析</button>`；面板 `<section class="panel" id="{pid}-a{k}" hidden aria-label="长难句解析">`；章末 `<ol class="lslist"><li data-lv="…"><a class="lsjump" href="#{pid}-s{k}" data-a="{pid}-a{k}" lang="en">…</a>…`。`reader.js` 的 `setLs(button, open)`。
+- Produces（前端约定）：按钮 `<button type="button" class="ls" data-lv="…" aria-expanded="false" aria-controls="{pid}-a{k}" title="长难句解析">析</button>`；面板 `<section class="panel" id="{pid}-a{k}" hidden aria-label="长难句解析">`；逐层意思每层 `<li><span class="en" lang="en">英文</span><span class="cn"><span class="tag">作用</span>中文</span></li>`（作用为空时没有 `.tag`）；章末 `<ol class="lslist"><li data-lv="…"><a class="lsjump" href="#{pid}-s{k}" data-a="{pid}-a{k}" lang="en">…</a>…`。`reader.js` 的 `setLs(button, open)`。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -1684,7 +3016,8 @@ def long_book():
     en = 'Short one. ' + s1
     a = Analysis(sent=1, level=4, tags=['让步倒装', '<i>x</i>'], words=7,
                  chunks=[Chunk(text='A <b>bold</b> start', role='sub'), Chunk(text=', it goes on.', role='main')],
-                 trunk_en='it goes on', trunk_zh='它继续', layers=[Layer(en='A … start', zh='开头<script>（让步）')],
+                 trunk_en='it goes on', trunk_zh='它继续',
+                 layers=[Layer(en='A … start', zh='开头<script>', role='让<b>步'), Layer(en='it goes on', zh='它继续')],
                  point='难点 <b>', how='先找主干')
     bad = a.model_copy(update={'sent': 5})                          # 下标超出断句范围：不显示
     p = Para(id='c1-p1', en=en, zh='短的。', sents=[(0, 10), (11, len(en))], analyses=[a, bad], status='ok')
@@ -1711,7 +3044,10 @@ def test_render_long_panel_and_review(tmp_path):
     assert '<b>' not in panel and '<script>' not in panel and '&lt;i&gt;x&lt;/i&gt;' in panel     # 所有文字都转义
     assert '<i class="main"></i>主干' in panel and '<i class="ins"></i>插入语' in panel
     assert '<span class="sv" lang="en">it goes on</span>　→　它继续' in panel
-    assert '<ol class="layers"><li><span class="en" lang="en">A … start</span>' in panel
+    assert ('<ol class="layers"><li><span class="en" lang="en">A … start</span><span class="cn">'
+            '<span class="tag">让&lt;b&gt;步</span>开头&lt;script&gt;</span></li>'
+            '<li><span class="en" lang="en">it goes on</span><span class="cn">它继续</span></li></ol>') in panel   # 没有作用就没有标签
+    assert not any(c in panel for c in '—|•')                         # 不用破折号、竖线之类的分隔符
     assert '<div class="sec point"><div class="h">难点</div>难点 &lt;b&gt;</div>' in panel
     assert '<div class="sec how"><div class="h">怎么读懂</div>先找主干</div>' in panel
     assert c1.count('class="panel"') == 1                            # 超出范围的那条不显示
@@ -1753,7 +3089,7 @@ def test_reader_assets_handle_long_sentences():
     assert '--c-sub: #2F5D8A' in css and '--c-mod: #3F7A4A' in css and '--c-ins: #8A6A2F' in css
     assert '[data-theme="night"] { --c-main: var(--ink); --c-sub: #8DB4DE' in css
     assert '.panel { grid-column: 1 / -1;' in css and '.ck.ins {' in css and 'border-bottom-style: dashed' in css
-    assert '.ls.off, .lslist li.off { display: none; }' in css
+    assert '.ls.off, .lslist li.off { display: none; }' in css and 'ol.layers .cn .tag {' in css
 ```
 
 - [ ] **Step 2: 跑测试，确认失败**
@@ -1824,8 +3160,9 @@ def analysis_html(pid: str, a: Analysis) -> str:
     if a.trunk_en or a.trunk_zh:
         h += (f'<div class="sec"><div class="h">主干</div><div class="trunk"><span class="sv" lang="en">'
               f'{esc(a.trunk_en)}</span>　→　{esc(a.trunk_zh)}</div></div>')
-    if a.layers:
-        items = ''.join(f'<li><span class="en" lang="en">{esc(x.en)}</span><span class="cn">{esc(x.zh)}</span></li>'
+    if a.layers:                # 每层：第一行英文片段，第二行「作用」小标签（没有就不显示）加中文意思，不用分隔符
+        items = ''.join(f'<li><span class="en" lang="en">{esc(x.en)}</span><span class="cn">'
+                        + (f'<span class="tag">{esc(x.role)}</span>' if x.role else '') + f'{esc(x.zh)}</span></li>'
                         for x in a.layers)
         h += f'<div class="sec"><div class="h">逐层意思</div><ol class="layers">{items}</ol></div>'
     if a.point:
@@ -2119,6 +3456,7 @@ ol.layers { margin: .2rem 0 0; padding-left: 1.3em; }
 ol.layers li { margin: .25rem 0; }
 ol.layers .en { font-size: .95rem; line-height: 1.6; display: block; }
 ol.layers .cn { color: var(--zh); }
+ol.layers .cn .tag { margin: 0 .45em 0 0; }
 .panel .how { border-left: 3px solid var(--accent); padding-left: .8em; }
 .lslist { margin: 0 0 3rem; padding-left: 1.3em; font-size: .85rem; }
 .lslist li { margin: .35rem 0; }
@@ -2137,7 +3475,7 @@ Run: `node --check src/readbuddy/assets/reader.js && echo ok`
 Expected: `ok`
 
 Run: `./dev pytest -q 2>&1 | tail -1`
-Expected: `436 passed`
+Expected: `453 passed`
 
 - [ ] **Step 7: 提交**
 
@@ -2150,15 +3488,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 5: 长难句费用预估（cost.estimate_long）
+### Task 8: 长难句费用预估（cost.estimate_long）
 
 **Files:**
 - Modify: `src/readbuddy/cost.py`
 - Test: `tests/test_cost.py`（追加）
 
 **Interfaces:**
-- Consumes: `jev.JEV_PRICE_IN`（Task 2）；`longsent.MAX_LONG_BATCH`（Task 3）；`Para.lscand`（Task 1）；已有的 `SPREAD`、`price_of`。
-- Produces: 系数 `LONG_IN=330`、`LONG_SYSTEM=1100`、`LONG_OUT_YES=1200`、`LONG_OUT_NO=40`、`PASS_RATE=0.3`、`JEV_IN=450`；`estimate_long(counts: list[int], settings: LLMSettings, jev: bool = False) -> dict`，键 `cands、batches、input_tokens、output_tokens、jev_tokens、jev、model、cost_usd、cost_exact、cost_low、cost_high`（重模型没有价目时四个费用都是 None）；`long_counts(book: Book) -> list[int]`（各章候选数）。
+- Consumes: `jev.JEV_PRICE_IN`（Task 5）；`longsent.MAX_LONG_BATCH`（Task 6）；`Para.lscand`（Task 4）；已有的 `SPREAD`、`price_of`。
+- Produces: 系数 `LONG_IN=330`、`LONG_SYSTEM=1100`、`LONG_OUT_YES=1200`、`LONG_OUT_NO=40`、`PASS_RATE=0.3`、`JEV_IN=580`；`estimate_long(counts: list[int], settings: LLMSettings, jev: bool = False) -> dict`，键 `cands、batches、input_tokens、output_tokens、jev_tokens、jev、model、cost_usd、cost_exact、cost_low、cost_high`（重模型没有价目时四个费用都是 None）；`long_counts(book: Book) -> list[int]`（各章候选数）。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -2188,9 +3526,9 @@ def test_estimate_long_main_model():
 def test_estimate_long_with_jev():
     from readbuddy.cost import estimate_long
     e = estimate_long([8, 2], LLMSettings(model_heavy='claude-sonnet-5-5'), jev=True)
-    # 判定：10 句 × 450 token × $0.042；讲解：3 句（30%）、2 批：输入 3×330 + 2×1100、输出 3×1200
-    assert (e['batches'], e['input_tokens'], e['output_tokens'], e['jev_tokens']) == (2, 3190, 3600, 4500)
-    assert e['cost_exact'] == round((3190 * 2 + 3600 * 10 + 4500 * 0.042) / 1e6, 6) and e['jev']
+    # 判定：10 句 × 580 token × $0.042；讲解：3 句（30%）、2 批：输入 3×330 + 2×1100、输出 3×1200
+    assert (e['batches'], e['input_tokens'], e['output_tokens'], e['jev_tokens']) == (2, 3190, 3600, 5800)
+    assert e['cost_exact'] == round((3190 * 2 + 3600 * 10 + 5800 * 0.042) / 1e6, 6) and e['jev']
 
 
 def test_estimate_long_unpriced_and_counts():
@@ -2245,13 +3583,13 @@ from .model import Book
 
 
 # ---------- 长难句（③′）----------
-# 候选数由程序免费算出，所以预估比较准；每句的 token 数是估计值，实测后校准（见实施计划 Task 9）。
+# 候选数由程序免费算出，所以预估比较准；每句的 token 数是估计值，实测后校准（见实施计划 Task 12）。
 LONG_IN = 330                 # 每个候选句的输入 token：原句、段落译文、程序指标和结构标签
 LONG_SYSTEM = 1100            # 每批的系统提示（含输出格式）
 LONG_OUT_YES = 1200           # 值得解析的句子：分块、主干、逐层意思、难点、怎么读懂（含模型思考）
 LONG_OUT_NO = 40              # 判为不值得的句子只回一个「否」
 PASS_RATE = 0.3               # 预计通过比例（值得解析的候选占多少），实测后校准
-JEV_IN = 450                  # Jev 每句的输入 token（实测约 420~500）
+JEV_IN = 580                  # Jev 每句的输入 token（推荐问法 W0 + L2，实验平均约 573）
 
 
 def estimate_long(counts: list[int], settings: LLMSettings, jev: bool = False) -> dict:
@@ -2289,7 +3627,7 @@ Run: `./dev pytest -q tests/test_cost.py 2>&1 | tail -1`
 Expected: `7 passed`
 
 Run: `./dev pytest -q 2>&1 | tail -1`
-Expected: `439 passed`
+Expected: `456 passed`
 
 - [ ] **Step 5: 提交**
 
@@ -2302,7 +3640,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 6: pipeline：翻译时顺带做、补做（run_long）、合并、预览
+### Task 9: pipeline：翻译时顺带做、补做（run_long）、合并、预览
 
 **Files:**
 - Modify: `src/readbuddy/pipeline.py`
@@ -2310,8 +3648,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Test: `tests/test_pipeline_long.py`（新）；已有的 `tests/test_pipeline.py` 不改，必须全过
 
 **Interfaces:**
-- Consumes: `longsent.analyze_chapters`、`longsent.LongOut`（Task 3）；`cost.estimate_long`、`cost.long_counts`（Task 5）；`llm.total_usage`（Task 2）；`jev.JevJudge`（测试里用假接口）；渲染（Task 4）。
-- Produces: `preview(prep, settings, jev: bool = False) -> dict`：每章多 `long`（候选数）、`long_cost`（`estimate_long([n], settings, jev)['cost_exact']`），顶层多 `jev`；`_graft` 同时接上 `p.analyses` 和 `ch.long`；`_save(site, prep, dic, site_dir, book_json, slug, web)`；`run(..., long: bool = False, judge=None) -> RunResult`；`run_long(prep, site_dir, book_json, chapter_ids: list[str] | None, llm, dic, *, slug, workers, web=False, judge=None, progress=None, stop=None, log=None) -> RunResult`（`done` = 这次做完长难句的章节；book.json 不存在或没有章节时抛 `EpubError('还没有翻译过的章节：先翻译，再补做长难句')`；什么都没做时不写文件、`book=None`）。
+- Consumes: `longsent.analyze_chapters`、`longsent.LongOut`（Task 6）；`cost.estimate_long`、`cost.long_counts`（Task 8）；`llm.total_usage`（Task 5）；`jev.JevJudge`（测试里用假接口）；渲染（Task 7）。
+- Produces: `preview(prep, settings, jev: bool = False) -> dict`：每章多 `long`（候选数）、`long_cost`（`estimate_long([n], settings, jev)['cost_exact']`），顶层多 `jev`；`_graft` 同时接上 `p.analyses` 和 `ch.long`；`_save(site, prep, dic, site_dir, book_json, slug, web)`；`run(..., long: bool = False, judge=None) -> RunResult`；`run_long(prep, site_dir, book_json, chapter_ids: list[str] | None, llm, dic, *, slug, workers, web=False, judge=None, progress=None, stop=None, log=None) -> RunResult`（写入时经过 `_save` → `finalize`，所以补做也会按 Task 3 重算全书单词等级；`done` = 这次做完长难句的章节；book.json 不存在或没有章节时抛 `EpubError('还没有翻译过的章节：先翻译，再补做长难句')`；什么都没做时不写文件、`book=None`）。
 - Produces（进度事件）：`{'stage': 'long', 'chapter', 'title', 'done', 'total', 'usage'}`（`done/total` 按章计；开头先发一次 `done=0`；Jev 停用后的事件都带 `'notice': 'Jev 不可用，已改用主模型判定'`）；所有事件的 `usage` 都是 `total_usage(llm.usage, judge.usage)`。
 - Produces（测试工具）：`helpers.PRIDE_LONG`、`helpers.LONG_BODY`（三章：第 1 章第 2 段、第 3 章第 1 段的第 2 句是长难句，第 2 章没有）、`helpers.long_answer(content) -> LongOut`。
 
@@ -2369,7 +3707,7 @@ def long_answer(content: str):
     from readbuddy.longsent import ChunkOut, LayerOut, LongOut, SentOut
     return LongOut(items=[SentOut(id=i, worth=True, level=4, tags=['让步倒装'], chunks=[ChunkOut(text=t, role='main')],
                                   trunk_en='this truth is fixed', trunk_zh='这条真理扎根',
-                                  layers=[LayerOut(en='However …', zh='不管（让步）')], point='难点', how='读法')
+                                  layers=[LayerOut(en='However …', zh='不管', role='让步')], point='难点', how='读法')
                           for i, t in LONG_SENT.findall(content)])
 ```
 
@@ -2485,6 +3823,20 @@ def test_old_book_json_without_analyses_can_be_supplemented(setup):
             p.pop('analyses', None)
     bj.write_text(json.dumps(raw), encoding='utf-8')
     assert _long(setup, None, FakeLLM(web_responder)).done == ['c1'] and counts(_book(setup)) == {'c1': 1}
+
+
+def test_supplement_relevels_words(setup):
+    _run(setup, ['c1'], FakeLLM(web_responder))
+    bj = setup[0] / 'bk' / 'book.json'
+
+    def word(b: Book):
+        return next(n for p in b.chapters[0].paras for n in p.notes if n.kind == 'word')
+    b = Book.load(bj)
+    right = word(b).level
+    word(b).level = 7                                                   # 按旧规则定的等级
+    b.save(bj)
+    assert _long(setup, None, FakeLLM(web_responder)).done == ['c1']
+    assert word(_book(setup)).level == right == 4                       # 补做长难句时全书单词按现在的规则重算
 
 
 def test_supplement_needs_book_json(setup):
@@ -2958,10 +4310,10 @@ def run_long(prep: Prepared, site_dir, book_json, chapter_ids: list[str] | None,
 - [ ] **Step 4: 跑测试，确认通过**
 
 Run: `./dev pytest -q tests/test_pipeline_long.py tests/test_pipeline.py 2>&1 | tail -1`
-Expected: `27 passed`
+Expected: `29 passed`
 
 Run: `./dev pytest -q 2>&1 | tail -1`
-Expected: `451 passed`
+Expected: `469 passed`
 
 - [ ] **Step 5: 提交**
 
@@ -2973,7 +4325,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
-### Task 7: 命令行：translate 顺带做（--no-long）、long 子命令、ping 同时测 Jev；README
+### Task 10: 命令行：translate 顺带做（--no-long）、long 子命令、ping 同时测 Jev；README
 
 **Files:**
 - Modify: `src/readbuddy/cli.py`
@@ -2981,7 +4333,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Test: `tests/test_cli_long.py`（新）；已有的 `tests/test_cli.py` 不改，必须全过
 
 **Interfaces:**
-- Consumes: `pipeline.run(..., long, judge)`、`pipeline.run_long`（Task 6）；`cost.estimate_long`、`cost.long_counts`（Task 5）；`jev.JevSettings.from_env`、`make_judge`、`jev_ping`（Task 2）；`llm.total_usage`。
+- Consumes: `pipeline.run(..., long, judge)`、`pipeline.run_long`（Task 9）；`cost.estimate_long`、`cost.long_counts`（Task 8）；`jev.JevSettings.from_env`、`make_judge`、`jev_ping`（Task 5）；`llm.total_usage`。
 - Produces: `cli.print_long_estimate(e: dict) -> None`（一行：`长难句：候选 N 句；<模型> 判定和讲解，约 $a~$b`，配置了 Jev 时是 `Jev 判定（约 N tokens）+ <模型> 讲解`）；`cli.long_total(book: Book | None) -> int`；`cli.cmd_long(a, data) -> int`；子命令 `long epub [-o OUT] [--chapters …] [--yes] [--dry-run]`；`translate --no-long`；`report.json` 多一个键 `long`（标出的句数）。
 
 - [ ] **Step 1: 写失败的测试**
@@ -3053,7 +4405,7 @@ def test_dry_run_with_jev_configured(env, monkeypatch, capsys):
     monkeypatch.setenv('READBUDDY_JEV_MODEL', 'jev-latest')
     assert cli.main(['translate', str(epub), '--dry-run']) == 0
     err = capsys.readouterr().err
-    assert '长难句：候选 2 句；Jev 判定（约 900 tokens）+ claude-sonnet-5-5 讲解' in err and 'SECRET-JEV' not in err
+    assert '长难句：候选 2 句；Jev 判定（约 1,160 tokens）+ claude-sonnet-5-5 讲解' in err and 'SECRET-JEV' not in err
 
 
 def test_long_command_supplements_then_nothing_left(env, capsys):
@@ -3115,7 +4467,7 @@ Expected: 9 个用例都失败（`unrecognized arguments: --no-long`、`invalid 
 
 ```python
 from .cost import estimate
-from .ecdict import Dictionary, fetch
+from .ecdict import Dictionary, fetch, fetch_cefrj
 from .epub import EpubError
 from .llm import LLMError, LLMSettings, make_llm
 from .model import Book
@@ -3128,7 +4480,7 @@ from .render import render_book
 
 ```python
 from .cost import estimate, estimate_long, long_counts
-from .ecdict import Dictionary, fetch
+from .ecdict import Dictionary, fetch, fetch_cefrj
 from .epub import EpubError
 from .jev import JevSettings, jev_ping, make_judge
 from .llm import LLMError, LLMSettings, make_llm, total_usage
@@ -3409,10 +4761,10 @@ def _long(a, data: Path, dic: Dictionary) -> int:
 - [ ] **Step 5: 跑测试，确认通过**
 
 Run: `./dev pytest -q tests/test_cli_long.py tests/test_cli.py 2>&1 | tail -1`
-Expected: `40 passed`
+Expected: `41 passed`
 
 Run: `./dev pytest -q 2>&1 | tail -1`
-Expected: `460 passed`
+Expected: `478 passed`
 
 - [ ] **Step 6: 提交**
 
@@ -3425,7 +4777,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 8: 网页：kind=long 任务、勾选项、补做按钮、章节表「长难句 N」、设置页的 Jev
+### Task 11: 网页：kind=long 任务、勾选项、补做按钮、章节表「长难句 N」、设置页的 Jev
 
 **Files:**
 - Modify: `src/readbuddy/web/jobs.py`、`src/readbuddy/web/app.py`、`src/readbuddy/web/pages.py`
@@ -3434,7 +4786,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Test: `tests/test_web_long.py`（新）；已有的 `tests/test_web_*.py` 不改，必须全过
 
 **Interfaces:**
-- Consumes: `pipeline.preview(prep, settings, jev)`、`run(..., long, judge)`、`run_long`（Task 6）；`jev.JevSettings`、`make_judge`、`jev_ping`（Task 2）；`llm.total_usage`。
+- Consumes: `pipeline.preview(prep, settings, jev)`、`run(..., long, judge)`、`run_long`（Task 9）；`jev.JevSettings`、`make_judge`、`jev_ping`（Task 5）；`llm.total_usage`。
 - Produces（jobs）：`Job.long: bool = False`；`JobQueue(store, data_dir, *, llm_factory, settings_factory, jev_factory=JevSettings.from_env, start=True)`；`submit_translate(bid, chapters, long=True) -> bool`（meta 记 `with_long`）；`submit_long(bid, chapters) -> bool`（meta `status='queued'、kind='long'、chapters`）；`pause` 对 `kind in ('translate', 'long')` 的当前任务都设停止标志；`resume` 按 `kind` 重新入队（`translate` 带上 `with_long`，缺省 True）；模块函数 `done_map(book) -> dict[str, int]`、`long_map(book) -> dict[str, int]`（做过长难句的章 → 标出的句数）；任务结束、出错（`_record_done`）时 meta 写 `long`；累计用量含 Jev。
 - Produces（app）：`create_app(data_dir, *, start_worker=True, llm_factory=make_llm, settings_factory=LLMSettings.from_env, jev_factory=JevSettings.from_env, jev_transport=None)`；`TranslateIn.long: bool = True`；`POST /api/books/{id}/long` → 202 + status（还在分析 409、忙 409、没有可补做的章节 409「没有要补做的章节：已翻译的章节都做过长难句解析」）；`GET /api/books/{id}` 的每章多 `long_done`（int 或 None）；`GET /api/settings` 多 `jev: {enabled, model, host}`；`POST /api/settings/test` 配置了 Jev 时一起测。
 - Produces（pages）：`chapter_state(c)` 做过长难句时追加 `<span class="st ls">长难句 N</span>`；`long_fix(d, pv, spread) -> str`；`book_page(d)` 读 `d.get('long_todo')`；设置页「长难句判定」一行。
@@ -4576,7 +5928,7 @@ Run: `node --check src/readbuddy/web/assets/web.js && echo ok`
 Expected: `ok`
 
 Run: `./dev pytest -q 2>&1 | tail -1`
-Expected: `470 passed`
+Expected: `488 passed`
 
 - [ ] **Step 9: 提交**
 
@@ -4589,44 +5941,101 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 9: 实测与校准（主控手动做，不派给子代理）
+### Task 12: 实测与校准（主控手动做，不派给子代理）
 
-这一步真的调用大模型和 Jev、会花钱，由主控按步骤操作、看结果、决定要不要改阈值和系数。**花费上限 $2**：《傲慢与偏见》正文第 1、2 章（EPUB 里是 `c2`、`c3`，第 1 项 `c1` 是序言）候选 8 + 11 句，无 Jev 预估约 $0.04 + $0.05，有 Jev 更少；战时日记全书候选 199 句，补做 58 个已译章节预估约 $0.8~$1.0（有 Jev）。翻译部分大多命中缓存。**不要对《傲慢与偏见》整本做长难句**（全书候选约 1900 句，预估约 $7~$9）。
+在 `code-review` 改完之后、合并之前做。这一步真的调用大模型和 Jev、会花钱，由主控按步骤操作、看结果、决定要不要改系数。**花费上限 $2**：
 
-**Files:** 不改代码（Step 7 的校准如果要改，单独提交）；截图和输出放 `out/long-check/`（`out/` 不进仓库）。
+- 《傲慢与偏见》正文第 1、2 章（EPUB 里是 `c2`、`c3`，第 1 项 `c1` 是序言）：翻译约 $0.18~$0.33（单词等级和首字母都改了，候选难词那一行变了，**不会命中旧缓存**）；长难句候选 10 + 12 = 22 句，无 Jev 预估约 $0.08~$0.14，有 Jev 约 $0.06~$0.12。
+- 战时日记：补做 58 个已译章节，候选 223 句，有 Jev 预估约 $0.65~$1.21；翻译部分不动（补做不重翻），重算单词等级不花钱。
+- **不要对《傲慢与偏见》整本做长难句**（全书候选约 2170 句）。Step 8 之前先算一下已花的钱，超过 $0.8 就停下汇报。
+
+**Files:** 不改代码（Step 10 的校准如果要改，单独提交）；截图和输出放 `out/long-check/`（`out/` 不进仓库）。
 
 - [ ] **Step 1: 前置检查**
 
 ```bash
 git status --short && ./dev pytest -q 2>&1 | tail -1
-ls books/pride.epub books/war-diary.epub data/ecdict.db data/books/you-don-t-know-what-war-is/book.json
+docker compose -f compose.dev.yml build 2>&1 | tail -1          # 开发镜像要有 wordfreq（Task 2 建过就很快）
+./dev python -m readbuddy fetch-dict 2>&1 | tail -3             # 已下载的 ECDICT、短语表不重下，只新下 CEFR-J（约 230 KB）
+ls books/pride.epub books/war-diary.epub data/ecdict.db data/cefrj.csv data/books/you-don-t-know-what-war-is/book.json
 ./dev python -m readbuddy ping
 mkdir -p out/long-check
 ```
-Expected：工作区干净、`470 passed`；文件都在；`ping` 打印两行：「连接正常：…」和「Jev 连接正常：jev-latest @ <主机>，…（示例句 worth 0.6x、等级 5）」，输出里**没有**令牌。Jev 那行失败就停下汇报。
+Expected：工作区干净、`488 passed`；`fetch-dict` 最后几行有「CEFR-J 词表：7020 词 → data/cefrj.csv」；文件都在；`ping` 打印两行：「连接正常：…」和「Jev 连接正常：jev-latest @ <主机>，…（示例句综合分 0.6x~0.7x、等级 4 或 5）」，输出里**没有**令牌。Jev 那行失败就停下汇报。
 
-- [ ] **Step 2: 《傲慢与偏见》第 1~2 章，先翻译（不做长难句），复制两份**
+- [ ] **Step 2: 单词定级核对（不花钱，不写文件）**
+
+用战时日记现有的 book.json，在内存里按新规则重算一遍，和存着的旧等级比：
 
 ```bash
-./dev python -m readbuddy translate books/pride.epub --chapters 2-3 --no-long -o out/long-check/pride-nojev --yes
+./dev python - <<'EOF' | tee out/long-check/levels.txt
+from readbuddy.ecdict import Dictionary
+from readbuddy.enrich import relevel
+from readbuddy.model import Book
+from readbuddy.pipeline import _graft, prepare
+B = 'data/books/you-don-t-know-what-war-is'
+dic = Dictionary('data/ecdict.db')
+assert dic.cefrj, '没有 data/cefrj.csv：先跑 fetch-dict'
+stored = Book.load(f'{B}/book.json')
+
+
+def words(book):
+    return {(p.id, n.start): (n.lemma, n.level) for ch in book.chapters for p in ch.paras for n in p.notes
+            if n.kind == 'word' and not n.rare}
+
+
+before = words(stored)
+book = prepare(f'{B}/source.epub', 'data', dic).book
+_graft(book, stored)
+relevel(book, dic)                       # 只在内存里重算，不写文件
+after = words(book)
+shown = {w for w, lv in before.values() if lv >= 3}
+kept = {before[k][0] for k in before if before[k][1] >= 3 and after.get(k, ('', 9))[1] >= 3}
+dropped = shown - kept
+new = {after[k][0] for k in after if after[k][1] >= 3 and before.get(k, ('', 9))[1] < 3}
+print('六级及以上的单词词头', len(shown), '掉到六级以下', len(dropped),
+      '其中 CEFR-J 档在六级以下', sum(dic.cefrj.get(w, 9) < 3 for w in dropped), '新冒出来', len(new))
+for w in ('excited', 'cute', 'comes', 'rang', 'getting', 'shelling', 'longing'):
+    print(w, sorted({(before[k][1], after.get(k)) for k in before if before[k][0] == w}))
+EOF
+```
+Expected（副本里用同一份数据算过）：
+```
+六级及以上的单词词头 436 掉到六级以下 106 其中 CEFR-J 档在六级以下 72 新冒出来 0
+excited [(3, ('excited', 0))]
+cute [(5, ('cute', 0))]
+comes [(7, ('come', 0))]
+rang [(7, ('ring', 0))]
+getting [(7, ('get', 0))]
+shelling [(6, ('shelling', 5))]
+longing [(3, ('longing', 3))]
+```
+即：默认「六级及以上」时 excited、cute、comes 不再显示（ADR 的 72 个是 CEFR-J 带来的，其余 34 个来自 wordfreq 和变形还原），没有新冒出来的词。数字差几个可以接受（CEFR-J 词表或 wordfreq 版本不同）；差得多、或「新冒出来」不是 0，停下汇报。
+
+- [ ] **Step 3: 《傲慢与偏见》第 1~2 章，先翻译（不做长难句），复制两份**
+
+```bash
+./dev python -m readbuddy translate books/pride.epub --chapters 2-3 --no-long -o out/long-check/pride-nojev --dry-run 2>&1 | grep 预估
+./dev python -m readbuddy translate books/pride.epub --chapters 2-3 --no-long -o out/long-check/pride-nojev --yes 2>&1 | tail -2
 cp -r out/long-check/pride-nojev out/long-check/pride-jev
 ./dev env READBUDDY_JEV_BASE_URL= python -m readbuddy long books/pride.epub -o out/long-check/pride-nojev --dry-run
 ./dev python -m readbuddy long books/pride.epub -o out/long-check/pride-jev --dry-run
+./dev python -c "from readbuddy.model import Book; p = Book.load('out/long-check/pride-nojev/book.json').chapters[1].paras[1]; print(p.id, p.en[:30])"
 ```
-Expected：两次 dry-run 都是「补做长难句：2 章」，分别打印「长难句：候选 19 句；claude-… 判定和讲解，约 $…」和「长难句：候选 19 句；Jev 判定（约 8,550 tokens）+ claude-… 讲解，约 $…」。记下两个预估区间。
+Expected：翻译预估约 $0.18~$0.33（超过 $0.4 先停下汇报）；两次 dry-run 都是「补做长难句：2 章」，分别打印「长难句：候选 22 句；claude-… 判定和讲解，约 $0.08~$0.14」和「长难句：候选 22 句；Jev 判定（约 12,760 tokens）+ claude-… 讲解，约 $0.06~$0.12」，记下两个预估区间；最后一行是 `c3-p2 MR. BENNET was among the earli`（首字母修好了）。
 
-- [ ] **Step 3: 无 Jev、有 Jev 各补做一次**
+- [ ] **Step 4: 无 Jev、有 Jev 各补做一次**
 
 ```bash
 ./dev env READBUDDY_JEV_BASE_URL= python -m readbuddy long books/pride.epub -o out/long-check/pride-nojev --yes 2>&1 | tee out/long-check/pride-nojev.log
 ./dev python -m readbuddy long books/pride.epub -o out/long-check/pride-jev --yes 2>&1 | tee out/long-check/pride-jev.log
 ```
-Expected：两次都以「完成：2 章，全书共标出长难句 N 句；…；约 $…」结束，花费都在 Step 2 的预估区间附近；有 Jev 的那次日志里**没有**「Jev 不可用」。
+Expected：两次都以「完成：2 章，全书共标出长难句 N 句；…；约 $…」结束，花费都在 Step 3 的预估区间附近；有 Jev 的那次日志里**没有**「Jev 不可用」。
 
-- [ ] **Step 4: 对比选中的句子、等级**
+- [ ] **Step 5: 对比选中的句子、等级**
 
 ```bash
-./dev python - <<'EOF'
+./dev python - <<'EOF' | tee out/long-check/pride-compare.txt
 from readbuddy.ecdict import LEVEL_NAMES
 from readbuddy.model import Book
 for name in ('pride-nojev', 'pride-jev'):
@@ -4636,19 +6045,53 @@ for name in ('pride-nojev', 'pride-jev'):
         for p in ch.paras:
             for a in p.analyses:
                 s, e = p.sents[a.sent]
-                print(f'  {p.id}-s{a.sent} {LEVEL_NAMES[a.level]} {a.tags} | {p.en[s:e][:80]}')
+                roles = '、'.join(x.role for x in a.layers)
+                print(f'  {p.id}-s{a.sent} {LEVEL_NAMES[a.level]} {a.tags} [{roles}] | {p.en[s:e][:80]}')
 EOF
 ```
-Expected（规格 §8 的验收）：两份结果里都有 `c2-p3-s0`（第一章第二段 *However little known …*）；**没有**对话短句 *“My dear Mr. Bennet,” said his lady to him one day …*；标出的句子不多（每章几句以内），逐句看一遍是不是真难。把两份的差别（哪些句子只有一边选了、等级差几级）记下来。
+Expected（规格 §8 的验收）：两份结果里都有 `c2-p3-s0`（第一章第二段 *However little known …*）；**没有**对话短句 *“My dear Mr. Bennet,” said his lady to him one day …*；按校准（第 I、II 章判官分别过 5、6 句），有 Jev 的这份大约每章 3~6 句，等级大多是考研；每句的 `[…]` 里是 2~4 个字的作用（让步、时间、主干……），没有破折号、括号。逐句看一遍是不是真难，把两份的差别（哪些句子只有一边选了、等级差几级）记下来。
 
-- [ ] **Step 5: 翻译时顺带做（默认路径）走一遍，应全部命中缓存**
+- [ ] **Step 6: 边界句清单（给用户看，不改阈值）**
+
+列出综合分在阈值附近（0.40~0.53）的候选句，标明标没标出（Jev 结果都在 `data/llm-cache/` 里，不再花钱）：
+
+```bash
+./dev python - <<'EOF' | tee out/long-check/borderline.txt
+from pathlib import Path
+from readbuddy.ecdict import Dictionary
+from readbuddy.jev import JEV_PASS, JevJudge, JevSettings, combined_score
+from readbuddy.llm import cache_read
+from readbuddy.longsent import chapter_items
+from readbuddy.model import Book
+from readbuddy.pipeline import prepare
+dic = Dictionary('data/ecdict.db')
+book = prepare('books/pride.epub', 'data', dic).book
+shown = {(p.id, a.sent) for ch in Book.load('out/long-check/pride-jev/book.json').chapters
+         for p in ch.paras for a in p.analyses}
+judge = JevJudge(JevSettings.from_env(), None)          # 只用它算缓存键，不发请求
+rows = []
+for ch in book.chapters[1:3]:
+    for it in chapter_items(ch):
+        v = cache_read(Path('data/llm-cache'), judge._key(it.text))
+        if v:
+            rows.append((combined_score(v['worth'], v['score']), it.id, (it.p.id, it.c.sent) in shown,
+                         v['worth'], v['score'], it.text))
+print(f'阈值 {JEV_PASS}；有 Jev 结果的候选 {len(rows)} 句')
+for c, sid, ok, w, s, text in sorted(rows, reverse=True):
+    if 0.40 <= c < 0.53:
+        print(f'{c:.3f} {"标出" if ok else "没标"} {sid} worth {w:.2f} score {s:.2f} | {text[:110]}')
+EOF
+```
+Expected：「有 Jev 结果的候选 22 句」；列出的句子里，≥ 0.46 的是「标出」（主模型讲解时说「否」的除外，记下来），< 0.46 的是「没标」。阈值 0.46 是按《傲慢与偏见》I~IX 章 682 句校准定的，**不按这两章改**；把清单原样放进汇报，由用户看哪些该讲、哪些多余。
+
+- [ ] **Step 7: 翻译时顺带做（默认路径）走一遍，应全部命中缓存**
 
 ```bash
 ./dev env READBUDDY_JEV_BASE_URL= python -m readbuddy translate books/pride.epub --chapters 2-3 -o out/long-check/pride-default --yes 2>&1 | tail -4
 ```
-Expected：预估多一行「长难句：候选 19 句…」；结尾「长难句：标出 N 句」，N 和 `pride-nojev` 一样；花费 $0.00 或接近 $0（翻译和长难句都走缓存）。
+Expected：预估多一行「长难句：候选 22 句…」；结尾「长难句：标出 N 句」，N 和 `pride-nojev` 一样；花费 $0.00 或接近 $0（翻译和长难句都走缓存）。
 
-- [ ] **Step 6: 阅读页截图（纸色、夜间、窄屏，file:// 打开）**
+- [ ] **Step 8: 阅读页截图（纸色、夜间、窄屏，file:// 打开）**
 
 ```bash
 agent-browser open "file://$PWD/out/long-check/pride-jev/c2.html"
@@ -4667,9 +6110,11 @@ agent-browser select "#level" "2"
 agent-browser eval "document.querySelectorAll('.ls[aria-expanded=\"true\"]').forEach(b => b.click()); document.querySelector('.lsjump').click(); document.querySelector('.ls[aria-expanded=\"true\"]') ? 'opened' : 'closed'"
 agent-browser close
 ```
-Expected：`1-panel.png` 和 `mockup/long-sentence.html` 的观感一致（句末砖红色「析」、句子轻微着色、面板横跨两栏、分块着色和图例、主干、逐层意思、难点、怎么读懂）；夜间配色是亮色、看得清；窄屏面板全宽；难度调到「GRE 及以上」时低于 GRE 的按钮被隐藏（visible 数变少，展开着的面板自动收起）；先收起所有面板再点章末「本章长难句」的第一条，对应的面板会展开（`opened`）。用 Read 逐张看截图。
+Expected：`1-panel.png` 和 `mockup/long-sentence.html` 的观感一致（句末砖红色「析」、句子轻微着色、面板横跨两栏、分块着色和图例、主干、逐层意思、难点、怎么读懂）；逐层意思每层第一行英文、第二行是「作用」小标签（和边注「熟词僻义」同样式）加中文，没有破折号和竖线；夜间配色是亮色、看得清；窄屏面板全宽；难度调到「GRE 及以上」时低于 GRE 的按钮被隐藏（visible 数变少，展开着的面板自动收起）；先收起所有面板再点章末「本章长难句」的第一条，对应的面板会展开（`opened`）。用 Read 逐张看截图。
 
-- [ ] **Step 7: 战时日记在网页上补做长难句**
+- [ ] **Step 9: 战时日记在网页上补做长难句**
+
+先把 Step 1~7 的实际花费加起来（各次日志最后一行的「约 $」），超过 $0.8 就停下汇报，不做这一步。
 
 常驻服务 `readbuddy-web-1` 还是旧代码，而且和开发容器共用 `./data`。先确认它没有任务在跑，再停下它，用开发容器起新代码的服务：
 
@@ -4680,6 +6125,7 @@ docker compose -f compose.dev.yml run -d --rm --name rb-long -p 127.0.0.1:8781:8
 until curl -sf http://127.0.0.1:8781/api/health; do sleep 1; done
 B=you-don-t-know-what-war-is
 curl -s http://127.0.0.1:8781/api/books/$B | python3 -c "import json,sys; m=json.load(sys.stdin)['meta']; print(m['status'], len(m['done']), m.get('long'), m['usage'])" | tee out/long-check/war-before.txt
+cp data/books/$B/book.json out/long-check/war-book-before.json
 ```
 Expected：第一条命令里没有 `queued`/`preparing`/`running` 的书（有就等它做完或先汇报）；`war-before.txt` 是 `done 58 None {…}`。
 
@@ -4700,7 +6146,7 @@ store.write_preview(bid, pv)
 print(sum(c['long'] for c in pv['chapters']), 'candidates', round(sum(c['long_cost'] or 0 for c in pv['chapters']), 3), 'est', pv['jev'])
 EOF
 ```
-Expected：`199 candidates`（± 几句）、预估约 $0.8 量级、`True`（有 Jev）。
+Expected：`223 candidates`（± 几句）、预估约 $0.9 量级、`True`（有 Jev）。
 
 然后在浏览器里操作：
 
@@ -4718,13 +6164,23 @@ curl -s http://127.0.0.1:8781/api/books/$B | python3 -c "import json,sys; m=json
 ```
 Expected：按钮文字「补做长难句解析（58 章，约 $…～$…）」；进度面板「解析长难句 · 已完成 n / 58 章」、`n / 58 章 · 本次已用 … tokens · $…`，没有「Jev 不可用」（有的话记下来）；完成后章节表里已译章节都显示「长难句 N」，按钮变灰「已翻译的章节都做过长难句解析」。`war-after.txt` 和 `war-before.txt` 的 `usage.cost` 之差就是这次的实际花费。
 
-挑一个标出长难句的章节看阅读页，再收尾：
+补做时重新生成了阅读页，单词等级也跟着重算了，核对一下（和 Step 2 的预期一致），再挑一个标出长难句的章节看阅读页，然后收尾：
 
 ```bash
 ./dev python - <<'EOF'
 from readbuddy.model import Book
-b = Book.load('data/books/you-don-t-know-what-war-is/book.json')
-for ch in b.chapters:
+old = Book.load('out/long-check/war-book-before.json')
+new = Book.load('data/books/you-don-t-know-what-war-is/book.json')
+
+
+def shown(b):
+    return {n.lemma for ch in b.chapters for p in ch.paras for n in p.notes if n.kind == 'word' and not n.rare and n.level >= 3}
+
+
+print('六级及以上的单词词头', len(shown(old)), '→', len(shown(new)))
+print('还显示的', sorted(shown(new) & {'excited', 'cute', 'comes', 'come', 'rang', 'ring', 'getting', 'get'}))
+print('译文没变', all(p.zh == q.zh for a, b in zip(old.chapters, new.chapters) for p, q in zip(a.paras, b.paras)))
+for ch in new.chapters:
     for p in ch.paras:
         for a in p.analyses:
             s, e = p.sents[a.sent]
@@ -4735,20 +6191,20 @@ agent-browser click ".ls"
 agent-browser screenshot out/long-check/7-war-panel.png
 agent-browser close
 docker stop rb-long
-docker compose up -d --build web          # 常驻服务换成新代码（合并到 main 之后再做也可以）
+docker compose up -d --build web          # 常驻服务换成新代码（新镜像带 wordfreq；合并到 main 之后再做也可以）
 ```
-Expected：全书标出的句子很少（预期十几句以内），逐句看是不是真难；没有对话、平铺列举句。
+Expected：「六级及以上的单词词头 436 → 328」左右（掉了约 106 个，几个变形并回原形，没有新增）；「还显示的 []」；「译文没变 True」；全书标出的长难句逐句看是不是真难，没有对话、平铺列举句、只靠一个固定说法卡住的句子。
 
-- [ ] **Step 8: 核对花费并校准系数和阈值**
+- [ ] **Step 10: 核对花费并校准系数**
 
-把实测数据填进下面的脚本（`pride-nojev`、`pride-jev` 的用量看 Step 3 日志最后一行的「输入 / 输出 tokens」和「约 $」，战时日记看 Step 7 前后的 usage 差），算出实际的每句 token 数和通过比例：
+把实测数据填进下面的脚本（`pride-nojev`、`pride-jev` 的用量看 Step 4 日志最后一行的「输入 / 输出 tokens」和「约 $」，战时日记看 Step 9 前后的 usage 差），算出实际的每句 token 数和通过比例：
 
 ```bash
 ./dev python - <<'EOF'
-# 填实测值：候选数、标出句数、主模型输入/输出 tokens（不含 Jev）、实际花费、预估中间值
+# 填实测值：候选数、标出句数、主模型输入/输出 tokens（不含 Jev）、Jev 输入 tokens、实际花费、预估中间值
 runs = {
-    'pride-nojev': dict(cands=19, passed=0, llm_in=0, llm_out=0, cost=0.0, est=0.0, batches=2),
-    'pride-jev':   dict(cands=19, passed=0, llm_in=0, llm_out=0, cost=0.0, est=0.0, batches=2),
+    'pride-nojev': dict(cands=22, passed=0, llm_in=0, llm_out=0, jev_in=0, cost=0.0, est=0.0, batches=2),
+    'pride-jev':   dict(cands=22, passed=0, llm_in=0, llm_out=0, jev_in=0, cost=0.0, est=0.0, batches=2),
 }
 from readbuddy import cost
 for k, r in runs.items():
@@ -4761,6 +6217,7 @@ for k, r in runs.items():
     else:
         out_yes = r['llm_out'] / r['passed']
         per_in = (r['llm_in'] - r['batches'] * cost.LONG_SYSTEM) / r['passed']
+        print(f'{k}: Jev 每句输入 {r["jev_in"] / r["cands"]:.0f}（现 {cost.JEV_IN}）')
     print(f'{k}: 通过比例 {rate:.2f}（现 {cost.PASS_RATE}），每句讲解输出 {out_yes:.0f}（现 {cost.LONG_OUT_YES}），'
           f'每句输入 {per_in:.0f}（现 {cost.LONG_IN}），实际/预估 {r["cost"] / r["est"]:.2f}' if r['est'] else k)
 EOF
@@ -4768,18 +6225,19 @@ EOF
 
 判断：
 - 实际花费落在预估的 ±30% 区间里：系数不改，在汇报里写明实测值。
-- 落在区间外：按上面算出的值改 `src/readbuddy/cost.py` 的 `PASS_RATE`、`LONG_OUT_YES`、`LONG_IN`（取两本书的平均，保留两位有效数字），文件头注释补一句「长难句系数来自 2026-12 实测：《傲慢与偏见》第 1~2 章、战时日记全书」，跑 `./dev pytest -q tests/test_cost.py`（`test_estimate_long_*` 里的期望值按新系数重算），单独提交 `fix: 按实测校准长难句费用系数`。
-- worth 阈值：对比 Step 4 两份结果，若有 Jev 的明显漏掉真难句（无 Jev 选了、读起来确实难，Jev 的 worth 在 0.4~0.5 之间），把 `jev.JEV_WORTH` 调到 0.45；若明显多选了不难的句子，调到 0.55。调了就单独提交 `fix: 按实测调整 Jev 的 worth 阈值`，并在 `test_jev.py::test_worth_threshold_and_level` 里改边界值。
+- 落在区间外：按上面算出的值改 `src/readbuddy/cost.py` 的 `PASS_RATE`、`LONG_OUT_YES`、`LONG_IN`、`JEV_IN`（取两本书的平均，保留两位有效数字），文件头注释补一句「长难句系数来自 2026-12 实测：《傲慢与偏见》第 1~2 章、战时日记全书」，跑 `./dev pytest -q tests/test_cost.py tests/test_cli_long.py`（`test_estimate_long_*` 和 `test_dry_run_with_jev_configured` 里的期望值按新系数重算），单独提交 `fix: 按实测校准长难句费用系数`。
+- **阈值 `JEV_PASS` 不在这里改**：它是按 682 句校准定的。只有出现成批的明显误报或漏报（例如有 Jev 的那份把对话、平铺列举句标出来好几句）才在汇报里提出来，由用户决定。
 
-- [ ] **Step 9: 汇报**
+- [ ] **Step 11: 汇报**
 
-汇报给用户：两本书标出的句数和例句、有无 Jev 的差别、每次的预估和实际花费、Jev 是否稳定（有没有回退到主模型）、截图路径（`out/long-check/*.png`）和观感、是否改了系数和阈值及理由。**不要发 Telegram**（由主控决定）。
+汇报给用户：单词定级核对的数字（Step 2、Step 9）；两本书标出的句数和例句、有无 Jev 的差别、边界句清单（`out/long-check/borderline.txt`）；每次的预估和实际花费、Jev 是否稳定（有没有回退到主模型）；截图路径（`out/long-check/*.png`）和观感；是否改了系数及理由。**不要发 Telegram**（由主控决定）。
 
 ---
 
 ## 自查
 
-- **规格覆盖**：§1 目标与原则 → Task 3（`SYSTEM_JUDGE` 写明宁缺毋滥、平铺不解析、对话一般不解析、不凑数）+ Task 6（没有难句的章也记 `long=True`、不硬凑）；§2 流程 ③′ → Task 6（`run(long=True)` 在翻译后、整理前做）；§3 程序初筛 → Task 1（6 个指标、11 种标签、4 条候选条件，平铺长列举句、对话句不成为候选）；§4 两种判定由 `.env` 决定 → Task 2 `JevSettings.enabled`、Task 3 两套提示词；§4.1 Jev 接口、请求头、UA、`worth`/`level` 问题和 criteria、阈值常量、等级换算、4 并发、共用 `llm-cache/`、单句失败回退、连续失败 5 次整体回退并提示一次、设置页只显示主机名和模型名、测试连接同时测 Jev → Task 2、3、8；§4.2 分批（每章一批、最多 8 句）、附段落译文和程序指标、输出字段、chunks 校验、level 截断、role 归一、缓存键只由本批内容决定 → Task 3；§5 数据 → Task 1（另加 `Chapter.long`，见取舍 1）；§6 网页显示（按钮可键盘操作、`data-lv` 参与难度筛选、服务端生成并转义的面板、横跨两栏、展开时句子着色、四种配色和夜间亮色、窄屏全宽、章末「本章长难句」且没有时不出现）→ Task 4；§7 入口（`translate` 默认做、`--no-long`、`long BOOK.epub [-o] [--chapters]`；网页勾选项默认勾上、补做按钮 `kind=long` 只处理已译未做的章节且可暂停继续、章节表「长难句 N」；预估单独一行、Jev 价格、30% 通过比例）→ Task 5、7、8；§8 测试（每种标签正反例、平铺句不成为候选、chunks 校验、补做只处理该处理的章节、渲染的按钮/转义/`data-lv`/章末小节和没有时不出现、Jev 的请求格式和请求头/阈值和等级/单句回退/连续失败回退/没配置时不调用）→ Task 1~8 的测试；实测（傲慢与偏见第 1~2 章有无 Jev 各一次、战时日记网页补做、核对花费、据此调阈值）→ Task 9；§9 不做的事：没有用 CEFR-J/CEFR-SP 数据、不改写译文、没有读者自标。
-- **占位符**：所有代码步骤都是完整文件或逐字替换块（替换块由脚本从跑通的副本里生成，旧文本在原文件中唯一）；命令都有预期输出。Task 9 是实测，结果要看真实输出，给出了判断标准和校准公式。
-- **命名一致**：`LongCand / Chunk / Layer / Analysis`、`Para.analyses / lscand`、`Chapter.long` 在 model；`features / is_candidate / candidates` 在 sentences；`JevSettings / JevJudge / Verdict / jev_level / make_judge / jev_ping / JEV_*` 在 jev；`cache_read / cache_write / total_usage` 在 llm；`LongOut / SentOut / ChunkOut / LayerOut / Item / LongAnalyzer / analyze_chapters / build_long_prompt / chunks_match / make_analysis / MAX_LONG_BATCH / SYSTEM_JUDGE / SYSTEM_EXPLAIN` 在 longsent；`estimate_long / long_counts` 在 cost；`run(long, judge) / run_long / _save / _long_step` 在 pipeline；`print_long_estimate / long_total / cmd_long` 在 cli；`done_map / long_map / submit_long / Job.long` 在 web.jobs；meta 字段 `long`（章 → 句数）、`with_long` 在 jobs、app、pages 里含义一致；preview 每章 `long / long_cost`、章节行 `long_done`、复选框 `data-lc / data-lcost` 在 pipeline、app、pages、web.js 里一致；进度事件 `stage='long'`、`done/total`（按章）、`notice` 在 pipeline 和 web.js 一致。
-- **测试数**：382 → 403（Task 1）→ 418（Task 2）→ 431（Task 3）→ 436（Task 4）→ 439（Task 5）→ 451（Task 6）→ 460（Task 7）→ 470（Task 8）。每个任务的中间状态都在副本里单独跑过。
+- **规格覆盖**：§1 目标与原则（宁缺毋滥、不设上限）→ Task 6（`SYSTEM_JUDGE` 写明宁缺毋滥、平铺不解析、对话一般不解析、只靠固定说法卡住的不算、不凑数；不设每章上限，`MAX_LONG_BATCH` 只是每批几句）+ Task 9（没有难句的章也记 `long=True`）；§2 流程 ③′ → Task 9（`run(long=True)` 在翻译后、整理前做）；§3 程序初筛 → Task 4（6 个指标、11 种标签含 Only + 状语的否定倒装、5 条候选条件含「≥25 词且 ≥1 个从句」，平铺长列举句、对话句不成为候选）；§4 两种判定由 `.env` 决定 → Task 5 `JevSettings.enabled`、Task 6 两套提示词；§4.1 Jev 接口、请求头、UA、一个请求两个问题（W0、L2 逐字照抄）、综合分和 0.46 阈值常量、没有灰区、等级换算不加偏移、主模型讲解时可以说否、4 并发、共用 `llm-cache/` 且缓存键含整套问题、单句失败回退、连续失败 5 次整体回退并提示一次、设置页只显示主机名和模型名、测试连接同时测 Jev、约 580 token/句 → Task 5、6、8、11；§4.2 分批（每章一批、最多 8 句）、附段落译文和程序指标、输出字段（`layers` 含 `role`）、chunks 校验、level 截断、role 归一、缓存键只由本批内容决定 → Task 6；§5 数据 → Task 4（`Layer.role`；另加 `Chapter.long`，见取舍 10）；§6 网页显示（按钮可键盘操作、`data-lv` 参与难度筛选、服务端生成并转义的面板、横跨两栏、展开时句子着色、四种配色和夜间亮色、逐层意思的作用小标签且为空不显示、不用分隔符、窄屏全宽、章末「本章长难句」且没有时不出现）→ Task 7；§7 入口（`translate` 默认做、`--no-long`、`long BOOK.epub [-o] [--chapters]`；网页勾选项默认勾上、补做按钮 `kind=long` 只处理已译未做的章节且可暂停继续、章节表「长难句 N」；预估单独一行、Jev 价格、30% 通过比例）→ Task 8、10、11；§8 测试（每种标签正反例、平铺句不成为候选、chunks 校验、补做只处理该处理的章节、渲染的按钮/转义/`data-lv`/章末小节和没有时不出现、Jev 的请求格式和请求头/阈值和等级/单句回退/连续失败回退/没配置时不调用）→ Task 4~11 的测试；实测（傲慢与偏见第 1~2 章有无 Jev 各一次、战时日记网页补做、核对花费）→ Task 12；§9 顺带修复：花体首字母 → Task 1；单词定级（CEFR-J 只按原词查、考试标签只借真正变形的原形、wordfreq 分档常量、不用 frq/bnc 和 Octanove、新增 wordfreq 依赖、CEFR-J 随词库下载、README 出处、熟词僻义和短语不动）→ Task 2；AI 补充的注释词先还原原形 → Task 2（`make_note`）+ Task 3（旧数据）；自动重新定级 → Task 3（`finalize` 开头的 `relevel`，翻译、补翻、补做都经过）；§10 不做的事：没有用 CEFR-J 语法表、CEFR-SP，不改写译文，没有读者自标。
+- **术语**：代码注释、提示词、界面文案和本计划都按 `GLOSSARY.md`：候选句（程序初筛出、交给 AI 的）、长难句（判定值得且分块能拼回原句的）、解析（面板内容）、补做（只补长难句、不重翻）、等级（单词、短语、长难句共用的档位）。
+- **占位符**：所有代码步骤都是完整文件或逐字替换块（替换块由脚本从跑通的副本里生成，旧文本在套用时的文件中唯一），命令都有预期输出。Task 12 是实测，结果要看真实输出，给出了判断标准、预期数字和校准公式。
+- **命名一致**：`CAP / _cap_letter / _drop_cap` 在 extract；`CEFRJ_URL / CEFRJ_FILE / CEFR_LEVELS / ZIPF_BANDS / INFLECTIONS / VERB_POS / zipf_level / load_cefrj / fetch_cefrj`、`Dictionary.cefrj / inflection_base / lemma / exam_level / level(key, upos)` 在 ecdict；`relevel` 在 enrich；`LongCand / Chunk / Layer(role) / Analysis`、`Para.analyses / lscand`、`Chapter.long` 在 model；`features / is_candidate / candidates`、`ONLY_ADVERBIALS / MID_WORDS` 在 sentences；`JevSettings / JevJudge / Verdict(combined) / combined_score / jev_level / make_judge / jev_ping / JEV_PASS / QUESTIONS / WORTH_Q / LEVEL_Q / CRITERIA` 在 jev；`cache_read / cache_write / total_usage` 在 llm；`LongOut / SentOut / ChunkOut / LayerOut(role) / Item / LongAnalyzer / analyze_chapters / build_long_prompt / chunks_match / make_analysis / MAX_LONG_BATCH / SYSTEM_JUDGE / SYSTEM_EXPLAIN / _NOT_HARD` 在 longsent；`estimate_long / long_counts / JEV_IN` 在 cost；`run(long, judge) / run_long / _save / _long_step` 在 pipeline；`print_long_estimate / long_total / cmd_long` 在 cli；`done_map / long_map / submit_long / Job.long` 在 web.jobs；meta 字段 `long`（章 → 句数）、`with_long` 在 jobs、app、pages 里含义一致；设置接口 `dict.cefrj` 在 app 和 pages 一致；preview 每章 `long / long_cost`、章节行 `long_done`、复选框 `data-lc / data-lcost` 在 pipeline、app、pages、web.js 里一致；进度事件 `stage='long'`、`done/total`（按章）、`notice` 在 pipeline 和 web.js 一致。
+- **测试数**：382 → 383（Task 1）→ 391（Task 2）→ 394（Task 3）→ 418（Task 4）→ 434（Task 5）→ 448（Task 6）→ 453（Task 7）→ 456（Task 8）→ 469（Task 9）→ 478（Task 10）→ 488（Task 11）。每个任务的中间状态都在干净副本里按本文件套用后单独跑过。
