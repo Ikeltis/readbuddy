@@ -67,6 +67,49 @@ class Usage:
         return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in self.__dict__.items()}
 
 
+def total_usage(*items: Usage | None) -> Usage:
+    """几份用量加起来（大模型 + Jev），返回新的 Usage；None 跳过。"""
+    out = Usage()
+    for u in items:
+        if u is not None:
+            for k in out.__dict__:
+                setattr(out, k, getattr(out, k) + getattr(u, k))
+    return out
+
+
+def cache_read(cache_dir: Path | None, key: str) -> dict | None:
+    """读缓存（llm-cache/<key>.json）；没有、读不了、损坏都当作没命中。"""
+    if cache_dir is None:
+        return None
+    p = Path(cache_dir) / f'{key}.json'
+    try:
+        v = json.loads(p.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return None                                         # 缓存损坏 → 当作没命中
+    return v if isinstance(v, dict) else None
+
+
+def cache_write(cache_dir: Path | None, key: str, value) -> None:
+    """写缓存：唯一临时名 + 替换（并发写同一个 key 不会互相踩）；写不进去就算了（缓存只是省钱用的）。"""
+    if cache_dir is None:
+        return
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=cache_dir, prefix=f'{key}.',
+                                         suffix='.tmp', delete=False) as f:
+            tmp = f.name
+            f.write(json.dumps(value, ensure_ascii=False))
+        os.replace(tmp, Path(cache_dir) / f'{key}.json')
+    except OSError:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
 class BaseLLM:
     def __init__(self, settings: LLMSettings, cache_dir=None):
         self.settings = settings
@@ -84,33 +127,10 @@ class BaseLLM:
         return hashlib.sha256(blob.encode()).hexdigest()
 
     def _get(self, key: str):
-        if self.cache_dir is None:
-            return None
-        p = self.cache_dir / f'{key}.json'
-        try:
-            v = json.loads(p.read_text(encoding='utf-8'))
-        except FileNotFoundError:
-            return None
-        except (OSError, ValueError):
-            return None                                     # 缓存损坏 → 当作没命中
-        return v if isinstance(v, dict) else None
+        return cache_read(self.cache_dir, key)
 
     def _put(self, key: str, value) -> None:
-        if self.cache_dir is not None:
-            p = self.cache_dir / f'{key}.json'
-            tmp = None
-            try:                                            # 唯一临时名：并发写同一个 key 不会互相踩
-                with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=self.cache_dir, prefix=f'{key}.',
-                                                 suffix='.tmp', delete=False) as f:
-                    tmp = f.name
-                    f.write(json.dumps(value, ensure_ascii=False))
-                os.replace(tmp, p)
-            except OSError:
-                if tmp:                                     # 缓存只是省钱用的，写不进去就算了
-                    try:
-                        os.unlink(tmp)
-                    except OSError:
-                        pass
+        cache_write(self.cache_dir, key, value)
 
     # ---------- 调用 ----------
 
