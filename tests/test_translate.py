@@ -501,3 +501,11 @@ def test_translator_stop_skips_split_retries(dic):
         return None                                    # 整批不合格 → 本来要拆开逐段重问
     Translator(FakeLLM(resp), dic, {}, Report(), stop=stop).translate_chapter(ch)
     assert [p.status for p in ch.paras] == ['new', 'new']
+
+
+def test_make_note_keeps_word_that_is_also_an_inflection(dic):
+    """rose 本身也是一个词（有自己的复数 roses）：作名词时不换成 rise；rang 这类纯变形词性标错也照样还原。"""
+    assert dic.lemma('rose', 'NOUN') == 'rose'
+    assert dic.lemma('rose', 'VERB') == 'rise'
+    assert dic.lemma('rang', 'NOUN') == 'ring'
+    assert dic.lemma('rose') == 'rose'          # 没有语境词性：独立的词不换

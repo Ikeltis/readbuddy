@@ -290,6 +290,9 @@ class Dictionary:
         base, kinds = fields.get('0', '').lower(), set(fields.get('1', ''))
         if not base or base == key.lower() or self.entry(base) is None:
             return None
+        if set(fields) - {'0', '1'}:
+            # 本身也是一个词（rose 有自己的复数 roses，ground、found 也是）：只在语境词性对得上变形类型时才算变形
+            return base if any(upos in KIND_POS.get(k, ()) for k in kinds) else None
         return base if kinds & INFLECTIONS or ('i' in kinds and upos in VERB_POS) else None
 
     def lemma(self, key: str, upos: str = '') -> str:
