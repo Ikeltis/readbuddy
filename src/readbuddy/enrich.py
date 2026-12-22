@@ -8,7 +8,8 @@ from .model import WORD_RE, Book
 def relevel(book: Book, dic: Dictionary) -> None:
     """按现在的规则（Dictionary.level）重算全书单词词条和短语子条目的等级，不调用大模型。
     每次重新生成阅读页都会调用（翻译、补翻、补做长难句），已经翻好的书不用重翻就能用上新规则。
-    - spaCy 没还原的变形（comes、rang）顺手换成原形（Dictionary.lemma），语境词性取 p.tokpos；
+    - spaCy 没还原的变形（comes、rang）顺手换成原形，但只在语境词性（p.tokpos）对得上变形类型时换
+      （Dictionary.context_lemma）：作名词的 rose、longing 不换，没有 tokpos（照搬 book.json 的章节、render）时不换；
     - 熟词僻义（等级是 AI 按语境给的）和短语本身的等级不动；词头不在词库里的（换过词库）不动；
     - 重算后整条（连子条目）低于 MIN_NOTE_LEVEL 的词条不再算重点表达（和 unify_phrase_levels 同一条规则）。"""
     from .translate import MIN_NOTE_LEVEL      # translate 也引用本模块的上游，放函数内避免循环导入
@@ -23,7 +24,7 @@ def relevel(book: Book, dic: Dictionary) -> None:
                     if dic.entry(x.lemma) is None:
                         continue
                     upos = tokpos.get(x.start, '')
-                    x.lemma = dic.lemma(x.lemma, upos)
+                    x.lemma = dic.context_lemma(x.lemma, upos)
                     x.level = dic.level(x.lemma, upos)
                 if not n.rare and n.max_level() < MIN_NOTE_LEVEL:
                     n.key, n.usage, n.example_en, n.example_zh = False, '', '', ''

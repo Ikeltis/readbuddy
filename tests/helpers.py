@@ -129,6 +129,9 @@ ECDICT_ROWS = [
     ('shelling', '', 'n. 去壳, 炮轰', '', 17534, 16755, '0:shell/1:i/i:shelling'),
     ('long', '', 'a. 长的, 长久的\\nvi. 渴望', 'zk gk toefl', 217, 254, 'r:longer/t:longest/p:longed/i:longing/d:longed'),
     ('longing', '', 'n. 渴望, 热望\\na. 渴望的', 'cet6 toefl gre', 8159, 8143, '0:long/1:i/i:longing/s:longings'),
+    # 本身也是一个词的变形（rose 是玫瑰，也是 rise 的过去式）
+    ('rose', '', 'n. 玫瑰, 蔷薇\\nrise的过去式', 'zk gk cet4 cet6 ky', 23633, 2179, '0:rise/1:pd/s:roses'),
+    ('rise', '', 'n. 上升, 增加\\nvi. 升起, 起身', 'zk gk cet4 cet6 ky', 727, 644, 'p:rose/i:rising/d:risen/s:rises/3:rises'),
 ]
 # CEFR-J 词表小样本（和 v1.5 的格式一样；bogus 那行是 C1，不认）
 CEFRJ_CSV = ('headword,pos,CEFR,CoreInventory 1,CoreInventory 2,Threshold\n'

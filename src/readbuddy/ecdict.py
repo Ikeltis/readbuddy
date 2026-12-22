@@ -32,6 +32,9 @@ FREQ_BANDS = [(3000, 0), (6000, 3), (10000, 4), (15000, 5), (25000, 6)]
 # 现在分词（i）要看语境词性：当动词用才算（名词化的 longing、shelling 不算）
 INFLECTIONS = frozenset('pd3srt')
 VERB_POS = ('VERB', 'AUX')
+# 变形类型 → 语境里该是什么词性才算这种变形（重算已有词条时换原形用，见 context_lemma）
+KIND_POS = {'p': VERB_POS, 'd': VERB_POS, '3': VERB_POS, 'i': VERB_POS, 's': ('NOUN', 'PROPN'),
+            'r': ('ADJ', 'ADV'), 't': ('ADJ', 'ADV')}
 MAX_SENSE_LINES = 4      # 本书小词典每个词头最多几行释义（每行一个词性）
 # spaCy 词性 → ECDICT 词性前缀，按优先级分组：先找第一组，找不到再找下一组
 UPOS_TAGS: dict[str, tuple[tuple[str, ...], ...]] = {
@@ -294,6 +297,17 @@ class Dictionary:
         base = self.inflection_base(key, upos)
         be = self.entry(base) if base else None
         return base if be is not None and be.translation else key.lower()
+
+    def context_lemma(self, key: str, upos: str) -> str:
+        """比 lemma 更保守：只有语境词性 upos 对得上变形类型时才换成原形（comes 作动词 → come），
+        本身也是一个词的（rose 作名词不换成 rise，excited 作形容词）和没有语境词性的一律不换。
+        重算已经写进 book.json 的词条（enrich.relevel）用：宁可不换，不能把对的词头换错。"""
+        base = self.lemma(key, upos)
+        if not upos or base == key.lower():
+            return key
+        e = self.entry(key)             # lemma 换了原形，说明 key 在词库里
+        fields = dict(part.split(':', 1) for part in e.exchange.split('/') if ':' in part)
+        return base if any(upos in KIND_POS.get(k, ()) for k in fields.get('1', '')) else key
 
     def exam_level(self, key: str) -> int | None:
         """词条本身的考试标签里最低的一档；没有标签返回 None。"""
