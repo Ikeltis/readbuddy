@@ -24,7 +24,7 @@ docker compose -f compose.dev.yml build     # 第一次
   - `READBUDDY_LLM_BASE_URL`、`READBUDDY_LLM_API_KEY`、`READBUDDY_LLM_AUTH_TOKEN`
   - `READBUDDY_LLM_MODEL_LIGHT`（默认 claude-haiku-5-5）、`READBUDDY_LLM_MODEL_HEAVY`（默认 claude-sonnet-5-5）
   - `READBUDDY_LLM_EFFORT_LIGHT` / `_EFFORT_HEAVY`、`READBUDDY_LLM_MAX_WORKERS`（并行章节数，默认 4）
-  - `READBUDDY_JEV_BASE_URL`、`READBUDDY_JEV_API_KEY`、`READBUDDY_JEV_MODEL`（可选，三项都填才启用）：长难句先由 Jev 逐句判定值不值得解析、定难度，只把值得的句子交给翻译模型讲解，省钱。`BASE_URL` 填完整的接口地址（如 `https://host/v1/systemone`）。不配置时由翻译模型一次完成判定和讲解
+  - `READBUDDY_JEV_BASE_URL`、`READBUDDY_JEV_API_KEY`、`READBUDDY_JEV_MODEL`（可选，三项都填才启用）：长难句先由 Jev 逐句判定值不值得解析、定难度，只把值得的句子交给翻译模型解析，省钱。`BASE_URL` 填完整的接口地址（如 `https://host/v1/systemone`）。不配置时由翻译模型一次完成判定和解析
 
 ## 使用
 
@@ -39,7 +39,7 @@ docker compose -f compose.dev.yml build     # 第一次
 - Gutenberg 等版本常把书名页、序言放在目录第一项，试译前先用 `--dry-run` 看看章节列表再挑章。
 - 每次 AI 调用都缓存在 `data/llm-cache/`，中断后重跑同一条命令会从断点继续；翻译失败的段落标为「待翻译」，下次运行自动补上。
 - 结果在 `out/<书名>/`：打开 `index.html` 开始读；`report.json` 里有用量、待翻译和可疑段落。
-- 翻译时默认顺带做长难句解析（加 `--no-long` 关掉）：程序先免费挑出候选句，再由 AI 判定、讲解，宁缺毋滥，没有难句的章一句都不标。费用在预估里单独一行。阅读页里点句末的「析」展开解析，章末有「本章长难句」。
+- 翻译时默认顺带做长难句解析（加 `--no-long` 关掉）：程序先免费挑出候选句，再由 AI 判定、解析，宁缺毋滥，没有难句的章一句都不标。费用在预估里单独一行。阅读页里点句末的「析」展开解析，章末有「本章长难句」。
 - 以前翻好的书用 `long` 补做：只处理已翻译、还没做过长难句的章节（`-o` 指向原来的输出目录，`--chapters` 可以只做几章），结果合并进 book.json 并重新生成网页。
 
 ## 网页界面
