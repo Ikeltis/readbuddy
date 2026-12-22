@@ -58,6 +58,43 @@ class PhraseCand(BaseModel):
     rank: int = 0                  # PHRASE List 名次，其他来源为 0
 
 
+class LongCand(BaseModel):
+    """程序初筛选出的长难句候选（只在构建时用，不写进 book.json）。sent 是 p.sents 的下标。"""
+    sent: int
+    words: int                     # 词数（WORD_RE）
+    clauses: int                   # 从句数
+    depth: int                     # 从句嵌套深度
+    subj: int                      # 主句主语的词数
+    gap: int                       # 主语开头到主句谓语之间的词数
+    coord: float                   # conj、cc 在全句（不含标点）里的比例
+    tags: list[str] = []           # 结构标签（sentences.TAGS 里的）
+
+
+class Chunk(BaseModel):
+    text: str
+    role: Literal['main', 'sub', 'mod', 'ins']     # 主干、从句、修饰成分、插入语
+
+
+class Layer(BaseModel):
+    en: str                        # 原文片段
+    zh: str                        # 这一层的中文意思（不含作用）
+    role: str = ''                 # 作用，2~4 个字（让步、时间、主干、结果）；旧数据没有时为空
+
+
+class Analysis(BaseModel):
+    """一句长难句的解析（B 方案）。sent 是 p.sents 的下标，网页按它把「析」按钮放在句末。"""
+    sent: int
+    level: int                     # 2~7，和词汇共用 ecdict.LEVEL_NAMES
+    tags: list[str] = []
+    words: int
+    chunks: list[Chunk]
+    trunk_en: str
+    trunk_zh: str
+    layers: list[Layer]
+    point: str
+    how: str
+
+
 class NoteRef(BaseModel):
     """脚注引用。脚注编号不在 en 里；start 是编号在 en 里的位置（紧跟的那个字符之后，即编号原来所在处）。"""
     start: int
@@ -79,8 +116,10 @@ class Para(BaseModel):
     status: Literal['new', 'ok', 'pending', 'suspect'] = 'new'
     refs: list[NoteRef] = []       # 段落里的脚注引用，按 start 排序
     backref: str = ''              # 注释段落：引用它的正文段落 id（网页在段首显示 ↩）
+    analyses: list[Analysis] = []  # 长难句解析，按 sent 排序；旧的 book.json 没有这个键，照样能读
     phrases: list[PhraseCand] = Field(default_factory=list, exclude=True)   # 候选短语，nlp.analyze 填
     tokpos: list[tuple[int, str]] = Field(default_factory=list, exclude=True)   # [词起始偏移, spaCy 词性]，nlp.analyze 填
+    lscand: list[LongCand] = Field(default_factory=list, exclude=True)        # 长难句候选，nlp.analyze 填
 
 
 class Chapter(BaseModel):
@@ -90,6 +129,7 @@ class Chapter(BaseModel):
     subtitle: str = ''             # 章名下面的副标题（照常翻译，不算正文段落）
     subtitle_zh: str = ''
     paras: list[Para] = []
+    long: bool = False             # 做过长难句解析（哪怕一句都没标出）；补做时跳过这些章
 
 
 class GlossEntry(BaseModel):

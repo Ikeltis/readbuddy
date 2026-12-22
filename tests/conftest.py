@@ -19,3 +19,12 @@ def dic(dic_path):
     d = Dictionary(dic_path)
     yield d
     d.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_jev(monkeypatch):
+    """./dev 会载入 .env：清掉 READBUDDY_JEV_*，测试里一律不连真的 Jev（要测 Jev 的用例自己给配置和假接口）。"""
+    import os
+    for k in list(os.environ):
+        if k.startswith('READBUDDY_JEV_'):
+            monkeypatch.delenv(k)

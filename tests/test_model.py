@@ -77,3 +77,22 @@ def test_word_re_abbreviations():
     assert [m.group() for m in WORD_RE.finditer('It ended at 6 a.m.')][-1] == 'a.m.'     # 句末的点也算进去
     assert [m.group() for m in WORD_RE.finditer('Mr. Bennet, Mr.Bennet, him.She, Ph.D., a.The')] == [
         'Mr', 'Bennet', 'Mr', 'Bennet', 'him', 'She', 'Ph', 'D', 'a', 'The']              # 只认单字母分段的缩写
+
+
+def test_analyses_roundtrip_and_old_book_json(tmp_path):
+    from readbuddy.model import Analysis, Chunk, Layer, LongCand
+    a = Analysis(sent=0, level=4, tags=['让步倒装'], words=5, chunks=[Chunk(text='Hello there.', role='main')],
+                 trunk_en='Hello', trunk_zh='你好', layers=[Layer(en='Hello', zh='你好', role='主干')], point='难点', how='读法')
+    p = Para(id='c1-p1', en='Hello there.', sents=[(0, 12)], analyses=[a],
+             lscand=[LongCand(sent=0, words=2, clauses=0, depth=0, subj=1, gap=0, coord=0.0)])
+    b = Book(title='T', chapters=[Chapter(id='c1', title='I', long=True, paras=[p])])
+    b.save(tmp_path / 'book.json')
+    text = (tmp_path / 'book.json').read_text('utf-8')
+    assert 'lscand' not in text and '"long": true' in text
+    back = Book.load(tmp_path / 'book.json')
+    assert back.chapters[0].long and back.chapters[0].paras[0].analyses == [a]
+    old = '{"title": "T", "chapters": [{"id": "c1", "title": "I", "paras": [{"id": "c1-p1", "en": "x"}]}]}'
+    (tmp_path / 'old.json').write_text(old, encoding='utf-8')
+    ob = Book.load(tmp_path / 'old.json')                                  # 没有 analyses、long 的旧 book.json
+    assert ob.chapters[0].long is False and ob.chapters[0].paras[0].analyses == []
+    assert Layer.model_validate({'en': 'a', 'zh': '甲'}).role == ''         # 没有 role 的旧解析
