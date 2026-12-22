@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..ecdict import Dictionary, fetch
+from ..ecdict import Dictionary, fetch, fetch_cefrj
 from ..epub import EpubError
 from ..llm import LLMError, LLMSettings, make_llm
 from ..phrases import fetch_list
@@ -326,6 +326,7 @@ class JobQueue:
         try:
             fetch(self.data)
             fetch_list(self.data)
+            fetch_cefrj(self.data)
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             status = {'state': 'error', 'message': str(e)}

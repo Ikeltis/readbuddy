@@ -252,6 +252,20 @@ def test_translate_uses_phrase_list_and_unifies_levels(env, monkeypatch, capsys)
     assert '没有短语表' not in capsys.readouterr().err
 
 
+def test_cefrj_hint_and_fetch_dict(env, monkeypatch, capsys):
+    from helpers import CEFRJ_CSV
+    tmp_path, epub = env
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    assert '没有 CEFR-J 词表' in capsys.readouterr().err                   # 没有也照样能跑，只提示
+    (tmp_path / 'data' / 'cefrj.csv').write_text(CEFRJ_CSV, encoding='utf-8')
+    assert cli.main(['translate', str(epub), '--dry-run']) == 0
+    assert 'CEFR-J' not in capsys.readouterr().err
+    calls = []
+    for name in ('fetch', 'fetch_list', 'fetch_cefrj'):
+        monkeypatch.setattr(cli, name, lambda d, name=name: calls.append(name))
+    assert cli.main(['fetch-dict']) == 0 and calls == ['fetch', 'fetch_list', 'fetch_cefrj']
+
+
 def test_translate_without_phrase_list_hints(env, monkeypatch, capsys):
     tmp_path, epub = env
     monkeypatch.setattr(cli, 'make_llm', lambda settings, cache_dir: FakeLLM(responder))

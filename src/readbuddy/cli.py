@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from .cost import estimate
-from .ecdict import Dictionary, fetch
+from .ecdict import Dictionary, fetch, fetch_cefrj
 from .epub import EpubError
 from .llm import LLMError, LLMSettings, make_llm
 from .model import Book
@@ -72,8 +72,11 @@ def cmd_translate(a, data: Path) -> int:
 
 def _translate(a, data: Path, dic: Dictionary) -> int:
     if dic.legacy:
-        print('提示：词库是旧版（缺牛津 3000 和柯林斯星级），cannot 这类没有词频名次的词会被当成超纲；'
+        print('提示：词库是旧版（缺牛津 3000 和柯林斯星级）；'
               '运行 python -m readbuddy fetch-dict 重建（已下载的文件不会重新下载）', file=sys.stderr)
+    if not dic.cefrj:
+        print(f'提示：没有 CEFR-J 词表 {data / "cefrj.csv"}，单词等级只按考试标签和词频定（cute、excited 这类常用词会偏高）；'
+              f'运行 python -m readbuddy fetch-dict 可以补上', file=sys.stderr)
     chosen_ids: list[str] = []
 
     def parsed(book: Book, has_list: bool) -> None:
@@ -169,7 +172,7 @@ def cmd_serve(a, data: Path) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog='readbuddy', description='书搭子：英文 EPUB → 中英对照学习网页')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    sub.add_parser('fetch-dict', help='下载 ECDICT 和 PHRASE List 并建词库（只需一次）')
+    sub.add_parser('fetch-dict', help='下载 ECDICT、PHRASE List 和 CEFR-J 词表并建词库（只需一次）')
     t = sub.add_parser('translate', help='翻译一本书并生成网页')
     t.add_argument('epub')
     t.add_argument('-o', '--out', help='输出目录（默认 out/<书名>）')
@@ -189,6 +192,7 @@ def main(argv=None) -> int:
         if a.cmd == 'fetch-dict':
             fetch(data)
             fetch_list(data)
+            fetch_cefrj(data)
             return 0
         if a.cmd == 'render':
             return cmd_render(a)

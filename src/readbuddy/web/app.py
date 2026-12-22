@@ -354,7 +354,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                 log.exception('打不开词库 %s', db)
                 ok = False
         out = {'dict': {'ecdict': ok, 'legacy': legacy, 'needs_rebuild': legacy or not ok,
-                        'phrase_list': (data / 'phrase-list.tsv').exists()},
+                        'phrase_list': (data / 'phrase-list.tsv').exists(), 'cefrj': (data / 'cefrj.csv').exists()},
                'rebuild': dict(jobs.dict_status)}
         try:
             s = settings_factory()

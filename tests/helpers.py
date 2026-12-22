@@ -71,7 +71,8 @@ ECDICT_ROWS = [
     ('let', 'let', 'vt. 让；出租', 'zk gk cet4', 100, 100, ''),
     ('good', 'gud', 'adj. 好的', 'zk gk', 80, 90, ''),
     ('aback', "ə'bæk", 'adv. 向后地；朝后地', '', 11826, 12786, ''),
-    ('universal', '', 'a. 宇宙的, 全世界的, 普遍的, 一般的, 普通的, 全体的\\n[医] 通用的', '', 900, 1000, ''),
+    ('universal', '', 'a. 宇宙的, 全世界的, 普遍的, 一般的, 普通的, 全体的\\n[医] 通用的', 'gk cet4 cet6 ky toefl ielts',
+     2968, 2642, 's:universals'),
     ('hastily', '', 'adv. 不耐烦, 忍受不了, 急躁, [表]急欲, 迫切', '', 0, 0, ''),
     ('generic', '', 'n. [医] 通用的, 万能的', '', 0, 0, ''),
     ('wordy', '', 'n. 一二三四五六七八九十, 甲乙丙丁戊己庚辛壬癸, 子丑寅卯辰巳午未申酉, 天地玄黄宇宙洪荒', '', 0, 0, ''),
@@ -114,7 +115,26 @@ ECDICT_ROWS = [
     ('consider', '', 'vt. 考虑, 认为, 照顾, 体谅, 尊重, 细想, 打算, 看待\\nvi. 考虑, 细想, 深思熟虑, 仔细思考', 'zk gk', 400, 410, ''),
     ('quickly', "'kwikli", 'adv. 快速地', 'zk gk', 900, 950, ''),
     ('m', '', '[计] 尾数, 主要', '', 34055, 4442, ''),
+    # 定级用（和真 ECDICT 一致）：没有标签的变形（comes、rang、getting、shelling）、名词化的 -ing 词、新词
+    ('cute', '', 'a. 可爱的, 聪明的', 'ielts', 11929, 4345, 't:cutest/r:cuter'),
+    ('excited', '', 'a. 兴奋的, 激动的', '', 4106, 3426, 'd:excited/0:excited/1:dp/p:excited'),
+    ('come', '', 'vi. 过来, 来, 到达', 'zk gk ielts', 65, 70, 'p:came/i:coming/3:comes/d:come/0:come/1:d'),
+    ('comes', '', 'v. 来自；从…来（come的三单形式）', '', 0, 0, '0:come/1:3'),
+    ('ring', '', 'n. 环, 铃\\nv. 按铃, 打电话', 'zk gk toefl', 1305, 1678, 'p:rang/s:rings/i:ringing/d:rung/3:rings'),
+    ('rang', '', 'ring的过去式', '', 0, 0, '0:ring/1:pd'),
+    ('get', '', 'vt. 得到, 获得, 变成', 'zk gk ielts', 41, 39, 'd:got/p:got/i:getting/3:gets'),
+    ('getting', '', 'n. 采煤, 采掘；获得', '', 0, 0, '0:get/1:i'),
+    ('shell', '', 'n. 贝壳, 炮弹\\nvt. 去壳, 炮击', 'cet4 cet6 ky toefl ielts gre', 2687, 2560,
+     's:shells/i:shelling/d:shelled/p:shelled/3:shells'),
+    ('shelling', '', 'n. 去壳, 炮轰', '', 17534, 16755, '0:shell/1:i/i:shelling'),
+    ('long', '', 'a. 长的, 长久的\\nvi. 渴望', 'zk gk toefl', 217, 254, 'r:longer/t:longest/p:longed/i:longing/d:longed'),
+    ('longing', '', 'n. 渴望, 热望\\na. 渴望的', 'cet6 toefl gre', 8159, 8143, '0:long/1:i/i:longing/s:longings'),
 ]
+# CEFR-J 词表小样本（和 v1.5 的格式一样；bogus 那行是 C1，不认）
+CEFRJ_CSV = ('headword,pos,CEFR,CoreInventory 1,CoreInventory 2,Threshold\n'
+             'come,verb,A1,,,\ncute,adjective,A1,,,\nexcited,adjective,A1,,,\nOK/okay,adjective,A1,,,\n'
+             'OK/okay,adverb,A1,,,\nimpatiently,adverb,B2,,,\nshell,noun,A2,,,\nshell,verb,B2,,,\n'
+             'truth,noun,A2,"News, lifestyles and current affairs",,\nbogus,adjective,C1,,,\n')
 # 柯林斯星级、牛津 3000（只列有的）：word → (collins, oxford)
 ECDICT_STARS = {'cannot': ('', '1'), 'a.m.': ('2', ''), 'e.g.': ('2', ''), 'perchance': ('1', ''), 'can': ('2', '1'),
                 'address': ('4', '1'), 'say': ('5', '1'), 'house': ('5', '1')}

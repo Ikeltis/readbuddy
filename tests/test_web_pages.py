@@ -87,6 +87,7 @@ def test_settings_page(web, monkeypatch):
     monkeypatch.delenv('ANTHROPIC_BASE_URL', raising=False)      # 开发容器的 .env 可能配了中转
     html = web.get('/settings').text
     assert 'claude-sonnet-5-5' in html and 'api.anthropic.com' in html and '测试连接' in html and '重建词库' in html
+    assert '<dt>CEFR-J 词表</dt><dd>没有（单词等级只按考试标签和词频定）</dd>' in html
     assert _init_data(html)['rebuild'] == {'state': 'idle', 'message': ''}
 
 

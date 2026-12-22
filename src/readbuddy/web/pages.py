@@ -181,8 +181,10 @@ def settings_page(s: dict) -> str:
             '<p class="msg" id="testMsg" role="status" aria-live="polite"></p></section>'
             '<section class="panel"><h2>词库</h2><dl class="kv">'
             f'<dt>ECDICT</dt><dd>{dict_state}</dd>'
-            f'<dt>短语表</dt><dd>{"有" if d["phrase_list"] else "没有"}</dd></dl>'
-            '<p class="hint">重建会下载 ECDICT（约 63 MB）和 PHRASE List（已下载的不会重新下载），排在翻译任务后面做。</p>'
+            f'<dt>短语表</dt><dd>{"有" if d["phrase_list"] else "没有"}</dd>'
+            f'<dt>CEFR-J 词表</dt><dd>{"有" if d.get("cefrj") else "没有（单词等级只按考试标签和词频定）"}</dd></dl>'
+            '<p class="hint">重建会下载 ECDICT（约 63 MB）、PHRASE List 和 CEFR-J 词表（已下载的不会重新下载），'
+            '排在翻译任务后面做。</p>'
             '<div class="actions"><button type="button" class="btn' + (' primary' if d.get('needs_rebuild') else '') + '" id="dictBtn">重建词库</button></div>'
             '<p class="msg" id="dictMsg" role="status" aria-live="polite"></p></section>')
     return layout('设置 · 书搭子', 'settings', body, {'rebuild': s['rebuild']})

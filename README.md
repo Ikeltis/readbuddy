@@ -8,11 +8,13 @@
 
 ```bash
 docker compose -f compose.dev.yml build     # 第一次
-./dev python -m readbuddy fetch-dict         # 下载 ECDICT 词库（约 63 MB，只需一次）
+./dev python -m readbuddy fetch-dict         # 下载 ECDICT 词库（约 63 MB）、短语表和 CEFR-J 词表，只需一次
 ./dev python -m readbuddy ping               # 测试大模型连接
 ```
 
-从 v1.3 之前的版本升级后，要重新运行一次 `./dev python -m readbuddy fetch-dict`：v1.3 的词库多了牛津 3000 和柯林斯星级两列（oxford、collins），旧词库能用，但没有名次的常见词（如 cannot）会被当成超纲。已下载的文件不会重新下载。
+从 v1.3 之前的版本升级后，要重新运行一次 `./dev python -m readbuddy fetch-dict`：v1.3 的词库多了牛津 3000 和柯林斯星级两列（oxford、collins）。已下载的文件不会重新下载。
+
+单词等级改成「考试标签、CEFR-J、wordfreq 词频取较低的一档」（理由见 `docs/adr/0001-cefrj-first-word-levels.md`）之后：先重建开发镜像（`docker compose -f compose.dev.yml build`，新增依赖 wordfreq），再运行一次 `fetch-dict`（或在网页「设置」里点「重建词库」）下载 CEFR-J 词表。没有这个词表也能用，只是 cute、excited 这类常用词的等级会偏高。已经翻好的书不用重新翻译：以后每次重新生成阅读页（补翻、补做长难句）都会按新规则重算全书单词的等级，不花钱。
 
 大模型凭据从环境变量读取，**不要写进仓库**：
 
@@ -61,3 +63,9 @@ docker compose up -d --build        # 常驻运行（restart: unless-stopped）�
 ```
 
 设计文档：`docs/superpowers/specs/2026-12-20-readbuddy-design.md`。
+
+## 数据来源
+
+- 词典：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）。
+- 单词等级用到 CEFR-J 词表（`data/cefrj.csv`，由 `fetch-dict` 从 [olp-en-cefrj](https://github.com/openlanguageprofiles/olp-en-cefrj) 下载）：The CEFR-J Wordlist Version 1.5. Compiled by Yukio Tono, Tokyo University of Foreign Studies.
+- 词频分档用 [wordfreq](https://github.com/rspeer/wordfreq)，它的数据按 CC BY-SA 4.0 授权。

@@ -191,7 +191,8 @@ def test_settings(web, monkeypatch):
     import readbuddy.web.jobs as jobs
     s = web.get('/api/settings').json()
     assert (s['model_heavy'], s['model_light'], s['host']) == ('claude-sonnet-5-5', 'claude-haiku-5-5', 'api.anthropic.com')
-    assert s['dict'] == {'ecdict': True, 'legacy': False, 'needs_rebuild': False, 'phrase_list': False} and s['rebuild']['state'] == 'idle'
+    assert s['dict'] == {'ecdict': True, 'legacy': False, 'needs_rebuild': False, 'phrase_list': False,
+                         'cefrj': False} and s['rebuild']['state'] == 'idle'
     from readbuddy.pipeline import _Pong
     web.state['responder'] = lambda *a: _Pong(ok=True)
     r = web.post('/api/settings/test').json()
