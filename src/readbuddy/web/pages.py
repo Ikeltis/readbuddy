@@ -77,6 +77,8 @@ def chapter_state(c: dict) -> str:
     if c['state'] == 'new':
         return '<span class="st new">未译</span>'
     ls = '' if c.get('long_done') is None else f'<span class="st ls">长难句 {c["long_done"]}</span>'
+    if c.get('audio'):
+        ls += '<span class="st au">有声</span>'
     if c['pending']:
         return f'<span class="st warn">已译 · 有 {c["pending"]} 段待补</span>{ls}'
     return f'<span class="st ok">已译</span>{ls}'
@@ -134,8 +136,16 @@ def audio_panel(d: dict) -> str:
               if sug.get('voice') else '')
     n, total = a.get('chapters', 0), len(meta.get('done', {}))
     summary = (f'已生成 {n} / {total} 章 · 共 {fmt_dur(a.get("dur"))}' if n else f'还没有生成（已翻译 {total} 章）')
-    m4b = (f'<a class="btn" id="m4bBtn" href="/api/books/{esc(bid)}/audio.m4b" download>下载有声书 m4b</a>'
-           if a.get('m4b') else '')
+    m4b_busy = a.get('m4b_state') in ('queued', 'running')
+    if a.get('m4b') and not m4b_busy:
+        m4b = f'<a class="btn" id="m4bBtn" href="/api/books/{esc(bid)}/audio.m4b" download>下载有声书 m4b</a>'
+    elif n:
+        m4b = (f'<button type="button" class="btn" id="m4bMake"{" disabled" if m4b_busy else ""} '
+               f'title="把已有音频的 {n} 章合成一个带章节的 m4b，几分钟">'
+               f'{"正在合成 m4b…" if m4b_busy else "合成整本 m4b"}</button>')
+    else:
+        m4b = ''
+    m4b_msg = a.get('m4b_message') or ''
     label = '更新朗读' if n else '生成朗读'
     return ('<section class="panel" id="audioPanel" aria-labelledby="aTitle">'
             '<h2 id="aTitle">有声 · 英文朗读</h2>'
@@ -151,6 +161,9 @@ def audio_panel(d: dict) -> str:
             f'<button type="button" class="btn primary" id="audioBtn">{label}</button>'
             '<button type="button" class="btn" id="audioStop" hidden>停止</button>'
             f'{m4b}</div>'
+            '<p class="opt"><label><input type="checkbox" id="audioSel">只生成勾选的章节</label>'
+            '<span class="hint">（勾选下面章节表里已翻译的章节；不勾就做全部已译章节）</span></p>'
+            f'<p class="pmsg" id="m4bMsg" role="status" aria-live="polite">{esc(m4b_msg)}</p>'
             f'<p class="hint" id="aiReason"{"" if reason else " hidden"}>{reason}</p>'
             '<p class="hint">免费（微软 Edge 朗读，非官方接口，偶尔会限流）。只读英文原文，一章几分钟。'
             '已合成的段落有缓存：停下、出错或新翻译了章节，再点一次只补没做的。'

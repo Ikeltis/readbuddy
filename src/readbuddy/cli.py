@@ -256,7 +256,7 @@ def cmd_render(a, data: Path) -> int:
 
 def cmd_audio(a, data: Path) -> int:
     """给已翻译的书生成英文朗读：读 book.json，音频写进同目录的 audio/，再重新生成阅读页（挂上播放器）。"""
-    from .audio import TTSError, build_audio, default_voice, fmt_dur, read_manifest
+    from .audio import TTSError, build_audio, default_voice, fmt_dur, make_m4b, read_manifest
 
     path = Path(a.book_json)
     if path.is_dir():
@@ -287,7 +287,7 @@ def cmd_audio(a, data: Path) -> int:
     n = len(ids) if ids is not None else len(book.chapters)
     print(f'《{book.title}》生成朗读：{n} 章，音色 {voice}（已合成的段落走缓存 {data / "tts-cache"}）', file=sys.stderr)
     try:
-        res = build_audio(book, out, data / 'tts-cache', voice=voice, chapter_ids=ids, m4b=not a.no_m4b,
+        res = build_audio(book, out, data / 'tts-cache', voice=voice, chapter_ids=ids,
                           workers=a.workers, log=lambda s: print(s, file=sys.stderr))
     except TTSError as e:
         print(f'错误：{e}。已做完的章节已经写好，重跑同一条命令会接着做。', file=sys.stderr)
@@ -297,8 +297,15 @@ def cmd_audio(a, data: Path) -> int:
     total = sum(c['dur'] for c in read_manifest(out / 'audio').get('chapters', {}).values())
     print(f'完成：{len(res.done)} 章；新合成 {res.synthesized} 段（其余走缓存）；用时 {res.seconds} 秒；'
           f'全书音频共 {fmt_dur(total)}', file=sys.stderr)
-    print(f'有声书：{res.m4b}' if res.m4b else f'm4b：{res.m4b_note}', file=sys.stderr)
     print(f'网页：{out / "index.html"}（章节页顶栏「朗读」）', file=sys.stderr)
+    if a.m4b:
+        print('合成整本 m4b…', file=sys.stderr)
+        try:
+            m4b, n = make_m4b(book, out)
+        except TTSError as e:
+            print(f'错误：m4b 没合成：{e}', file=sys.stderr)
+            return 1
+        print(f'有声书：{m4b}（{n} 章）', file=sys.stderr)
     return 0
 
 
@@ -341,13 +348,13 @@ def main(argv=None) -> int:
     r = sub.add_parser('render', help='用已有的 book.json 重新生成网页（不调用大模型）')
     r.add_argument('book_json')
     r.add_argument('-o', '--out')
-    au = sub.add_parser('audio', help='给已翻译的章节生成英文朗读（每章 mp3 + 句子时间表 + 整本 m4b）')
+    au = sub.add_parser('audio', help='给已翻译的章节生成英文朗读（每章 mp3 + 句子时间表；加 --m4b 再合成整本）')
     au.add_argument('book_json', help='book.json 或它所在的输出目录')
     au.add_argument('--voice', help='edge-tts 音色，如 en-US-ChristopherNeural、en-GB-OliverNeural；'
                                     'ai = 让 AI 按书的内容挑（轻量模型一次调用）。默认沿用上次的，'
                                     '否则读 READBUDDY_TTS_VOICE，再否则 en-US-AndrewNeural')
     au.add_argument('--chapters', help='只做部分章节（按 book.json 里的顺序），如 1-3 或 2,5')
-    au.add_argument('--no-m4b', action='store_true', help='不生成整本 m4b')
+    au.add_argument('--m4b', action='store_true', help='做完后把所有已有音频的章节合成整本 audio/book.m4b（要 ffmpeg）')
     au.add_argument('--workers', type=int, default=3, help='同时合成的段落数（默认 3）')
     sub.add_parser('ping', help='测试大模型连接')
     w = sub.add_parser('serve', help='启动网页界面（书架、上传、翻译进度、阅读）')

@@ -181,10 +181,13 @@ class Store:
             if m.get('status') in BUSY:
                 self.update(m['id'], status='interrupted', message='服务重启时任务还没完成，点「继续」接着做')
                 hit.append(m['id'])
-            a = m.get('audio') or {}
+            a = dict(m.get('audio') or {})
             if a.get('state') in ('queued', 'running'):
-                self.update(m['id'], audio={**a, 'state': 'interrupted',
-                                            'message': '服务重启时朗读还没生成完，再点「生成」会接着做'})
+                a.update(state='interrupted', message='服务重启时朗读还没生成完，再点「生成」会接着做')
+            if a.get('m4b_state') in ('queued', 'running'):
+                a.update(m4b_state='error', m4b_message='服务重启时 m4b 还没合成完，再点一次「合成整本 m4b」')
+            if a != (m.get('audio') or {}):
+                self.update(m['id'], audio=a)
                 hit.append(m['id'])
         return hit
 

@@ -99,10 +99,10 @@ def test_segments_reads_title_and_text_only():
 def test_build_writes_chapters_js_manifest_and_uses_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(audio, 'silence', lambda s, d: FRAME * 10)          # 段间 0.24 秒（不依赖 ffmpeg）
     book, eng, events = make_book(), FakeTTS(), []
-    res = build_audio(book, tmp_path / 'site', tmp_path / 'cache', engine=eng, voice='en-GB-RyanNeural', m4b=False,
+    res = build_audio(book, tmp_path / 'site', tmp_path / 'cache', engine=eng, voice='en-GB-RyanNeural',
                       progress=events.append, backoff=0)
     assert res.done == ['c1', 'c2'] and not res.stopped and res.synthesized == 5
-    assert res.m4b is None and res.m4b_note == '没有要求生成 m4b'
+    assert not (tmp_path / 'site' / 'audio' / 'book.m4b').exists()        # m4b 按需合成，生成朗读时不做
     d = tmp_path / 'site' / 'audio'
     a = js_data(d / 'c1.js')
     # 标题 2 词 0.24 秒 + 静音 0.24；第一段 8 个词：第二句从第 5 个词 “My 开始
@@ -117,22 +117,35 @@ def test_build_writes_chapters_js_manifest_and_uses_cache(tmp_path, monkeypatch)
     assert 'A note body.' not in eng.calls
 
     eng2 = FakeTTS()
-    res = build_audio(book, tmp_path / 'site', tmp_path / 'cache', engine=eng2, voice='en-GB-RyanNeural', m4b=False)
+    res = build_audio(book, tmp_path / 'site', tmp_path / 'cache', engine=eng2, voice='en-GB-RyanNeural')
     assert eng2.calls == [] and res.synthesized == 0 and res.done == ['c1', 'c2']      # 全走缓存
-    build_audio(book, tmp_path / 'site', tmp_path / 'cache', engine=eng2, voice='en-US-AvaNeural', m4b=False,
+    build_audio(book, tmp_path / 'site', tmp_path / 'cache', engine=eng2, voice='en-US-AvaNeural',
                 chapter_ids=['c2'])
     assert len(eng2.calls) == 2                                                          # 换音色要重做
-    assert set(read_manifest(d)['chapters']) == {'c2'}                                   # 旧音色的章作废
+    m = read_manifest(d)
+    assert m['voice'] == 'en-US-AvaNeural' and set(m['chapters']) == {'c1', 'c2'}        # 别的章不动
+    assert {k: c['voice'] for k, c in m['chapters'].items()} == {'c1': 'en-GB-RyanNeural', 'c2': 'en-US-AvaNeural'}
+
+
+def test_old_manifest_without_chapter_voice(tmp_path):
+    book = make_book()
+    build_audio(book, tmp_path, tmp_path / 'cache', engine=FakeTTS(), voice='en-GB-RyanNeural', chapter_ids=['c1'])
+    p = tmp_path / 'audio' / 'manifest.json'
+    m = json.loads(p.read_text())
+    del m['chapters']['c1']['voice']                                     # 上一版的 manifest：音色只记在全书上
+    p.write_text(json.dumps(m))
+    build_audio(book, tmp_path, tmp_path / 'cache', engine=FakeTTS(), voice='en-US-AvaNeural', chapter_ids=['c2'])
+    assert read_manifest(tmp_path / 'audio')['chapters']['c1']['voice'] == 'en-GB-RyanNeural'
 
 
 def test_retry_then_fail(tmp_path):
     book = make_book()
     res = build_audio(book, tmp_path / 's', tmp_path / 'c', engine=FakeTTS(fail=2), voice='en-US-AvaNeural',
-                      m4b=False, chapter_ids=['c2'], workers=1, backoff=0)
+                      chapter_ids=['c2'], workers=1, backoff=0)
     assert res.done == ['c2']
     with pytest.raises(TTSError, match='已重试 1 次'):
         build_audio(book, tmp_path / 's2', tmp_path / 'c2', engine=FakeTTS(fail=99), voice='en-US-AvaNeural',
-                    m4b=False, retries=1, backoff=0)
+                    retries=1, backoff=0)
 
 
 def test_stop_keeps_finished_chapters(tmp_path):
@@ -140,7 +153,7 @@ def test_stop_keeps_finished_chapters(tmp_path):
     eng = FakeTTS(on_call=lambda text: stop.set() if text.startswith('CHAPTER II') else None)
     res = build_audio(make_book(), tmp_path / 's', tmp_path / 'c', engine=eng, voice='en-US-AvaNeural', stop=stop,
                       workers=1, backoff=0)
-    assert res.stopped and res.done == ['c1'] and res.m4b is None and '停下' in res.m4b_note
+    assert res.stopped and res.done == ['c1']
     assert (tmp_path / 's' / 'audio' / 'c1.js').exists() and not (tmp_path / 's' / 'audio' / 'c2.js').exists()
 
 
@@ -150,19 +163,34 @@ def test_bad_voice(tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which('ffmpeg'), reason='没有 ffmpeg')
-def test_m4b_has_chapters(tmp_path):
-    res = build_audio(make_book(), tmp_path / 's', tmp_path / 'c', engine=FakeTTS(), voice='en-US-AvaNeural')
-    assert res.m4b == tmp_path / 's' / 'audio' / 'book.m4b'
-    out = subprocess.run(['ffprobe', '-v', 'error', '-show_chapters', '-of', 'json', str(res.m4b)],
+def test_m4b_on_demand_and_invalidated(tmp_path):
+    from readbuddy.audio import make_m4b
+    book = make_book()
+    with pytest.raises(TTSError, match='还没有'):
+        make_m4b(book, tmp_path / 's')
+    build_audio(book, tmp_path / 's', tmp_path / 'c', engine=FakeTTS(), voice='en-US-AvaNeural')
+    m4b, n = make_m4b(book, tmp_path / 's')
+    assert m4b == tmp_path / 's' / 'audio' / 'book.m4b' and n == 2
+    out = subprocess.run(['ffprobe', '-v', 'error', '-show_chapters', '-of', 'json', str(m4b)],
                          capture_output=True, text=True, check=True).stdout
     assert [c['tags']['title'] for c in json.loads(out)['chapters']] == ['CHAPTER I.', 'CHAPTER II.']
+    build_audio(book, tmp_path / 's', tmp_path / 'c', engine=FakeTTS(), voice='en-US-AvaNeural', chapter_ids=['c2'])
+    assert not m4b.exists()                                               # 重做了一章：旧的 m4b 作废
+
+
+def test_m4b_without_ffmpeg(tmp_path, monkeypatch):
+    from readbuddy.audio import make_m4b
+    build_audio(make_book(), tmp_path, tmp_path / 'c', engine=FakeTTS(), voice='en-US-AvaNeural')
+    monkeypatch.setattr(audio.shutil, 'which', lambda name: None)
+    with pytest.raises(TTSError, match='ffmpeg'):
+        make_m4b(make_book(), tmp_path)
 
 
 # ---------- 阅读页 ----------
 
 def test_render_hooks_player_only_for_chapters_with_audio(tmp_path):
     book = make_book()
-    build_audio(book, tmp_path, tmp_path / 'cache', engine=FakeTTS(), voice='en-US-AvaNeural', m4b=False,
+    build_audio(book, tmp_path, tmp_path / 'cache', engine=FakeTTS(), voice='en-US-AvaNeural',
                 chapter_ids=['c1'])
     render_book(book, tmp_path, 'test')
     c1, c2 = (tmp_path / 'c1.html').read_text(), (tmp_path / 'c2.html').read_text()
@@ -175,7 +203,7 @@ def test_write_site_web_keeps_audio(tmp_path):
     book = make_book()
     site = tmp_path / 'site'
     write_site(book, {}, site, 'test', web=True)
-    build_audio(book, site, tmp_path / 'cache', engine=FakeTTS(), voice='en-US-AvaNeural', m4b=False)
+    build_audio(book, site, tmp_path / 'cache', engine=FakeTTS(), voice='en-US-AvaNeural')
     write_site(book, {}, site, 'test', web=True)                      # 重新翻译后整个站点重建
     assert (site / 'audio' / 'c1.mp3').is_file() and 'audio/c1.js' in (site / 'c1.html').read_text()
 
@@ -242,12 +270,15 @@ def test_cli_audio(tmp_path, monkeypatch, capsys):
     book = make_book()
     render_book(book, out, 'test')
     book.save(out / 'book.json')
-    assert main(['audio', str(out), '--chapters', '2', '--no-m4b', '--voice', 'en-GB-RyanNeural']) == 0
+    assert main(['audio', str(out), '--chapters', '2', '--voice', 'en-GB-RyanNeural']) == 0
     err = capsys.readouterr().err
-    assert '1 章，音色 en-GB-RyanNeural' in err and 'm4b：没有要求生成 m4b' in err
+    assert '1 章，音色 en-GB-RyanNeural' in err and 'm4b' not in err and not (out / 'audio' / 'book.m4b').exists()
     assert 'audio/c2.js' in (out / 'c2.html').read_text() and not (out / 'audio' / 'c1.mp3').exists()
-    assert main(['audio', str(out / 'book.json'), '--no-m4b']) == 0                      # 沿用上次的音色
+    assert main(['audio', str(out / 'book.json')]) == 0                                  # 沿用上次的音色
     assert '音色 en-GB-RyanNeural' in capsys.readouterr().err
+    if shutil.which('ffmpeg'):
+        assert main(['audio', str(out), '--chapters', '1', '--m4b']) == 0
+        assert '有声书：' in capsys.readouterr().err and (out / 'audio' / 'book.m4b').is_file()
     assert main(['audio', str(tmp_path / 'nope')]) == 1
 
     import readbuddy.cli as cli
@@ -256,8 +287,8 @@ def test_cli_audio(tmp_path, monkeypatch, capsys):
     from readbuddy.voicepick import VoicePick
     monkeypatch.setattr(cli.LLMSettings, 'from_env', classmethod(lambda c: None))
     monkeypatch.setattr(cli, 'make_llm', lambda s, d: FakeLLM(lambda *a: VoicePick(voice='en-US-EricNeural', reason='理性叙述。')))
-    assert main(['audio', str(out), '--voice', 'ai', '--chapters', '1', '--no-m4b']) == 0
+    assert main(['audio', str(out), '--voice', 'ai', '--chapters', '1']) == 0
     err = capsys.readouterr().err
     assert 'AI 推荐音色 en-US-EricNeural：理性叙述。' in err and '音色 en-US-EricNeural' in err
     monkeypatch.setattr(cli, 'make_llm', lambda s, d: FakeLLM(lambda *a: None))
-    assert main(['audio', str(out), '--voice', 'ai', '--no-m4b']) == 1
+    assert main(['audio', str(out), '--voice', 'ai']) == 1

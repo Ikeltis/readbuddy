@@ -171,3 +171,5 @@ td.name small { display: block; color: var(--muted); font-family: var(--font-en)
 #audioPanel .voice { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); }
 #audioPanel select { font: inherit; padding: .3rem .4rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); color: var(--ink); }
 #audioPanel .pbar { margin: .4rem 0; }
+#audioPanel .opt { margin: .8rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.st.au { color: var(--accent); margin-left: .7em; }

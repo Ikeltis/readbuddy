@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from ..audio import CATALOG, VOICE_IDS, EdgeTTS, TTSError, default_voice
+from ..audio import CATALOG, VOICE_IDS, EdgeTTS, TTSError, default_voice, has_ffmpeg
 from ..audio import preview as audio_preview
 from ..ecdict import Dictionary
 from ..epub import Epub, EpubError
@@ -47,6 +47,7 @@ log = logging.getLogger(__name__)
 
 class AudioIn(BaseModel):
     voice: str = ''
+    chapters: list[str] | None = None   # None：全部已译章节；给了就只做这些（要是已译章节）
 
 
 class TranslateIn(BaseModel):
@@ -171,8 +172,9 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
     def chapter_rows(meta: dict, pv: dict | None) -> list[dict]:
         """preview 的章节加 state（done/new）、pending（待补段落数）、long_done（标出的长难句句数，没做过为 None）。"""
         done, counts = meta.get('done', {}), meta.get('long_counts', {})
+        have = set((meta.get('audio') or {}).get('have') or [])
         return [{**c, 'state': 'done' if c['id'] in done else 'new', 'pending': done.get(c['id'], 0),
-                 'long_done': counts.get(c['id'])}
+                 'long_done': counts.get(c['id']), 'audio': c['id'] in have}
                 for c in (pv or {}).get('chapters', [])]
 
     def long_todo(meta: dict, pv: dict | None) -> list[str]:
@@ -342,8 +344,14 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         if jobs.busy(bid):
             raise HTTPException(409, '这本书有任务在排队或进行中，等它做完再生成朗读')
         voice = known_voice(body.voice or book_voice(meta), meta)
+        chapters = None
+        if body.chapters is not None:
+            done = meta.get('done', {})
+            chapters = [c for c in dict.fromkeys(body.chapters) if c in done]
+            if not chapters or len(chapters) != len(set(body.chapters)):
+                raise HTTPException(400, '请在章节表里勾选至少一个已翻译的章节（未翻译的章节不能生成朗读）')
         try:
-            ok = jobs.submit_audio(bid, voice)
+            ok = jobs.submit_audio(bid, voice, chapters)
         except TTSError as e:
             raise HTTPException(400, str(e)) from None
         if not ok:
@@ -355,6 +363,19 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         meta_or_404(bid)
         if jobs.stop_audio(bid) == 'idle':
             raise HTTPException(409, '没有正在生成的朗读')
+        return status_of(bid, meta_or_404(bid))
+
+    @app.post('/api/books/{bid}/audio/m4b', status_code=202)
+    def audio_m4b_job(bid: str):
+        meta = meta_or_404(bid)
+        if not (meta.get('audio') or {}).get('chapters'):
+            raise HTTPException(409, '还没有任何章节的音频，先生成朗读')
+        if not has_ffmpeg():
+            raise HTTPException(409, '服务器上没有 ffmpeg，合成不了 m4b')
+        if jobs.busy(bid):
+            raise HTTPException(409, '这本书有任务在排队或进行中，等它做完再合成')
+        if not jobs.submit_m4b(bid):
+            raise HTTPException(409, '这本书有任务在排队或进行中')
         return status_of(bid, meta_or_404(bid))
 
     @app.get('/api/books/{bid}/audio.m4b')

@@ -3,12 +3,12 @@
 按段落调 TTS（缓存在 data/tts-cache/），每章拼成一个 mp3，段与段之间补一小段静音；
 句子起点用 TTS 给的逐词时间戳对到 Para.sents，写进 audio/c{n}.js（window.RB_AUDIO），阅读页据此高亮、点句跳转。
 mp3 直接拼帧、不重新编码：时长按帧头数出来（edge-tts 是固定码率，数出来和 ffprobe 一致）。
-全书再用 ffmpeg 合成一个带章节标记的 audio/book.m4b（没装 ffmpeg 时跳过）。
+整本 m4b 按需合成（make_m4b，要 ffmpeg）：有章节重新生成时删掉旧的 book.m4b，免得下载到过时的。
 
 产物（都在站点目录的 audio/ 下）：
     c{n}.mp3        一章的朗读
     c{n}.js         window.RB_AUDIO = {src, dur, s: [[句子元素 id, 起始秒], ...], next}
-    manifest.json   音色、引擎、各章时长
+    manifest.json   引擎、最近用的音色、各章的时长和音色（每章可以不同）
     book.m4b        整本（带章节）
 """
 from __future__ import annotations
@@ -394,8 +394,6 @@ class AudioResult:
     stopped: bool = False
     seconds: float = 0.0                                    # 用时
     synthesized: int = 0                                    # 实际调 TTS 的段数（其余是缓存）
-    m4b: Path | None = None
-    m4b_note: str = ''                                      # 没生成 m4b 的原因
 
 
 def read_manifest(audio_dir: Path) -> dict:
@@ -406,11 +404,12 @@ def read_manifest(audio_dir: Path) -> dict:
 
 
 def build_audio(book: Book, site_dir, cache_dir, *, engine: Engine | None = None, voice: str = '',
-                chapter_ids: Iterable[str] | None = None, m4b: bool = True, workers: int = 3, retries: int = 4,
+                chapter_ids: Iterable[str] | None = None, workers: int = 3, retries: int = 4,
                 backoff: float = 2.0, stop: threading.Event | None = None,
                 progress: Callable[[dict], None] | None = None, log: Callable[[str], None] | None = None) -> AudioResult:
     """给 book 的章节生成音频，写进 site_dir/audio/。一章做完就写出这一章（中途停下，做完的章已经能听）。
-    chapter_ids 为 None：全部章节。m4b 只在这次没被停下、且 ffmpeg 可用时生成，包含所有已有音频的章节。"""
+    chapter_ids 为 None：全部章节。每章记下自己的音色（只重做几章时可以换音色，别的章不动）。
+    有章节写出时删掉旧的 book.m4b（已过时），要整本时再调 make_m4b。"""
     engine = engine or EdgeTTS()
     voice = check_voice(voice or default_voice())
     t0 = time.monotonic()
@@ -425,8 +424,12 @@ def build_audio(book: Book, site_dir, cache_dir, *, engine: Engine | None = None
     res, count = AudioResult(), {'done': 0}
     say = log or (lambda s: None)
     manifest = read_manifest(audio_dir)
-    if manifest.get('voice') != voice or manifest.get('engine') != engine.name:
-        manifest = {'voice': voice, 'engine': engine.name, 'chapters': {}}     # 换了音色：旧的章节作废
+    if manifest.get('engine') != engine.name:
+        manifest = {'engine': engine.name, 'chapters': {}}                     # 换了引擎：旧的章节作废
+    old_voice = manifest.get('voice', '')
+    for c in manifest['chapters'].values():
+        c.setdefault('voice', old_voice)                                        # 旧版 manifest 只有全书一个音色
+    manifest['voice'] = voice
     gap = silence(GAP, Path(cache_dir))
 
     def emit(chapter: str) -> None:
@@ -460,30 +463,36 @@ def build_audio(book: Book, site_dir, cache_dir, *, engine: Engine | None = None
         nxt = order[i + 1].id if i + 1 < len(order) else ''
         _write(audio_dir / f'{ch.id}.mp3', blob)
         _write(audio_dir / f'{ch.id}.js', chapter_js(f'audio/{ch.id}.mp3', dur, starts, nxt).encode())
-        manifest['chapters'][ch.id] = {'title': ch.title, 'dur': round(dur, 3), 'segments': len(segs)}
+        manifest['chapters'][ch.id] = {'title': ch.title, 'dur': round(dur, 3), 'segments': len(segs), 'voice': voice}
         save_manifest()
+        (audio_dir / 'book.m4b').unlink(missing_ok=True)    # 整本 m4b 过时了
         res.done.append(ch.id)
         emit(ch.id)
         say(f'  {ch.id} {ch.title[:40]}：{len(segs)} 段，{fmt_dur(dur)}')
     save_manifest()
-    have = [ChapterAudio(ch.id, ch.title or ch.id, audio_dir / f'{ch.id}.mp3', manifest['chapters'][ch.id]['dur'])
-            for ch in order if ch.id in manifest['chapters'] and (audio_dir / f'{ch.id}.mp3').is_file()]
-    if not m4b:
-        res.m4b_note = '没有要求生成 m4b'
-    elif res.stopped:
-        res.m4b_note = '中途停下了，m4b 等全部做完再生成'
-    elif not have:
-        res.m4b_note = '还没有任何章节的音频'
-    elif not has_ffmpeg():
-        res.m4b_note = '没有 ffmpeg，跳过 m4b'
-    else:
-        if progress:
-            progress({'stage': 'm4b', 'done': total, 'total': total, 'chapters_done': len(res.done),
-                      'chapters_total': len(chosen)})
-        say(f'合成 m4b（{len(have)} 章）…')
-        res.m4b = build_m4b(have, audio_dir / 'book.m4b', book.title, book.author)
     res.seconds = round(time.monotonic() - t0, 1)
     return res
+
+
+def audio_chapters(book: Book, site_dir) -> list[ChapterAudio]:
+    """已有音频的章节（按书中顺序）。"""
+    audio_dir = Path(site_dir) / 'audio'
+    chapters = read_manifest(audio_dir).get('chapters', {})
+    return [ChapterAudio(ch.id, ch.title or ch.id, audio_dir / f'{ch.id}.mp3', chapters[ch.id]['dur'])
+            for ch in book.chapters if ch.id in chapters and (audio_dir / f'{ch.id}.mp3').is_file()]
+
+
+def make_m4b(book: Book, site_dir) -> tuple[Path, int]:
+    """把所有已有音频的章节合成 audio/book.m4b，返回 (路径, 章数)。没有音频或没有 ffmpeg 时抛 TTSError。"""
+    have = audio_chapters(book, site_dir)
+    if not have:
+        raise TTSError('还没有任何章节的音频')
+    if not has_ffmpeg():
+        raise TTSError('没有 ffmpeg，合成不了 m4b')
+    try:
+        return build_m4b(have, Path(site_dir) / 'audio' / 'book.m4b', book.title, book.author), len(have)
+    except subprocess.CalledProcessError as e:
+        raise TTSError(f'ffmpeg 出错：{(e.stderr or b"").decode(errors="replace").strip()[-300:]}') from None
 
 
 PREVIEW_MAX = 240                           # 试听最多读这么多字符

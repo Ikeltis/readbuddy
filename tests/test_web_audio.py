@@ -1,5 +1,6 @@
 """网页：生成朗读任务（入队、进度、停止、出错、重启中断）、阅读页挂播放器、m4b 下载、zip 不带音频。"""
 import io
+import shutil
 import zipfile
 
 import pytest
@@ -152,6 +153,57 @@ def test_ai_suggest(web):
 
     web.llm['responder'] = lambda *a: VoicePick(voice='en-XX-MadeUpNeural', reason='x') if a[2] is VoicePick else None
     assert web.post(f'/api/books/{bid}/audio/suggest').status_code == 502                # 列表外的音色不收
+
+
+def test_selected_chapters_only(web):
+    bid = web.bid
+    _translate(web)
+    assert web.post(f'/api/books/{bid}/audio', json={'chapters': ['c3']}).status_code == 400      # 没翻译的章
+    assert web.post(f'/api/books/{bid}/audio', json={'chapters': []}).status_code == 400
+    assert web.post(f'/api/books/{bid}/audio', json={'chapters': ['c2', 'c3']}).status_code == 400
+    assert web.post(f'/api/books/{bid}/audio', json={'chapters': ['c2']}).status_code == 202
+    web.jobs.run_pending()
+    a = web.get(f'/api/books/{bid}/status').json()['audio']
+    assert a['have'] == ['c2'] and a['chapters'] == 1
+    page = web.get(f'/book/{bid}').text
+    assert 'id="audioSel"' in page and '已生成 1 / 2 章' in page
+    rows = {r.split('"')[0]: r for r in page.split('<tr data-id="')[1:]}
+    assert '有声' in rows['c2'] and '有声' not in rows['c1']
+    assert 'audio/c2.js' in web.get(f'/book/{bid}/read/c2.html').text
+    assert 'audio/' not in web.get(f'/book/{bid}/read/c1.html').text
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='没有 ffmpeg')
+def test_m4b_job(web):
+    bid = web.bid
+    _translate(web)
+    assert web.post(f'/api/books/{bid}/audio/m4b').status_code == 409                    # 还没有音频
+    web.post(f'/api/books/{bid}/audio', json={})
+    web.jobs.run_pending()
+    page = web.get(f'/book/{bid}').text
+    assert 'id="m4bMake"' in page and 'id="m4bBtn"' not in page                         # 生成朗读不顺带做 m4b
+    r = web.post(f'/api/books/{bid}/audio/m4b')
+    assert r.status_code == 202 and r.json()['audio']['m4b_state'] == 'queued'
+    assert web.post(f'/api/books/{bid}/audio/m4b').status_code == 409                    # 已在排队
+    assert '正在合成 m4b…' in web.get(f'/book/{bid}').text
+    web.jobs.run_pending()
+    a = web.get(f'/api/books/{bid}/status').json()['audio']
+    assert a['m4b'] is True and a['m4b_state'] == '' and '2 章' in a['m4b_message']
+    assert web.get(f'/api/books/{bid}/audio.m4b').content[4:8] == b'ftyp'
+    assert 'id="m4bBtn"' in web.get(f'/book/{bid}').text
+    web.post(f'/api/books/{bid}/audio', json={'chapters': ['c1'], 'voice': 'en-US-EricNeural'})
+    web.jobs.run_pending()                                                               # 重做一章：m4b 作废
+    a = web.get(f'/api/books/{bid}/status').json()['audio']
+    assert a['m4b'] is False and a['m4b_message'] == '' and 'id="m4bMake"' in web.get(f'/book/{bid}').text
+    assert web.get(f'/api/books/{bid}/audio.m4b').status_code == 404
+
+
+def test_m4b_job_interrupted(web):
+    store = Store(web.data)
+    store.update(web.bid, audio={'chapters': 1, 'm4b_state': 'running'})
+    assert web.bid in store.mark_interrupted()
+    a = store.read_meta(web.bid)['audio']
+    assert a['m4b_state'] == 'error' and '再点一次' in a['m4b_message']
 
 
 def test_m4b_download(web):

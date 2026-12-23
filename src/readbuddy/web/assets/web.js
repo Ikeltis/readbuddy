@@ -220,14 +220,15 @@
     // 有声：生成、停止、进度（状态在 st.audio，和翻译状态分开）
     const audioBtn = $('#audioBtn'), audioStop = $('#audioStop');
     const audioBusy = st => ['queued', 'running'].includes((st.audio || {}).state) || !!st.audio_stopping;
+    const m4bBusy = st => ['queued', 'running'].includes((st.audio || {}).m4b_state);
+    const anyAudio = st => audioBusy(st) || m4bBusy(st);
     function renderAudio(st) {
       if (!audioBtn) return;
       const a = st.audio || {}, p = a.progress || {};
       const busy = audioBusy(st);
       const labels = W.audioLabels || {};
       let text = has(labels, a.state) ? labels[a.state] : '';
-      if (a.state === 'running' && p.stage === 'm4b') text = '合成整本 m4b…';
-      else if (a.state === 'running' && p.total) text = `正在生成 · 第 ${(p.chapters_done || 0) + 1} / ${p.chapters_total} 章`;
+      if (a.state === 'running' && p.total) text = `正在生成 · 第 ${(p.chapters_done || 0) + 1} / ${p.chapters_total} 章`;
       if (st.audio_stopping) text += '（正在停止）';
       const show = busy || ['stopped', 'error', 'interrupted'].includes(a.state);
       const t = $('#aText'), bar = $('#aBar');
@@ -238,7 +239,10 @@
       bar.setAttribute('aria-valuenow', String(pct));
       bar.firstElementChild.style.width = `${pct}%`;
       $('#aMsg').textContent = a.message || '';
-      audioBtn.disabled = busy || isBusy(st.status);
+      audioBtn.disabled = busy || m4bBusy(st) || isBusy(st.status);
+      const mk = $('#m4bMake');
+      if (mk) { mk.disabled = m4bBusy(st) || busy || isBusy(st.status); if (m4bBusy(st)) mk.textContent = '正在合成 m4b…'; }
+      if (a.m4b_message !== undefined) $('#m4bMsg').textContent = a.m4b_message || '';
       audioStop.hidden = !busy || !!st.audio_stopping;
     }
     // 试听：取回一句的 mp3 再播放（用 fetch 才能拿到出错原因）；再点一次停止
@@ -285,8 +289,19 @@
     });
     audioBtn?.addEventListener('click', async () => {
       audioBtn.disabled = true;
-      try { render(await api('POST', `${base}/audio`, {voice: $('#voice').value})); schedule(); }
+      const body = {voice: $('#voice').value};
+      if ($('#audioSel')?.checked) {          // 只做章节表里勾选的已译章节
+        body.chapters = chosen().filter(r => r.classList.contains('is-done')).map(r => r.dataset.id);
+        if (!body.chapters.length) { toast('请在下面的章节表里勾选已翻译的章节'); audioBtn.disabled = false; return; }
+      }
+      try { render(await api('POST', `${base}/audio`, body)); schedule(); }
       catch (e) { toast(e.message); audioBtn.disabled = false; }
+    });
+    const m4bMake = $('#m4bMake');
+    m4bMake?.addEventListener('click', async () => {
+      m4bMake.disabled = true;
+      try { render(await api('POST', `${base}/audio/m4b`)); schedule(); }
+      catch (e) { toast(e.message); m4bMake.disabled = false; }
     });
     audioStop?.addEventListener('click', async () => {
       audioStop.disabled = true;
@@ -314,14 +329,14 @@
     async function poll() {
       let st;
       try { st = await api('GET', `${base}/status`); } catch { schedule(); return; }
-      const was = isBusy(status.status) || status.stopping || audioBusy(status);
+      const was = isBusy(status.status) || status.stopping || anyAudio(status);
       render(st);
-      if (isBusy(st.status) || st.stopping || audioBusy(st)) schedule();
+      if (isBusy(st.status) || st.stopping || anyAudio(st)) schedule();
       else if (was) location.reload();
     }
     render(status);
     updateSum();
-    if (isBusy(status.status) || status.stopping || audioBusy(status)) schedule();
+    if (isBusy(status.status) || status.stopping || anyAudio(status)) schedule();
   }
 
   // ---------- 设置 ----------
