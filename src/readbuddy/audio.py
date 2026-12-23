@@ -7,7 +7,7 @@ mp3 直接拼帧、不重新编码：时长按帧头数出来（edge-tts 是固�
 
 产物（都在站点目录的 audio/ 下）：
     c{n}.mp3        一章的朗读
-    c{n}.js         window.RB_AUDIO = {src, dur, s: [[句子元素 id, 起始秒], ...], next}
+    c{n}.js         window.RB_AUDIO = {src, dur, s: [[句子元素 id, 起始秒], ...]}
     manifest.json   引擎、最近用的音色、各章的时长和音色（每章可以不同）
     book.m4b        整本（带章节）
 """
@@ -325,8 +325,8 @@ class ChapterAudio:
     dur: float
 
 
-def chapter_js(src: str, dur: float, starts: list[tuple[str, float]], nxt: str) -> str:
-    data = json.dumps({'src': src, 'dur': round(dur, 3), 's': [[i, round(t, 3)] for i, t in starts], 'next': nxt},
+def chapter_js(src: str, dur: float, starts: list[tuple[str, float]]) -> str:
+    data = json.dumps({'src': src, 'dur': round(dur, 3), 's': [[i, round(t, 3)] for i, t in starts]},
                       ensure_ascii=False, separators=(',', ':'))
     for a, b in (('<', '\\u003c'), ('>', '\\u003e'), ('&', '\\u0026')):
         data = data.replace(a, b)
@@ -460,9 +460,8 @@ def build_audio(book: Book, site_dir, cache_dir, *, engine: Engine | None = None
             break
         count['done'] = before + len(segs)                  # 缓存命中的段也算进进度
         blob, dur, starts = assemble(segs, speech, gap)
-        nxt = order[i + 1].id if i + 1 < len(order) else ''
         _write(audio_dir / f'{ch.id}.mp3', blob)
-        _write(audio_dir / f'{ch.id}.js', chapter_js(f'audio/{ch.id}.mp3', dur, starts, nxt).encode())
+        _write(audio_dir / f'{ch.id}.js', chapter_js(f'audio/{ch.id}.mp3', dur, starts).encode())
         manifest['chapters'][ch.id] = {'title': ch.title, 'dur': round(dur, 3), 'segments': len(segs), 'voice': voice}
         save_manifest()
         (audio_dir / 'book.m4b').unlink(missing_ok=True)    # 整本 m4b 过时了

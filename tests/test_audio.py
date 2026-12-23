@@ -106,11 +106,11 @@ def test_build_writes_chapters_js_manifest_and_uses_cache(tmp_path, monkeypatch)
     d = tmp_path / 'site' / 'audio'
     a = js_data(d / 'c1.js')
     # 标题 2 词 0.24 秒 + 静音 0.24；第一段 8 个词：第二句从第 5 个词 “My 开始
-    assert a['src'] == 'audio/c1.mp3' and a['next'] == 'c2'
+    assert a['src'] == 'audio/c1.mp3' and 'next' not in a                 # 读完不自动跳到下一章
     assert [i for i, _ in a['s']] == ['c1-p1-s0', 'c1-p1-s1', 'c1-p3-s0']
     assert [t for _, t in a['s']] == pytest.approx([0.48, 0.48 + 4 * WORD_T, 0.48 + 8 * WORD_T + 0.24])
     assert a['dur'] == pytest.approx(mp3_seconds((d / 'c1.mp3').read_bytes()))
-    assert js_data(d / 'c2.js')['next'] == '' and [i for i, _ in js_data(d / 'c2.js')['s']] == ['c2-p1-s0']
+    assert [i for i, _ in js_data(d / 'c2.js')['s']] == ['c2-p1-s0']
     m = read_manifest(d)
     assert m['voice'] == 'en-GB-RyanNeural' and m['engine'] == 'fake' and set(m['chapters']) == {'c1', 'c2'}
     assert events[-1]['done'] == events[-1]['total'] == 5 and events[-1]['chapters_done'] == 2

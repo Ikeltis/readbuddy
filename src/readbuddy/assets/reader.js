@@ -211,9 +211,10 @@
       } catch { /* 进度数据坏了就从头读 */ }
     }
   }
-  // ---- 朗读（audio/<章>.js 提供 window.RB_AUDIO = {src, dur, s: [[句子 id, 起始秒]...], next}）----
+  // ---- 朗读（audio/<章>.js 提供 window.RB_AUDIO = {src, dur, s: [[句子 id, 起始秒]...]}）----
   // 打开「朗读」进入听读模式：点句子从这句开始读（这时点词不查词，关掉朗读恢复）；当前句铺浅底色、读过的部分深一档跟着声音走，
   // 句子跑出视口时自动滚过去（刚手动滚过就不抢）。快捷键：空格 / K 播放暂停，← → 上一句 / 下一句。
+  // 一章读完就停在这一章（不自动跳到下一章），播放器里提示「本章读完了」。
   const AU = window.RB_AUDIO || null;
   if (D && AU && typeof AU.src === 'string' && Array.isArray(AU.s)) {
     const sents = AU.s.map(([id, t]) => ({el: document.getElementById(id), t: +t})).filter(x => x.el && x.t >= 0);
@@ -321,12 +322,13 @@
     audio.addEventListener('pause', syncBtn);
     audio.addEventListener('loadedmetadata', () => { if (audio.duration && isFinite(audio.duration)) setDur(audio.duration); });
     audio.addEventListener('ended', () => {
-      set(listenKey, JSON.stringify({ch: D.chapter, t: 0}));
-      if (AU.next) { try { sessionStorage.setItem('rb.autoplay', '1'); } catch { /* 存不了就不自动接 */ } location.href = `${AU.next}.html`; }
+      set(listenKey, JSON.stringify({ch: D.chapter, t: 0}));      // 下次打开从头读
+      note = '本章读完了';
+      showCount();
     });
-    const play = (t, blockedNote = '点 ▶ 开始听') => {
+    const play = t => {
       if (t !== undefined) audio.currentTime = Math.max(0, t);
-      audio.play().catch(() => { syncBtn(); note = blockedNote; showCount(); });   // 浏览器拦了自动播放
+      audio.play().catch(() => { syncBtn(); note = '点 ▶ 开始听'; showCount(); });   // 浏览器拦了播放
     };
     function setListen(on) {
       root.dataset.listen = on ? 'on' : '';
@@ -378,10 +380,6 @@
       else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
     });
-    // 上一章读完跳过来的：直接接着读（浏览器不让自动播放时，播放器里提示点 ▶）
-    let auto = false;
-    try { auto = sessionStorage.getItem('rb.autoplay') === '1'; sessionStorage.removeItem('rb.autoplay'); } catch { /* 忽略 */ }
-    if (auto) { setListen(true); play(0, '上一章读完了，点 ▶ 接着听'); }
   }
 
   const resume = $('#resume');
