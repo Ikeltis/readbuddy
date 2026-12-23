@@ -274,6 +274,16 @@ def cmd_audio(a, data: Path) -> int:
             print('错误：--chapters 没有选中任何已翻译的章节', file=sys.stderr)
             return 1
     voice = a.voice or read_manifest(out / 'audio').get('voice') or default_voice()
+    if voice == 'ai':
+        from .voicepick import suggest_voice
+        settings = LLMSettings.from_env()
+        llm = make_llm(settings, data / 'llm-cache')
+        pick = suggest_voice(book, llm)
+        if pick is None:
+            print('错误：AI 没有给出可用的推荐，请用 --voice 指定音色', file=sys.stderr)
+            return 1
+        voice = pick[0]
+        print(f'AI 推荐音色 {voice}：{pick[1]}（约 ${llm.usage.cost:.3f}）', file=sys.stderr)
     n = len(ids) if ids is not None else len(book.chapters)
     print(f'《{book.title}》生成朗读：{n} 章，音色 {voice}（已合成的段落走缓存 {data / "tts-cache"}）', file=sys.stderr)
     try:
@@ -333,8 +343,9 @@ def main(argv=None) -> int:
     r.add_argument('-o', '--out')
     au = sub.add_parser('audio', help='给已翻译的章节生成英文朗读（每章 mp3 + 句子时间表 + 整本 m4b）')
     au.add_argument('book_json', help='book.json 或它所在的输出目录')
-    au.add_argument('--voice', help='edge-tts 音色，如 en-US-AndrewNeural、en-GB-RyanNeural（默认沿用上次的，'
-                                    '否则读 READBUDDY_TTS_VOICE，再否则 en-US-AndrewNeural）')
+    au.add_argument('--voice', help='edge-tts 音色，如 en-US-ChristopherNeural、en-GB-OliverNeural；'
+                                    'ai = 让 AI 按书的内容挑（轻量模型一次调用）。默认沿用上次的，'
+                                    '否则读 READBUDDY_TTS_VOICE，再否则 en-US-AndrewNeural')
     au.add_argument('--chapters', help='只做部分章节（按 book.json 里的顺序），如 1-3 或 2,5')
     au.add_argument('--no-m4b', action='store_true', help='不生成整本 m4b')
     au.add_argument('--workers', type=int, default=3, help='同时合成的段落数（默认 3）')

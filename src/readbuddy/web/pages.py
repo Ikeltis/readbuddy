@@ -114,11 +114,24 @@ def audio_panel(d: dict) -> str:
         return ''
     bid = meta['id']
     a = meta.get('audio') or {}
-    cur = a.get('voice') or d.get('default_voice', '')
+    sug = a.get('suggest') or {}
+    cur = a.get('voice') or sug.get('voice') or d.get('default_voice', '')   # 用过的 → AI 推荐的 → 默认
     voices = list(d.get('voices') or [])
-    if cur and cur not in {v for v, _ in voices}:
-        voices.insert(0, (cur, cur))
-    opts = ''.join(f'<option value="{esc(v)}"{" selected" if v == cur else ""}>{esc(name)}</option>' for v, name in voices)
+    ids = {v.id for v in voices}
+
+    def opt(vid: str, label: str) -> str:
+        mark = '（AI 推荐）' if vid == sug.get('voice') else ''
+        return f'<option value="{esc(vid)}"{" selected" if vid == cur else ""}>{esc(label + mark)}</option>'
+
+    groups: dict[str, list[str]] = {}
+    for v in voices:
+        groups.setdefault(v.group, []).append(opt(v.id, v.label))
+    opts = ''.join(f'<optgroup label="{esc(g)}">{"".join(o)}</optgroup>' for g, o in groups.items())
+    extra = [x for x in dict.fromkeys((a.get('voice'), d.get('default_voice'))) if x and x not in ids]
+    if extra:                                     # 以前用过、现在不在列表里的音色（如旧的英式预设）
+        opts = f'<optgroup label="其他">{"".join(opt(x, x) for x in extra)}</optgroup>' + opts
+    reason = (f'AI 推荐 {esc(sug["voice"].split("-")[2].removesuffix("Neural"))}：{esc(sug.get("reason", ""))}'
+              if sug.get('voice') else '')
     n, total = a.get('chapters', 0), len(meta.get('done', {}))
     summary = (f'已生成 {n} / {total} 章 · 共 {fmt_dur(a.get("dur"))}' if n else f'还没有生成（已翻译 {total} 章）')
     m4b = (f'<a class="btn" id="m4bBtn" href="/api/books/{esc(bid)}/audio.m4b" download>下载有声书 m4b</a>'
@@ -133,9 +146,12 @@ def audio_panel(d: dict) -> str:
             '<p class="pmsg" id="aMsg" role="status" aria-live="polite"></p>'
             f'<div class="actions"><label class="voice">音色 <select id="voice">{opts}</select></label>'
             '<button type="button" class="btn" id="voiceTry" title="用这个音色读正文里的一句">试听</button>'
+            + ('' if reason else '<button type="button" class="btn" id="voiceAi" title="让 AI 根据书的内容挑音色（轻量模型一次调用，约 $0.01）">'
+               'AI 推荐</button>') +
             f'<button type="button" class="btn primary" id="audioBtn">{label}</button>'
             '<button type="button" class="btn" id="audioStop" hidden>停止</button>'
             f'{m4b}</div>'
+            f'<p class="hint" id="aiReason"{"" if reason else " hidden"}>{reason}</p>'
             '<p class="hint">免费（微软 Edge 朗读，非官方接口，偶尔会限流）。只读英文原文，一章几分钟。'
             '已合成的段落有缓存：停下、出错或新翻译了章节，再点一次只补没做的。'
             '听：阅读页顶栏点「朗读」，点任意一句从那里开始。</p></section>')

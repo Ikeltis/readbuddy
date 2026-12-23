@@ -267,6 +267,22 @@
       } catch (e) { stopTry(); toast(e instanceof TypeError ? '网络错误，试听没有完成' : e.message); }
     });
     $('#voice')?.addEventListener('change', stopTry);
+    // AI 推荐音色：选中推荐的音色、在选项后标「（AI 推荐）」、显示理由
+    const voiceAi = $('#voiceAi');
+    voiceAi?.addEventListener('click', async () => {
+      voiceAi.disabled = true;
+      voiceAi.textContent = 'AI 思考中…';
+      try {
+        const r = await api('POST', `${base}/audio/suggest`);
+        const sel = $('#voice');
+        const o = [...sel.options].find(x => x.value === r.voice);
+        if (o) { o.textContent += '（AI 推荐）'; sel.value = r.voice; stopTry(); }
+        const p = $('#aiReason');
+        p.textContent = `AI 推荐 ${r.voice.split('-')[2].replace(/Neural$/, '')}：${r.reason}`;
+        p.hidden = false;
+        voiceAi.remove();
+      } catch (e) { toast(e.message); voiceAi.disabled = false; voiceAi.textContent = 'AI 推荐'; }
+    });
     audioBtn?.addEventListener('click', async () => {
       audioBtn.disabled = true;
       try { render(await api('POST', `${base}/audio`, {voice: $('#voice').value})); schedule(); }

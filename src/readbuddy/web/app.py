@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from ..audio import VOICES, EdgeTTS, TTSError, default_voice
+from ..audio import CATALOG, VOICE_IDS, EdgeTTS, TTSError, default_voice
 from ..audio import preview as audio_preview
 from ..ecdict import Dictionary
 from ..epub import Epub, EpubError
@@ -29,6 +29,7 @@ from ..llm import LLMError, LLMSettings, make_llm
 from ..model import Book
 from ..model import long_todo as todo_of
 from ..pipeline import ping
+from ..voicepick import suggest_voice
 from . import pages
 from .jobs import JobQueue
 from .store import Store
@@ -280,21 +281,53 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(409, '这本书没有可以继续的任务')
         return status_of(bid, meta_or_404(bid))
 
-    def known_voice(voice: str) -> str:
-        if voice not in {v for v, _ in VOICES} and voice != default_voice():
+    def book_voice(meta: dict) -> str:
+        """没指定音色时用哪个：这本书用过的 → AI 推荐的 → 默认（和详情页下拉框默认选中的一致）。"""
+        a = meta.get('audio') or {}
+        return a.get('voice') or (a.get('suggest') or {}).get('voice') or default_voice()
+
+    def known_voice(voice: str, meta: dict) -> str:
+        """网页只收列表里的音色、默认音色和这本书以前用过的音色（旧预设下架了也能接着用）。"""
+        if voice not in VOICE_IDS and voice not in (default_voice(), (meta.get('audio') or {}).get('voice')):
             raise HTTPException(400, '不认识的音色')
         return voice
+
+    def load_book(bid: str, what: str) -> Book:
+        path = or_404(lambda b: store.path(b, 'book.json'), bid)
+        try:
+            return Book.load(path)
+        except (OSError, ValueError):
+            raise HTTPException(409, f'至少翻译一章后才能{what}') from None
+
+    @app.post('/api/books/{bid}/audio/suggest')
+    def audio_suggest(bid: str):
+        """AI 推荐音色（轻量模型一次调用，走缓存），结果记进 meta.audio.suggest，用量记进这本书的累计花费。"""
+        meta_or_404(bid)
+        book = load_book(bid, '推荐音色')
+        try:
+            llm = llm_factory(settings_factory(), data / 'llm-cache')
+        except LLMError as e:
+            raise HTTPException(502, f'大模型配置有问题：{e}') from None
+        try:
+            pick = suggest_voice(book, llm)
+        except LLMError as e:
+            raise HTTPException(502, f'大模型调用失败：{e}') from None
+        finally:
+            try:
+                store.add_usage(bid, llm.usage.to_dict())
+            except (KeyError, FileNotFoundError):
+                pass                                # 书在请求中途被删了
+        if pick is None:
+            raise HTTPException(502, 'AI 没有给出可用的推荐，可以再试一次或自己试听挑选')
+        jobs.set_audio(bid, suggest={'voice': pick[0], 'reason': pick[1]})
+        return {'voice': pick[0], 'reason': pick[1], 'cost': llm.usage.cost}
 
     @app.get('/api/books/{bid}/audio/preview')
     def audio_preview_route(bid: str, voice: str = ''):
         """试听：用这个音色读正文里的一句（几秒钟），返回 mp3。不进任务队列，翻译或生成朗读时也能试。"""
         meta = meta_or_404(bid)
-        voice = known_voice(voice or (meta.get('audio') or {}).get('voice') or default_voice())
-        path = or_404(lambda b: store.path(b, 'book.json'), bid)
-        try:
-            book = Book.load(path)
-        except (OSError, ValueError):
-            raise HTTPException(409, '至少翻译一章后才能试听') from None
+        voice = known_voice(voice or book_voice(meta), meta)
+        book = load_book(bid, '试听')
         try:
             blob = audio_preview(book, voice, data / 'tts-cache', engine=tts_factory())
         except TTSError as e:
@@ -308,7 +341,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(409, '至少翻译一章后才能生成朗读')
         if jobs.busy(bid):
             raise HTTPException(409, '这本书有任务在排队或进行中，等它做完再生成朗读')
-        voice = known_voice(body.voice or (meta.get('audio') or {}).get('voice') or default_voice())
+        voice = known_voice(body.voice or book_voice(meta), meta)
         try:
             ok = jobs.submit_audio(bid, voice)
         except TTSError as e:
@@ -410,7 +443,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                 pv = None
             return pages.book_page({'meta': meta, 'preview': pv, 'chapters': chapter_rows(meta, pv),
                                     'status': status_of(bid, meta), 'long_todo': long_todo(meta, pv),
-                                    'voices': VOICES, 'default_voice': default_voice()})
+                                    'voices': CATALOG, 'default_voice': default_voice()})
         except (HTTPException, KeyError):
             return HTMLResponse(pages.not_found_page(), status_code=404)
 

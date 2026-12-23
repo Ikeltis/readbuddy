@@ -203,6 +203,35 @@ def test_preview_uses_cache(tmp_path):
         preview(make_book(), 'bad', tmp_path, engine=eng)
 
 
+# ---------- AI 推荐音色 ----------
+
+def test_suggest_voice_and_excerpt():
+    import json as _json
+
+    from helpers import FakeLLM
+
+    from readbuddy.audio import CATALOG
+    from readbuddy.voicepick import VoicePick, excerpt, suggest_voice
+    book = make_book()
+    book.chapters[0].paras[0].en = 'x' * 30                                 # 太短的段落（献词之类）不进摘录
+    assert excerpt(book) == ''
+    book.chapters[1].paras[0].en = 'A long enough opening paragraph that tells the reader who is speaking here.'
+    assert excerpt(book).startswith('A long enough') and 'A note body' not in excerpt(book)
+    llm = FakeLLM(lambda tier, content, schema, uc: VoicePick(voice='en-GB-OliverNeural', reason='  英国  背景。 '))
+    assert suggest_voice(book, llm) == ('en-GB-OliverNeural', '英国 背景。')
+    sent = _json.loads(llm.calls[0][1])
+    assert sent['title'] == 'Test Book' and len(sent['voices']) == len(CATALOG) and llm.calls[0][0] == 'light'
+    assert suggest_voice(book, FakeLLM(lambda *a: None)) is None                         # 拒答
+    assert suggest_voice(book, FakeLLM(lambda *a: VoicePick(voice='en-GB-RyanNeural', reason=''))) is None
+
+
+def test_catalog_labels():
+    from readbuddy.audio import CATALOG, DEFAULT_VOICE, VOICE_IDS
+    assert DEFAULT_VOICE in VOICE_IDS and len(VOICE_IDS) == len(CATALOG) == 13
+    assert {v.group for v in CATALOG} == {audio.NOVEL, audio.CHAT, audio.BRITISH}
+    assert next(v for v in CATALOG if v.id == 'en-GB-HollieNeural').label == 'Hollie · 英式女声 · 友好、积极'
+
+
 # ---------- 命令行 ----------
 
 def test_cli_audio(tmp_path, monkeypatch, capsys):
@@ -220,3 +249,15 @@ def test_cli_audio(tmp_path, monkeypatch, capsys):
     assert main(['audio', str(out / 'book.json'), '--no-m4b']) == 0                      # 沿用上次的音色
     assert '音色 en-GB-RyanNeural' in capsys.readouterr().err
     assert main(['audio', str(tmp_path / 'nope')]) == 1
+
+    import readbuddy.cli as cli
+    from helpers import FakeLLM
+
+    from readbuddy.voicepick import VoicePick
+    monkeypatch.setattr(cli.LLMSettings, 'from_env', classmethod(lambda c: None))
+    monkeypatch.setattr(cli, 'make_llm', lambda s, d: FakeLLM(lambda *a: VoicePick(voice='en-US-EricNeural', reason='理性叙述。')))
+    assert main(['audio', str(out), '--voice', 'ai', '--chapters', '1', '--no-m4b']) == 0
+    err = capsys.readouterr().err
+    assert 'AI 推荐音色 en-US-EricNeural：理性叙述。' in err and '音色 en-US-EricNeural' in err
+    monkeypatch.setattr(cli, 'make_llm', lambda s, d: FakeLLM(lambda *a: None))
+    assert main(['audio', str(out), '--voice', 'ai', '--no-m4b']) == 1

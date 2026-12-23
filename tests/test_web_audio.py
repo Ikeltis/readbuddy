@@ -28,11 +28,17 @@ def web(tmp_path, dic_path):
     data = tmp_path / 'data'
     data.mkdir()
     (data / 'ecdict.db').write_bytes(dic_path.read_bytes())
-    tts = {'engine': FakeTTS()}
-    app = create_app(data, start_worker=False, llm_factory=lambda s, c: FakeLLM(web_responder),
+    tts, llm = {'engine': FakeTTS()}, {'responder': web_responder}
+
+    def llm_factory(settings, cache_dir):
+        fake = FakeLLM(lambda *a: llm['responder'](*a))
+        fake.usage.cost = 0.004
+        llm['last'] = fake
+        return fake
+    app = create_app(data, start_worker=False, llm_factory=llm_factory,
                      settings_factory=lambda: SETTINGS, tts_factory=lambda: tts['engine'])
     client = TestClient(app, base_url='http://127.0.0.1:8781', headers=H)
-    client.jobs, client.data, client.tts = app.state.jobs, data, tts
+    client.jobs, client.data, client.tts, client.llm = app.state.jobs, data, tts, llm
     epub = make_epub(tmp_path / 'War Diary.epub', {'text.xhtml': WEB_BODY}, WEB_TOC, title='War Diary')
     r = client.post('/api/books', files={'file': ('War Diary.epub', epub.read_bytes(), 'application/epub+zip')})
     client.bid = r.json()['id']
@@ -53,14 +59,14 @@ def test_audio_job_flow(web):
     page = web.get(f'/book/{bid}').text
     assert 'id="audioPanel"' in page and '还没有生成（已翻译 2 章）' in page and 'en-US-AndrewNeural' in page
     assert web.post(f'/api/books/{bid}/audio', json={'voice': 'xx-bad'}).status_code == 400
-    r = web.post(f'/api/books/{bid}/audio', json={'voice': 'en-GB-RyanNeural'})
+    r = web.post(f'/api/books/{bid}/audio', json={'voice': 'en-GB-OliverNeural'})
     assert r.status_code == 202 and r.json()['audio']['state'] == 'queued' and r.json()['status'] == 'done'
     assert web.post(f'/api/books/{bid}/audio', json={}).status_code == 409           # 已在排队
     assert web.post(f'/api/books/{bid}/translate', json={'chapters': ['c3']}).status_code == 409
     web.jobs.run_pending()
     st = web.get(f'/api/books/{bid}/status').json()
     a = st['audio']
-    assert a['state'] == 'done' and a['voice'] == 'en-GB-RyanNeural' and a['chapters'] == 2 and a['dur'] > 0
+    assert a['state'] == 'done' and a['voice'] == 'en-GB-OliverNeural' and a['chapters'] == 2 and a['dur'] > 0
     assert st['status'] == 'done'                                                        # 翻译状态不受影响
     c1 = web.get(f'/book/{bid}/read/c1.html').text
     assert '<script src="audio/c1.js"></script>' in c1 and '← 返回书架' in c1
@@ -80,7 +86,7 @@ def test_audio_job_flow(web):
     web.post(f'/api/books/{bid}/audio', json={})                                       # 沿用上次的音色
     web.jobs.run_pending()
     a = web.get(f'/api/books/{bid}/status').json()['audio']
-    assert a['voice'] == 'en-GB-RyanNeural' and a['chapters'] == 3
+    assert a['voice'] == 'en-GB-OliverNeural' and a['chapters'] == 3
     from readbuddy.audio import segments
     from readbuddy.model import Book
     book = Book.load(web.data / 'books' / bid / 'book.json')
@@ -93,16 +99,59 @@ def test_preview(web):
     assert web.get(f'/api/books/{bid}/audio/preview').status_code == 409                # 还没翻译
     _translate(web)
     assert 'id="voiceTry"' in web.get(f'/book/{bid}').text
-    r = web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'en-GB-SoniaNeural'})
+    r = web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'en-GB-HollieNeural'})
     assert r.status_code == 200 and r.headers['content-type'] == 'audio/mpeg' and r.content
     assert len(web.tts['engine'].calls) == 1
-    web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'en-GB-SoniaNeural'})
+    web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'en-GB-HollieNeural'})
     assert len(web.tts['engine'].calls) == 1                                               # 第二次走缓存
     assert web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'xx-bad'}).status_code == 400
     web.tts['engine'] = FakeTTS(fail=99)
     r = web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'en-US-AvaNeural'})
     assert r.status_code == 502 and '试听失败' in r.json()['detail']
     assert web.get('/api/books/nope/audio/preview').status_code == 404
+
+
+def test_voice_list_grouped_and_old_voice_kept(web):
+    bid = web.bid
+    _translate(web)
+    page = web.get(f'/book/{bid}').text
+    assert '<optgroup label="适合读小说（微软标注：新闻、小说）">' in page and '<optgroup label="英式">' in page
+    assert 'Christopher · 美式男声 · 可靠、有权威感' in page and 'RyanNeural' not in page
+    assert web.post(f'/api/books/{bid}/audio', json={'voice': 'en-GB-RyanNeural'}).status_code == 400   # 已下架的旧预设
+    web.jobs.set_audio(bid, voice='en-GB-RyanNeural', state='done')        # 以前用旧预设生成过：照样能接着用
+    page = web.get(f'/book/{bid}').text
+    assert '<optgroup label="其他"><option value="en-GB-RyanNeural" selected>' in page
+    assert web.post(f'/api/books/{bid}/audio', json={'voice': 'en-GB-RyanNeural'}).status_code == 202
+
+
+def test_ai_suggest(web):
+    from readbuddy.voicepick import VoicePick
+    bid = web.bid
+    assert web.post(f'/api/books/{bid}/audio/suggest').status_code == 409                # 还没翻译
+    _translate(web)
+    assert 'id="voiceAi"' in web.get(f'/book/{bid}').text
+    seen = {}
+
+    def responder(tier, content, schema, use_cache):
+        if schema is VoicePick:
+            seen['tier'], seen['content'] = tier, content
+            return VoicePick(voice='en-US-AriaNeural', reason='第一人称日记，叙述者是少女。')
+        return web_responder(tier, content, schema, use_cache)
+    web.llm['responder'] = responder
+    cost0 = web.get(f'/api/books/{bid}/status').json()['usage']['cost']
+    r = web.post(f'/api/books/{bid}/audio/suggest')
+    assert r.status_code == 200 and r.json()['voice'] == 'en-US-AriaNeural' and r.json()['cost'] == 0.004
+    assert seen['tier'] == 'light' and '"en-GB-HollieNeural"' in seen['content'] and 'War Diary' in seen['content']
+    assert web.get(f'/api/books/{bid}/status').json()['usage']['cost'] == pytest.approx(cost0 + 0.004)
+    page = web.get(f'/book/{bid}').text
+    assert '<option value="en-US-AriaNeural" selected>Aria · 美式女声 · 积极、自信（AI 推荐）</option>' in page
+    assert 'AI 推荐 Aria：第一人称日记，叙述者是少女。' in page and 'id="voiceAi"' not in page
+    web.post(f'/api/books/{bid}/audio', json={})                                           # 不指定：用推荐的
+    web.jobs.run_pending()
+    assert web.get(f'/api/books/{bid}/status').json()['audio']['voice'] == 'en-US-AriaNeural'
+
+    web.llm['responder'] = lambda *a: VoicePick(voice='en-XX-MadeUpNeural', reason='x') if a[2] is VoicePick else None
+    assert web.post(f'/api/books/{bid}/audio/suggest').status_code == 502                # 列表外的音色不收
 
 
 def test_m4b_download(web):

@@ -31,16 +31,46 @@ from typing import Protocol
 from .model import Book, Chapter
 
 DEFAULT_VOICE = 'en-US-AndrewNeural'
-VOICES = [                                  # 网页上可选的音色（命令行可以填任何 edge-tts 音色）
-    ('en-US-AndrewNeural', '美式 · 男 · Andrew'),
-    ('en-US-BrianNeural', '美式 · 男 · Brian'),
-    ('en-US-AvaNeural', '美式 · 女 · Ava'),
-    ('en-US-EmmaNeural', '美式 · 女 · Emma'),
-    ('en-GB-RyanNeural', '英式 · 男 · Ryan'),
-    ('en-GB-ThomasNeural', '英式 · 男 · Thomas'),
-    ('en-GB-SoniaNeural', '英式 · 女 · Sonia'),
-    ('en-GB-LibbyNeural', '英式 · 女 · Libby'),
+
+
+@dataclass(frozen=True)
+class Voice:
+    id: str
+    group: str                              # 网页下拉框里的分组
+    accent: str                             # 美式 / 英式
+    gender: str                             # 男 / 女
+    traits: str                             # 微软 VoiceTag.VoicePersonalities 的中文
+    categories: str                         # 微软 VoiceTag.ContentCategories（原文，给 AI 推荐看）
+
+    @property
+    def name(self) -> str:
+        return self.id.split('-')[2].removesuffix('Neural')
+
+    @property
+    def label(self) -> str:
+        return f'{self.name} · {self.accent}{self.gender}声 · {self.traits}'
+
+
+NOVEL, CHAT, BRITISH = '适合读小说（微软标注：新闻、小说）', '对话风格', '英式'
+# 网页上可选的音色，描述取自 edge-tts list_voices() 的 VoiceTag（2026-12 实测）；写死在这里，不在页面打开时去拉接口。
+# 命令行 --voice 可以填任何 edge-tts 音色。以前的预设 en-GB-Ryan/Thomas/Sonia/Libby 已不在微软的列表里（暂时还能合成）。
+CATALOG = [
+    Voice('en-US-AriaNeural', NOVEL, '美式', '女', '积极、自信', 'News, Novel'),
+    Voice('en-US-MichelleNeural', NOVEL, '美式', '女', '友好、悦耳', 'News, Novel'),
+    Voice('en-US-ChristopherNeural', NOVEL, '美式', '男', '可靠、有权威感', 'News, Novel'),
+    Voice('en-US-GuyNeural', NOVEL, '美式', '男', '有激情', 'News, Novel'),
+    Voice('en-US-EricNeural', NOVEL, '美式', '男', '理性', 'News, Novel'),
+    Voice('en-US-SteffanNeural', NOVEL, '美式', '男', '理性', 'News, Novel'),
+    Voice('en-US-RogerNeural', NOVEL, '美式', '男', '活泼', 'News, Novel'),
+    Voice('en-US-AndrewNeural', CHAT, '美式', '男', '温暖、自信、真诚、坦率', 'Conversation, Copilot'),
+    Voice('en-US-BrianNeural', CHAT, '美式', '男', '平易近人、随意、真挚', 'Conversation, Copilot'),
+    Voice('en-US-AvaNeural', CHAT, '美式', '女', '有表现力、体贴、悦耳、友好', 'Conversation, Copilot'),
+    Voice('en-US-EmmaNeural', CHAT, '美式', '女', '开朗、清晰、口语化', 'Conversation, Copilot'),
+    Voice('en-GB-OliverNeural', BRITISH, '英式', '男', '友好、积极', 'General'),
+    Voice('en-GB-HollieNeural', BRITISH, '英式', '女', '友好、积极', 'General'),
 ]
+VOICES = [(v.id, v.label) for v in CATALOG]
+VOICE_IDS = {v.id for v in CATALOG}
 VOICE_RE = re.compile(r'^[a-z]{2,3}-[A-Z]{2}(?:-[A-Za-z]+)?-[A-Za-z]+Neural$')
 GAP = 0.3                                   # 段与段之间补的静音（秒）；edge-tts 每段末尾本身还有约 0.35 秒
 TICK = 10_000_000                           # edge-tts 的时间单位：100 纳秒
