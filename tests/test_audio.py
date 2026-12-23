@@ -180,6 +180,29 @@ def test_write_site_web_keeps_audio(tmp_path):
     assert (site / 'audio' / 'c1.mp3').is_file() and 'audio/c1.js' in (site / 'c1.html').read_text()
 
 
+# ---------- 试听 ----------
+
+def test_sample_text_picks_first_real_sentence():
+    from readbuddy.audio import PREVIEW_MAX, sample_text
+    book = make_book()
+    assert sample_text(book) == 'It is a truth.'          # 没有 6 个词以上的句子：读正文第一句（不读章标题）
+    long = 'word ' * 100
+    book.chapters[0].paras[0] = Para(id='c1-p1', en='Short. ' + long, sents=[(0, 6), (7, 7 + len(long))], status='ok')
+    s = sample_text(book)
+    assert s.startswith('word word') and s.endswith('…') and len(s) <= PREVIEW_MAX + 1   # 跳过太短的句子，长句截断
+    assert sample_text(Book(title='Only Title')) == 'Only Title'
+
+
+def test_preview_uses_cache(tmp_path):
+    from readbuddy.audio import preview
+    eng = FakeTTS()
+    a = preview(make_book(), 'en-GB-SoniaNeural', tmp_path, engine=eng)
+    b = preview(make_book(), 'en-GB-SoniaNeural', tmp_path, engine=eng)
+    assert a == b and mp3_seconds(a) > 0 and eng.calls == ['It is a truth.']
+    with pytest.raises(TTSError):
+        preview(make_book(), 'bad', tmp_path, engine=eng)
+
+
 # ---------- 命令行 ----------
 
 def test_cli_audio(tmp_path, monkeypatch, capsys):

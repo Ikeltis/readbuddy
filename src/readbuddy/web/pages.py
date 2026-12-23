@@ -132,6 +132,7 @@ def audio_panel(d: dict) -> str:
             'aria-valuenow="0" hidden><span></span></div>'
             '<p class="pmsg" id="aMsg" role="status" aria-live="polite"></p>'
             f'<div class="actions"><label class="voice">音色 <select id="voice">{opts}</select></label>'
+            '<button type="button" class="btn" id="voiceTry" title="用这个音色读正文里的一句">试听</button>'
             f'<button type="button" class="btn primary" id="audioBtn">{label}</button>'
             '<button type="button" class="btn" id="audioStop" hidden>停止</button>'
             f'{m4b}</div>'

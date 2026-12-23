@@ -88,6 +88,23 @@ def test_audio_job_flow(web):
     assert set(eng.calls) == c3                                          # 只做了新章的段落（c1、c2 全走缓存）
 
 
+def test_preview(web):
+    bid = web.bid
+    assert web.get(f'/api/books/{bid}/audio/preview').status_code == 409                # 还没翻译
+    _translate(web)
+    assert 'id="voiceTry"' in web.get(f'/book/{bid}').text
+    r = web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'en-GB-SoniaNeural'})
+    assert r.status_code == 200 and r.headers['content-type'] == 'audio/mpeg' and r.content
+    assert len(web.tts['engine'].calls) == 1
+    web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'en-GB-SoniaNeural'})
+    assert len(web.tts['engine'].calls) == 1                                               # 第二次走缓存
+    assert web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'xx-bad'}).status_code == 400
+    web.tts['engine'] = FakeTTS(fail=99)
+    r = web.get(f'/api/books/{bid}/audio/preview', params={'voice': 'en-US-AvaNeural'})
+    assert r.status_code == 502 and '试听失败' in r.json()['detail']
+    assert web.get('/api/books/nope/audio/preview').status_code == 404
+
+
 def test_m4b_download(web):
     _translate(web)
     assert web.get(f'/api/books/{web.bid}/audio.m4b').status_code == 404

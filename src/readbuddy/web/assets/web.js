@@ -241,6 +241,32 @@
       audioBtn.disabled = busy || isBusy(st.status);
       audioStop.hidden = !busy || !!st.audio_stopping;
     }
+    // 试听：取回一句的 mp3 再播放（用 fetch 才能拿到出错原因）；再点一次停止
+    const voiceTry = $('#voiceTry');
+    let tryAudio = null;
+    const stopTry = () => {
+      if (tryAudio) { tryAudio.pause(); URL.revokeObjectURL(tryAudio.src); tryAudio = null; }
+      if (voiceTry) { voiceTry.textContent = '试听'; voiceTry.disabled = false; }
+    };
+    voiceTry?.addEventListener('click', async () => {
+      if (tryAudio) { stopTry(); return; }
+      voiceTry.disabled = true;
+      voiceTry.textContent = '合成中…';
+      try {
+        const r = await fetch(`${base}/audio/preview?voice=${encodeURIComponent($('#voice').value)}`, {headers: HDR});
+        if (!r.ok) {
+          let msg = `试听失败（${r.status}）`;
+          try { const d = await r.json(); if (typeof d.detail === 'string') msg = d.detail; } catch { /* 不是 JSON */ }
+          throw new Error(msg);
+        }
+        tryAudio = new Audio(URL.createObjectURL(await r.blob()));
+        tryAudio.addEventListener('ended', stopTry);
+        voiceTry.textContent = '停止试听';
+        voiceTry.disabled = false;
+        await tryAudio.play();
+      } catch (e) { stopTry(); toast(e instanceof TypeError ? '网络错误，试听没有完成' : e.message); }
+    });
+    $('#voice')?.addEventListener('change', stopTry);
     audioBtn?.addEventListener('click', async () => {
       audioBtn.disabled = true;
       try { render(await api('POST', `${base}/audio`, {voice: $('#voice').value})); schedule(); }

@@ -456,6 +456,41 @@ def build_audio(book: Book, site_dir, cache_dir, *, engine: Engine | None = None
     return res
 
 
+PREVIEW_MAX = 240                           # 试听最多读这么多字符
+
+
+def sample_text(book: Book) -> str:
+    """试听用的句子：正文里第一句至少 6 个词的句子（太长就截到 PREVIEW_MAX，断在词边界）；找不到就读书名。"""
+    first = ''
+    for ch in book.chapters:
+        for seg in segments(ch):
+            for ss, se in seg.sents:
+                s = seg.text[ss:se].strip()
+                if not s:
+                    continue
+                first = first or s
+                if len(s.split()) >= 6:
+                    return _clip(s)
+    return _clip(first or book.title or 'Hello.')
+
+
+def _clip(s: str) -> str:
+    if len(s) <= PREVIEW_MAX:
+        return s
+    cut = s[:PREVIEW_MAX].rsplit(' ', 1)[0].rstrip(',;:—-')
+    return cut + '…'
+
+
+def preview(book: Book, voice: str, cache_dir, engine: Engine | None = None) -> bytes:
+    """用 voice 读一句试听，返回 mp3。和正式生成共用按段缓存：同一句同一音色第二次直接命中。"""
+    engine = engine or EdgeTTS()
+    voice = check_voice(voice)
+    text = sample_text(book)
+    speech = asyncio.run(_synth_many([text], engine, voice, SpeechCache(Path(cache_dir)), workers=1, retries=1,
+                                     backoff=1.0, stop=None, on_done=lambda: None))
+    return speech[text].audio
+
+
 def fmt_dur(s: float) -> str:
     s = int(round(s))
     return f'{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}' if s >= 3600 else f'{s // 60}:{s % 60:02d}'

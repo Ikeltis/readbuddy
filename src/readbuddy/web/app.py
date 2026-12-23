@@ -20,11 +20,13 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel
 
 from ..audio import VOICES, EdgeTTS, TTSError, default_voice
+from ..audio import preview as audio_preview
 from ..ecdict import Dictionary
 from ..epub import Epub, EpubError
 from ..extract import extract
 from ..jev import JevSettings, jev_ping
 from ..llm import LLMError, LLMSettings, make_llm
+from ..model import Book
 from ..model import long_todo as todo_of
 from ..pipeline import ping
 from . import pages
@@ -278,6 +280,27 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(409, '这本书没有可以继续的任务')
         return status_of(bid, meta_or_404(bid))
 
+    def known_voice(voice: str) -> str:
+        if voice not in {v for v, _ in VOICES} and voice != default_voice():
+            raise HTTPException(400, '不认识的音色')
+        return voice
+
+    @app.get('/api/books/{bid}/audio/preview')
+    def audio_preview_route(bid: str, voice: str = ''):
+        """试听：用这个音色读正文里的一句（几秒钟），返回 mp3。不进任务队列，翻译或生成朗读时也能试。"""
+        meta = meta_or_404(bid)
+        voice = known_voice(voice or (meta.get('audio') or {}).get('voice') or default_voice())
+        path = or_404(lambda b: store.path(b, 'book.json'), bid)
+        try:
+            book = Book.load(path)
+        except (OSError, ValueError):
+            raise HTTPException(409, '至少翻译一章后才能试听') from None
+        try:
+            blob = audio_preview(book, voice, data / 'tts-cache', engine=tts_factory())
+        except TTSError as e:
+            raise HTTPException(502, f'试听失败：{e}') from None
+        return Response(blob, media_type='audio/mpeg', headers={'Cache-Control': 'no-store'})
+
     @app.post('/api/books/{bid}/audio', status_code=202)
     def audio_job(bid: str, body: AudioIn):
         meta = meta_or_404(bid)
@@ -285,9 +308,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(409, '至少翻译一章后才能生成朗读')
         if jobs.busy(bid):
             raise HTTPException(409, '这本书有任务在排队或进行中，等它做完再生成朗读')
-        voice = body.voice or (meta.get('audio') or {}).get('voice') or default_voice()
-        if voice not in {v for v, _ in VOICES} and voice != default_voice():
-            raise HTTPException(400, '不认识的音色')
+        voice = known_voice(body.voice or (meta.get('audio') or {}).get('voice') or default_voice())
         try:
             ok = jobs.submit_audio(bid, voice)
         except TTSError as e:
