@@ -212,7 +212,7 @@
     }
   }
   // ---- 朗读（audio/<章>.js 提供 window.RB_AUDIO = {src, dur, s: [[句子 id, 起始秒]...], next}）----
-  // 打开「朗读」进入听读模式：点句子从这句开始读（这时点词不查词，关掉朗读恢复）；当前句下面一条墨线跟着声音走，
+  // 打开「朗读」进入听读模式：点句子从这句开始读（这时点词不查词，关掉朗读恢复）；当前句铺浅底色、读过的部分深一档跟着声音走，
   // 句子跑出视口时自动滚过去（刚手动滚过就不抢）。快捷键：空格 / K 播放暂停，← → 上一句 / 下一句。
   const AU = window.RB_AUDIO || null;
   if (D && AU && typeof AU.src === 'string' && Array.isArray(AU.s)) {
@@ -290,7 +290,7 @@
         el.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
       }
     }
-    // 墨线：本句读到几成（到下一句起点为止），每帧更新一次
+    // 进度：本句读到几成（到下一句起点为止），每帧更新一次，CSS 据此把读过的部分染深
     function ink() {
       const t = audio.currentTime;
       mark(at(t));

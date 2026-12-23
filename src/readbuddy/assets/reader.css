@@ -225,7 +225,8 @@ table.vocab { width: 100%; border-collapse: collapse; font-size: .82rem; }
 }
 
 /* ---------- 朗读（听读模式）---------- */
-/* 当前句：很淡的底色 + 一条跟着声音从左往右填满的墨线（--sp 由 reader.js 每帧更新；跨行时接着往下一行填） */
+/* 当前句：只用底色——整句浅色，已经读过的部分深一档，跟着声音从左往右推进
+   （--sp 由 reader.js 每帧更新；行内元素的背景跨行连续，换行后接着往下一行推）。不用下划线，免得和难词的下划线混在一起。 */
 .iconbtn.listen[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .iconbtn.listen:hover { border-color: var(--muted); }
 [data-listen="on"] { scroll-padding-bottom: 5.5rem; }
@@ -233,8 +234,9 @@ table.vocab { width: 100%; border-collapse: collapse; font-size: .82rem; }
 [data-listen="on"] .en .s { cursor: pointer; }
 [data-listen="on"] .en .s:hover { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }
 .s.speaking {
-  background: linear-gradient(var(--accent), var(--accent)) 0 100% / var(--sp, 0%) 2px no-repeat,
-              color-mix(in srgb, var(--accent) 8%, transparent);
+  --read: color-mix(in srgb, var(--accent) 17%, transparent);
+  --unread: color-mix(in srgb, var(--accent) 7%, transparent);
+  background: linear-gradient(90deg, var(--read) var(--sp, 0%), var(--unread) var(--sp, 0%));
   border-radius: 2px;
 }
 .player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
