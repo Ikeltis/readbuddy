@@ -73,7 +73,7 @@ def test_book_page_after_translation(web):
     web.jobs.run_pending()
     html = web.get(f'/book/{web.bid}').text
     assert f'href="/book/{web.bid}/read/"' in html and f'href="/api/books/{web.bid}/download" download' in html
-    assert html.count(' checked>') == 2 and html.count('<span class="st ok">已译</span>') == 1
+    assert html.split('id="rows"')[1].count(' checked>') == 2 and html.count('<span class="st ok">已译</span>') == 1
     assert _init_data(html)['light'] == 0                                       # 术语表已经建好，补翻不再算
     assert '第一次翻译会先统一' not in html
 

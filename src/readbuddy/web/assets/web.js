@@ -242,7 +242,8 @@
       audioBtn.disabled = busy || m4bBusy(st) || isBusy(st.status);
       const mk = $('#m4bMake');
       if (mk) { mk.disabled = m4bBusy(st) || busy || isBusy(st.status); if (m4bBusy(st)) mk.textContent = '正在合成 m4b…'; }
-      if (a.m4b_message !== undefined) $('#m4bMsg').textContent = a.m4b_message || '';
+      const mm = $('#m4bMsg');
+      if (mm && a.m4b_message !== undefined) { mm.textContent = a.m4b_message || ''; mm.className = `msg ${a.m4b_state === 'error' ? 'err' : 'ok'}`; }
       audioStop.hidden = !busy || !!st.audio_stopping;
     }
     // 试听：取回一句的 mp3 再播放（用 fetch 才能拿到出错原因）；再点一次停止
@@ -281,10 +282,9 @@
         const sel = $('#voice');
         const o = [...sel.options].find(x => x.value === r.voice);
         if (o) { o.textContent += '（AI 推荐）'; sel.value = r.voice; stopTry(); }
-        const p = $('#aiReason');
-        p.textContent = `AI 推荐 ${r.voice.split('-')[2].replace(/Neural$/, '')}：${r.reason}`;
-        p.hidden = false;
+        $('#aiReason').textContent = `AI 推荐 ${r.voice.split('-')[2].replace(/Neural$/, '')}：${r.reason}`;
         voiceAi.remove();
+        sel.focus();                              // 按钮没了，焦点交给音色下拉框
       } catch (e) { toast(e.message); voiceAi.disabled = false; voiceAi.textContent = 'AI 推荐'; }
     });
     audioBtn?.addEventListener('click', async () => {
@@ -297,6 +297,15 @@
       try { render(await api('POST', `${base}/audio`, body)); schedule(); }
       catch (e) { toast(e.message); audioBtn.disabled = false; }
     });
+    // 「只做章节表里勾选的」后面实时显示勾了几章（只算已翻译的）
+    function selCount() {
+      const c = $('#selCount');
+      if (c) c.textContent = `已勾 ${chosen().filter(r => r.classList.contains('is-done')).length} 章`;
+    }
+    rows.forEach(r => r.querySelector('input').addEventListener('change', selCount));
+    $('#selAll')?.addEventListener('click', selCount);
+    $('#selNone')?.addEventListener('click', selCount);
+    selCount();
     const m4bMake = $('#m4bMake');
     m4bMake?.addEventListener('click', async () => {
       m4bMake.disabled = true;

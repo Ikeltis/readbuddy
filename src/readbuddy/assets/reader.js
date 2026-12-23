@@ -212,7 +212,8 @@
     }
   }
   // ---- 朗读（audio/<章>.js 提供 window.RB_AUDIO = {src, dur, s: [[句子 id, 起始秒]...], next}）----
-  // 打开「朗读」进入听读模式：点句子从这句开始读（这时点词不查词，关掉朗读恢复），当前句高亮并跟着滚动。
+  // 打开「朗读」进入听读模式：点句子从这句开始读（这时点词不查词，关掉朗读恢复）；当前句下面一条墨线跟着声音走，
+  // 句子跑出视口时自动滚过去（刚手动滚过就不抢）。快捷键：空格 / K 播放暂停，← → 上一句 / 下一句。
   const AU = window.RB_AUDIO || null;
   if (D && AU && typeof AU.src === 'string' && Array.isArray(AU.s)) {
     const sents = AU.s.map(([id, t]) => ({el: document.getElementById(id), t: +t})).filter(x => x.el && x.t >= 0);
@@ -223,14 +224,23 @@
     const RATES = ['0.75', '0.9', '1', '1.1', '1.25', '1.5'];
     const listenKey = `rb.${book}.audio`;
     const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const ICON = {         // 20×20 线框图标；按钮的意思由 aria-label 给出，图标本身对读屏隐藏
+      play: '<path d="M6 3.8v12.4a.8.8 0 0 0 1.2.7l10-6.2a.8.8 0 0 0 0-1.4l-10-6.2A.8.8 0 0 0 6 3.8z"/>',
+      pause: '<rect x="5" y="3.5" width="3.6" height="13" rx="1"/><rect x="11.4" y="3.5" width="3.6" height="13" rx="1"/>',
+      prev: '<rect x="3.5" y="4" width="2.2" height="12" rx=".8"/><path d="M16.5 4.6v10.8a.7.7 0 0 1-1.1.6L7.6 10.6a.7.7 0 0 1 0-1.2l7.8-5.4a.7.7 0 0 1 1.1.6z"/>',
+      next: '<rect x="14.3" y="4" width="2.2" height="12" rx=".8"/><path d="M3.5 4.6v10.8a.7.7 0 0 0 1.1.6l7.8-5.4a.7.7 0 0 0 0-1.2L4.6 4a.7.7 0 0 0-1.1.6z"/>',
+      close: '<path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/>',
+    };
+    const svg = k => `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">${ICON[k]}</svg>`;
 
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.className = 'iconbtn listen';
     btn.id = 'listenBtn';
     btn.textContent = '朗读';
     btn.setAttribute('aria-pressed', 'false');
     btn.setAttribute('aria-controls', 'player');
-    btn.title = '听读模式：点句子从这句开始读';
+    btn.title = '听读模式：点句子从这句开始读。快捷键：空格 播放/暂停，← → 上一句/下一句';
     $('.bar .sp')?.after(btn);
 
     const pl = document.createElement('div');
@@ -239,18 +249,20 @@
     pl.hidden = true;
     pl.setAttribute('role', 'region');
     pl.setAttribute('aria-label', '朗读');
-    pl.innerHTML = '<button type="button" class="pbtn" id="plPrev" aria-label="上一句">⏮</button>'
-      + '<button type="button" class="pbtn main" id="plPlay" aria-label="播放">▶</button>'
-      + '<button type="button" class="pbtn" id="plNext" aria-label="下一句">⏭</button>'
-      + '<span class="ptime" id="plTime">0:00</span>'
+    pl.innerHTML = '<div class="pin">'
+      + `<button type="button" class="pbtn main" id="plPlay" aria-label="播放" aria-keyshortcuts="Space K">${svg('play')}</button>`
+      + `<button type="button" class="pbtn" id="plPrev" aria-label="上一句" aria-keyshortcuts="ArrowLeft">${svg('prev')}</button>`
+      + `<button type="button" class="pbtn" id="plNext" aria-label="下一句" aria-keyshortcuts="ArrowRight">${svg('next')}</button>`
+      + '<span class="pcount" id="plCount" aria-live="polite"></span>'
       + '<input type="range" id="plSeek" min="0" step="0.1" value="0" aria-label="进度">'
-      + '<span class="ptime" id="plDur"></span>'
+      + '<span class="ptime"><span id="plTime">0:00</span><span id="plDur"></span></span>'
       + `<select id="plRate" aria-label="语速">${RATES.map(r => `<option value="${r}">${r}×</option>`).join('')}</select>`
-      + '<button type="button" class="pbtn" id="plClose" aria-label="关闭朗读">✕</button>';
+      + `<button type="button" class="pbtn" id="plClose" aria-label="关闭朗读">${svg('close')}</button>`
+      + '</div>';
     document.body.append(pl);
-    const plPlay = $('#plPlay'), seek = $('#plSeek'), rate = $('#plRate');
-    seek.max = String(AU.dur || 0);
-    $('#plDur').textContent = fmt(AU.dur);
+    const plPlay = $('#plPlay'), seek = $('#plSeek'), rate = $('#plRate'), count = $('#plCount');
+    const setDur = d => { seek.max = String(d || 0); $('#plDur').textContent = ` / ${fmt(d)}`; };
+    setDur(AU.dur);
     const r0 = get('rb.rate', '1');
     rate.value = RATES.includes(r0) ? r0 : '1';
     const applyRate = () => { audio.playbackRate = +rate.value; audio.defaultPlaybackRate = +rate.value; };
@@ -259,40 +271,62 @@
 
     // 当前句：起始秒不超过当前时间的最后一句（二分）
     const at = t => { let lo = 0, hi = sents.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (sents[m].t <= t + 0.05) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
-    let cur = -1, userScroll = 0;
-    addEventListener('wheel', () => { userScroll = Date.now(); }, {passive: true});
-    addEventListener('touchmove', () => { userScroll = Date.now(); }, {passive: true});
+    let cur = -1, userScroll = 0, ours = 0, note = '';
+    // 不是我们自己滚的（滚轮、触摸、键盘、拖滚动条都算）：记下来，4 秒内不抢滚动
+    addEventListener('scroll', () => { if (Date.now() - ours > 1200) userScroll = Date.now(); }, {passive: true});
+    const showCount = () => { count.textContent = note || (cur >= 0 ? `第 ${cur + 1} / ${sents.length} 句` : ''); };
     function mark(k) {
       if (k === cur) return;
-      sents[cur]?.el.classList.remove('speaking');
+      const old = sents[cur]?.el;
+      if (old) { old.classList.remove('speaking'); old.style.removeProperty('--sp'); }
       cur = k;
+      showCount();
       const el = sents[k]?.el;
       if (!el) return;
       el.classList.add('speaking');
       const r = el.getBoundingClientRect();
-      // 用户刚手动滚过（4 秒内）就不抢滚动；句子跑出视口时才滚
-      if (!audio.paused && Date.now() - userScroll > 4000 && (r.top < 70 || r.bottom > innerHeight - 90))
+      if (!audio.paused && Date.now() - userScroll > 4000 && (r.top < 70 || r.bottom > innerHeight - 110)) {
+        ours = Date.now();
         el.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
+      }
     }
+    // 墨线：本句读到几成（到下一句起点为止），每帧更新一次
+    function ink() {
+      const t = audio.currentTime;
+      mark(at(t));
+      const s = sents[cur];
+      if (s) {
+        const end = sents[cur + 1]?.t ?? (audio.duration || AU.dur || s.t + 1);
+        const p = Math.min(1, Math.max(0, (t - s.t) / Math.max(0.1, end - s.t)));
+        s.el.style.setProperty('--sp', `${(p * 100).toFixed(1)}%`);
+      }
+    }
+    let raf = 0;
+    const loop = () => { ink(); raf = audio.paused ? 0 : requestAnimationFrame(loop); };
     let saveT = 0;
     audio.addEventListener('timeupdate', () => {
       const t = audio.currentTime;
       if (document.activeElement !== seek) seek.value = String(t);
       $('#plTime').textContent = fmt(t);
-      mark(at(t));
+      if (audio.paused) ink();
       if (Date.now() - saveT > 3000) { saveT = Date.now(); set(listenKey, JSON.stringify({ch: D.chapter, t})); }
     });
-    const syncBtn = () => { const p = audio.paused; plPlay.textContent = p ? '▶' : '❚❚'; plPlay.setAttribute('aria-label', p ? '播放' : '暂停'); };
+    const syncBtn = () => {
+      const p = audio.paused;
+      plPlay.innerHTML = svg(p ? 'play' : 'pause');
+      plPlay.setAttribute('aria-label', p ? '播放' : '暂停');
+      if (!p) { note = ''; showCount(); if (!raf) raf = requestAnimationFrame(loop); }
+    };
     audio.addEventListener('play', syncBtn);
     audio.addEventListener('pause', syncBtn);
-    audio.addEventListener('loadedmetadata', () => { if (audio.duration && isFinite(audio.duration)) { seek.max = String(audio.duration); $('#plDur').textContent = fmt(audio.duration); } });
+    audio.addEventListener('loadedmetadata', () => { if (audio.duration && isFinite(audio.duration)) setDur(audio.duration); });
     audio.addEventListener('ended', () => {
       set(listenKey, JSON.stringify({ch: D.chapter, t: 0}));
       if (AU.next) { try { sessionStorage.setItem('rb.autoplay', '1'); } catch { /* 存不了就不自动接 */ } location.href = `${AU.next}.html`; }
     });
-    const play = t => {
+    const play = (t, blockedNote = '点 ▶ 开始听') => {
       if (t !== undefined) audio.currentTime = Math.max(0, t);
-      audio.play().catch(() => syncBtn());       // 浏览器拦了自动播放：停在暂停状态，点 ▶ 继续
+      audio.play().catch(() => { syncBtn(); note = blockedNote; showCount(); });   // 浏览器拦了自动播放
     };
     function setListen(on) {
       root.dataset.listen = on ? 'on' : '';
@@ -301,20 +335,27 @@
       if (on) { hidePop(); if (audio.preload === 'none') audio.preload = 'metadata'; }
       else audio.pause();
     }
+    const step = d => {
+      const k = at(audio.currentTime);
+      // 上一句：本句已经读了 1.5 秒以上就回到本句开头，否则回上一句
+      const to = d < 0 ? (audio.currentTime - (sents[k]?.t ?? 0) > 1.5 ? k : k - 1) : k + 1;
+      if (sents[Math.max(0, to)]) play(sents[Math.max(0, to)].t);
+    };
     btn.addEventListener('click', () => {
       const on = root.dataset.listen !== 'on';
       setListen(on);
       if (!on) return;
-      // 上次在这一章听到哪里就从哪里接着
+      // 上次在这一章听到哪里就从哪里接着；没有记录就从屏幕上第一句开始
       let t = 0;
       try { const s = JSON.parse(get(listenKey, 'null')); if (s && s.ch === D.chapter && s.t > 0) t = +s.t; } catch { /* 没有记录 */ }
       if (!t) { const vis = sents.find(x => x.el.getBoundingClientRect().top > 70); if (vis && vis !== sents[0]) t = vis.t; }
       play(t);
     });
     plPlay.addEventListener('click', () => (audio.paused ? play() : audio.pause()));
-    $('#plPrev').addEventListener('click', () => { const k = at(audio.currentTime); const back = audio.currentTime - (sents[k]?.t ?? 0) > 1.5 ? k : k - 1; play(sents[Math.max(0, back)]?.t ?? 0); });
-    $('#plNext').addEventListener('click', () => { const k = at(audio.currentTime) + 1; if (sents[k]) play(sents[k].t); });
+    $('#plPrev').addEventListener('click', () => step(-1));
+    $('#plNext').addEventListener('click', () => step(1));
     $('#plClose').addEventListener('click', () => { setListen(false); btn.focus(); });
+    seek.addEventListener('input', () => { $('#plTime').textContent = fmt(+seek.value); });
     seek.addEventListener('change', () => play(+seek.value));
     // 听读模式下点句子：从这句开始读（捕获阶段先拦下，不触发查词）；析按钮、脚注、链接照常
     document.addEventListener('click', e => {
@@ -327,10 +368,20 @@
       e.preventDefault();
       play(sents[byId.get(s.id)].t);
     }, true);
-    // 上一章读完跳过来的：直接接着读
+    // 快捷键（只在听读模式下；焦点在输入框、下拉框、按钮或可点的词条上时让给它们）
+    addEventListener('keydown', e => {
+      if (root.dataset.listen !== 'on' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const t = e.target;
+      if (t instanceof Element && t.closest('input, select, textarea, [contenteditable]')) return;
+      const own = t instanceof Element && t.closest('button, a, [tabindex]');      // 空格留给按钮、链接、词条自己
+      if (e.key === 'k' || e.key === 'K' || (e.key === ' ' && !own)) { e.preventDefault(); audio.paused ? play() : audio.pause(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    });
+    // 上一章读完跳过来的：直接接着读（浏览器不让自动播放时，播放器里提示点 ▶）
     let auto = false;
     try { auto = sessionStorage.getItem('rb.autoplay') === '1'; sessionStorage.removeItem('rb.autoplay'); } catch { /* 忽略 */ }
-    if (auto) { setListen(true); play(0); }
+    if (auto) { setListen(true); play(0, '上一章读完了，点 ▶ 接着听'); }
   }
 
   const resume = $('#resume');

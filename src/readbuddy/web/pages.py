@@ -110,7 +110,8 @@ def fmt_dur(s) -> str:
 
 
 def audio_panel(d: dict) -> str:
-    """「有声 · 英文朗读」：选音色、生成或停止、进度、下载 m4b。有翻好的章节才出现。"""
+    """「有声 · 英文朗读」：三行——音色（选、试听、AI 推荐）、范围（全部 / 只做勾选的，生成、停止、进度）、
+    整本（按需合成 m4b、下载）。有翻好的章节才出现。"""
     meta, st = d['meta'], d['status']
     if not st['readable'] or not meta.get('done'):
         return ''
@@ -132,42 +133,54 @@ def audio_panel(d: dict) -> str:
     extra = [x for x in dict.fromkeys((a.get('voice'), d.get('default_voice'))) if x and x not in ids]
     if extra:                                     # 以前用过、现在不在列表里的音色（如旧的英式预设）
         opts = f'<optgroup label="其他">{"".join(opt(x, x) for x in extra)}</optgroup>' + opts
-    reason = (f'AI 推荐 {esc(sug["voice"].split("-")[2].removesuffix("Neural"))}：{esc(sug.get("reason", ""))}'
-              if sug.get('voice') else '')
+    if sug.get('voice'):
+        reason = f'AI 推荐 {esc(sug["voice"].split("-")[2].removesuffix("Neural"))}：{esc(sug.get("reason", ""))}'
+        ai_btn = ''
+    else:
+        reason = '拿不准选哪个，可以点「AI 推荐」：AI 读书名和开头几段，挑一个音色并说明理由，花费不到 1 美分。'
+        ai_btn = '<button type="button" class="btn" id="voiceAi">AI 推荐</button>'
     n, total = a.get('chapters', 0), len(meta.get('done', {}))
-    summary = (f'已生成 {n} / {total} 章 · 共 {fmt_dur(a.get("dur"))}' if n else f'还没有生成（已翻译 {total} 章）')
+    summary = f'已生成 {n} / {total} 章 · 共 {fmt_dur(a.get("dur"))}' if n else f'还没有生成（已翻译 {total} 章）'
+    label = '更新朗读' if n else '生成朗读'
+
     m4b_busy = a.get('m4b_state') in ('queued', 'running')
     if a.get('m4b') and not m4b_busy:
         m4b = f'<a class="btn" id="m4bBtn" href="/api/books/{esc(bid)}/audio.m4b" download>下载有声书 m4b</a>'
+        m4b_hint = '包含所有已生成的章节，带章节标记，可以放进手机的有声书或播客 App。'
     elif n:
-        m4b = (f'<button type="button" class="btn" id="m4bMake"{" disabled" if m4b_busy else ""} '
-               f'title="把已有音频的 {n} 章合成一个带章节的 m4b，几分钟">'
+        m4b = (f'<button type="button" class="btn" id="m4bMake"{" disabled" if m4b_busy else ""}>'
                f'{"正在合成 m4b…" if m4b_busy else "合成整本 m4b"}</button>')
+        m4b_hint = f'把已生成的 {n} 章合成一个带章节标记的 m4b，一般几分钟；之后有章节重新生成，要再合成一次。'
     else:
-        m4b = ''
-    m4b_msg = a.get('m4b_message') or ''
-    label = '更新朗读' if n else '生成朗读'
+        m4b, m4b_hint = '', '先生成朗读，再合成整本 m4b。'
+    m4b_cls = 'msg err' if a.get('m4b_state') == 'error' else 'msg ok'
+
     return ('<section class="panel" id="audioPanel" aria-labelledby="aTitle">'
-            '<h2 id="aTitle">有声 · 英文朗读</h2>'
-            f'<p class="pmeta" id="aSummary">{esc(summary)}</p>'
-            '<p class="ptext" id="aText" hidden></p>'
+            f'<div class="ahead"><h2 id="aTitle">有声 · 英文朗读</h2><p class="pmeta" id="aSummary">{esc(summary)}</p></div>'
+            # 音色
+            '<div class="arow"><label class="alab" for="voice">音色</label><div class="aval">'
+            f'<div class="actions"><select id="voice">{opts}</select>'
+            f'<button type="button" class="btn" id="voiceTry">试听</button>{ai_btn}</div>'
+            f'<p class="hint" id="aiReason" aria-live="polite">{reason}</p></div></div>'
+            # 范围 + 生成
+            '<div class="arow"><span class="alab" id="scopeLab">范围</span><div class="aval">'
+            '<div class="scope" role="radiogroup" aria-labelledby="scopeLab">'
+            f'<label><input type="radio" name="scope" value="all" checked><span>全部已译章节（{total} 章）</span></label>'
+            '<label><input type="radio" name="scope" value="sel" id="audioSel"><span>只做章节表里勾选的'
+            '（<span id="selCount">已勾 0 章</span>）</span></label></div>'
+            f'<div class="actions"><button type="button" class="btn primary" id="audioBtn">{label}</button>'
+            '<button type="button" class="btn" id="audioStop" hidden>停止</button></div>'
+            '<p class="ptext" id="aText" hidden aria-live="polite"></p>'
             '<div class="pbar" id="aBar" role="progressbar" aria-labelledby="aTitle" aria-valuemin="0" aria-valuemax="100" '
             'aria-valuenow="0" hidden><span></span></div>'
-            '<p class="pmsg" id="aMsg" role="status" aria-live="polite"></p>'
-            f'<div class="actions"><label class="voice">音色 <select id="voice">{opts}</select></label>'
-            '<button type="button" class="btn" id="voiceTry" title="用这个音色读正文里的一句">试听</button>'
-            + ('' if reason else '<button type="button" class="btn" id="voiceAi" title="让 AI 根据书的内容挑音色（轻量模型一次调用，约 $0.01）">'
-               'AI 推荐</button>') +
-            f'<button type="button" class="btn primary" id="audioBtn">{label}</button>'
-            '<button type="button" class="btn" id="audioStop" hidden>停止</button>'
-            f'{m4b}</div>'
-            '<p class="opt"><label><input type="checkbox" id="audioSel">只生成勾选的章节</label>'
-            '<span class="hint">（勾选下面章节表里已翻译的章节；不勾就做全部已译章节）</span></p>'
-            f'<p class="pmsg" id="m4bMsg" role="status" aria-live="polite">{esc(m4b_msg)}</p>'
-            f'<p class="hint" id="aiReason"{"" if reason else " hidden"}>{reason}</p>'
-            '<p class="hint">免费（微软 Edge 朗读，非官方接口，偶尔会限流）。只读英文原文，一章几分钟。'
-            '已合成的段落有缓存：停下、出错或新翻译了章节，再点一次只补没做的。'
-            '听：阅读页顶栏点「朗读」，点任意一句从那里开始。</p></section>')
+            '<p class="pmsg" id="aMsg" role="status" aria-live="polite"></p></div></div>'
+            # 整本
+            '<div class="arow"><span class="alab">整本</span><div class="aval">'
+            + (f'<div class="actions">{m4b}</div>' if m4b else '')
+            + f'<p class="{m4b_cls}" id="m4bMsg" role="status" aria-live="polite">{esc(a.get("m4b_message") or "")}</p>'
+            f'<p class="hint">{m4b_hint}</p></div></div>'
+            '<p class="hint afoot">免费，用的是微软 Edge 的朗读（非官方接口，偶尔限流会自动重试），只读英文原文。'
+            '已合成的段落有缓存，停下或出错后再点会接着做。去阅读页点顶栏的「朗读」开始听。</p></section>')
 
 
 def book_page(d: dict) -> str:
