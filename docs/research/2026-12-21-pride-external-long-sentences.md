@@ -99,7 +99,7 @@
 ## 6. 文件
 
 - 本文附录是来源 A 的全部 107 句（含第 X 章 2 句）。
-- 抓取和中间结果在 `/tmp/pp-ext/`（不在仓库里，会丢）：`raw/ep*.html|txt`（54 期原文）、`eps.json`（解析结果）、`picks.json`（对齐到 `all_sents.json` 的 pid）、`ensky/`、`ensky_flags.json`（来源 C 对上的 27 句）、`scripts/`（parse.py、analyze.py、ensky.py、ensky_map.py、table.py）。如果要跑校准，建议把 `picks.json` 复制进仓库的测试数据目录。
+- 来源 A 对齐到句子 id 的结果已存为 `2026-12-21-pride-external-picks.json`。抓取的原文和其他中间结果是临时文件，没有保留。
 
 ## 附录：来源 A 标注的长难句（共 107 句）
 

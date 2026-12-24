@@ -138,14 +138,8 @@ Jev 基本是确定的，但不是逐位一致，所以缓存仍然有必要。�
 
 ## 8. 文件
 
-都在 `/home/ops/.claude/jobs/69eee5d4/tmp/judge-exp/`：
-- `sentences_exp.py`（计划 Task 1 的初筛代码副本）、`cands.py`（全书句子 → `all_sents.json`）、`build_testset.py` → `testset.json`
-- `rubric.py`、`ref.py` → `ref.json`（Opus 两次标注）
-- `judges.py`（所有 Jev 变体的问题原文、Claude 判官）、`v02.py` → `jev_res.json`、`claude_res.json`
-- `analyze.py`、`analyze2.py`、`analyze3.py` → `feat.json`，`table.md`
-- `lib.py`（缓存和计费），`cache/`（全部原始响应），`cost.json`（花费记录）
-
-仓库没有改动。所有脚本都通过 `docker compose run -v <本目录>:/exp` 在开发容器里运行。
+- 各个 Jev 变体的问法原文保存在 `2026-12-21-long-sentence-judging-prompts.py`（从实验脚本摘出，依赖的 `lib`、`rubric` 和测试集没有保留，不能直接运行）。
+- 其余实验脚本、缓存和中间结果都是一次性的临时文件，没有保留；结论以本文为准。
 
 ## 附：句子表（按 avg(V02) 从高到低）
 

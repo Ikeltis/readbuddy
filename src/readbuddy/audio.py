@@ -1,4 +1,4 @@
-"""有声：把 book.json 里已翻译章节的英文读出来（设计见 docs/superpowers/specs/2026-12-22-readbuddy-audio-design.md）。
+"""有声：把 book.json 里已翻译章节的英文读出来（设计见 docs/design/2026-12-22-audio.md）。
 
 按段落调 TTS（缓存在 data/tts-cache/），每章拼成一个 mp3，段与段之间补一小段静音；
 句子起点用 TTS 给的逐词时间戳对到 Para.sents，写进 audio/c{n}.js（window.RB_AUDIO），阅读页据此高亮、点句跳转。

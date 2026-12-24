@@ -1,3 +1,5 @@
+# 长难句判定实验里比较过的各个 Jev 问法（原样摘自实验脚本，结果见 2026-12-21-long-sentence-judging.md）。
+# 依赖的 lib、rubric 和测试集没有保留，不能直接运行。
 import sys, json
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, '/exp')

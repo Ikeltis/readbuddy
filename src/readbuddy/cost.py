@@ -1,7 +1,7 @@
 """开跑前的费用预估（粗估，只为让人心里有数；走中转时以中转计费为准）。
 
 系数来自两次实测：v1.1《傲慢与偏见》第 2~3 章（8,776 字符，$0.25）和 v1.2 战时日记第 6、11、19、60 章
-（28,387 字符，$0.71），推算过程见 docs/superpowers/plans/2026-12-20-readbuddy-v1.3-lookup.md 的 Task 5。
+（28,387 字符，$0.71），推算过程见 docs/research/2026-12-20-cost-calibration.md。
 """
 from __future__ import annotations
 

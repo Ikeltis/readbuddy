@@ -1,4 +1,4 @@
-"""发布到 Cloudflare Pages（设计见 docs/superpowers/specs/2026-12-24-readbuddy-publish-design.md）。
+"""发布到 Cloudflare Pages（设计见 docs/design/2026-12-24-publish.md）。
 
 不用 wrangler：直接调 Pages 的 Direct Upload 接口（和 `wrangler pages deploy` 发的请求一样，理由见
 docs/adr/0002-pages-direct-upload-api.md）。流程：

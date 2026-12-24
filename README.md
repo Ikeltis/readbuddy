@@ -90,10 +90,11 @@ docker compose up -d --build        # 常驻运行（restart: unless-stopped）�
 ./dev pytest -q
 ```
 
-设计文档：`docs/superpowers/specs/2026-12-20-readbuddy-design.md`。
+设计文档、决策记录和调研见 [`docs/`](docs/README.md)。
 
 ## 数据来源
 
 - 词典：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）。
+- 短语定级用到 PHRASE List（`data/phrase-list.tsv`，由 `fetch-dict` 从 [Norbert Schmitt 的网站](https://www.norbertschmitt.co.uk/)下载）：Martinez, R., & Schmitt, N. (2012). A Phrasal Expressions List. *Applied Linguistics*, 33(3), 299–320.
 - 单词等级用到 CEFR-J 词表（`data/cefrj.csv`，由 `fetch-dict` 从 [olp-en-cefrj](https://github.com/openlanguageprofiles/olp-en-cefrj) 下载）：The CEFR-J Wordlist Version 1.5. Compiled by Yukio Tono, Tokyo University of Foreign Studies.
 - 词频分档用 [wordfreq](https://github.com/rspeer/wordfreq)，它的数据按 CC BY-SA 4.0 授权。
