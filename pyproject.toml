@@ -19,6 +19,7 @@ dependencies = [
     "python-multipart>=0.0.9", # 上传文件
     "wordfreq>=3.1",           # 单词等级的词频档（数据 CC BY-SA 4.0）
     "edge-tts>=7.2",           # 有声：微软 Edge 朗读（非官方接口）；m4b 另需系统装 ffmpeg
+    "blake3>=1.0",             # 发布到 Cloudflare Pages：文件哈希和 wrangler 一致
 ]
 
 [project.optional-dependencies]

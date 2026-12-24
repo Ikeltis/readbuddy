@@ -34,6 +34,7 @@ docker compose -f compose.dev.yml build     # 第一次
 ./dev python -m readbuddy render out/pride/book.json                  # 只改了样式时重新生成网页，不花钱
 ./dev python -m readbuddy long books/pride.epub                       # 已经翻好的章节补做长难句解析（不重新翻译）
 ./dev python -m readbuddy audio out/pride                             # 已翻译的章节生成英文朗读（免费，edge-tts）
+./dev python -m readbuddy publish out/pride                           # 阅读页连同朗读发布到 Cloudflare Pages（见下面「发布到网上」）
 ```
 
 - 开跑前会先估算费用，确认后才开始（加 `--yes` 跳过确认，加 `--dry-run` 只估算）。
@@ -64,7 +65,24 @@ docker compose up -d --build        # 常驻运行（restart: unless-stopped）�
 - 详情页的「有声 · 英文朗读」：勾上「只生成勾选的章节」就只做章节表里勾选的已译章节（章节表里有音频的章标「有声」），不勾就做全部已译章节；选音色（下拉框按「适合读小说 / 对话风格 / 英式」分组，带微软给的音色描述；「试听」用这个音色读正文里的一句；
   「AI 推荐」让轻量模型根据书的内容挑一个并写理由，约 $0.01，之后默认选中）、「生成朗读」（排在翻译任务后面，可以「停止」，停下后再点接着做）。整本 m4b 按需合成：点「合成整本 m4b」（几分钟），好了再「下载」；
   之后有章节重新生成，旧的 m4b 自动作废，要的时候再合成一次。朗读的状态和翻译状态分开记；重新翻译后旧的音频保留，新翻的章节再点一次「更新朗读」。
+- 详情页的「发布到网上」：见下一节。
 - 开发时也可以直接在开发容器里起服务：`docker compose -f compose.dev.yml run --rm -p 127.0.0.1:8781:8781 dev python -m readbuddy serve --host 0.0.0.0`。
+
+## 发布到网上（Cloudflare Pages）
+
+把阅读页连同每章朗读传到 Cloudflare Pages（免费），手机上打开网址就能读、能听。本机的网页服务不用放到网上。
+
+1. 在 Cloudflare 控制台建一个 API 令牌（My Profile → API Tokens → Create Token → Custom token），权限只给 **Account → Cloudflare Pages → Edit**。
+2. 在 `.env` 里填 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`（控制台首页右侧的「账户 ID」），然后在仓库目录执行 `docker compose up -d`。可以在「设置」里点「测试连接」。
+3. 在书的详情页点「发布…」：第一次会弹确认框，项目名默认是书的编号，可以改（小写字母、数字、连字符，最多 58 个字符），**发布后不能再改**。命令行用 `./dev python -m readbuddy publish out/<书名>`，第一次会先显示摘要再问 y/N，`--project` 换项目名，`--yes` 不问。
+4. **发布后任何拿到网址的人都能看。** 只给自己看的话，在 Cloudflare 控制台 Zero Trust → Access → Applications 给这个网址加一条规则，只允许你的邮箱登录（免费）。有版权的书一定要这样做。
+
+- 每本书一个 Pages 项目，网址一般是 `https://<项目名>.pages.dev`。名字被别人占用时 Cloudflare 会加后缀，以发布结果里的网址为准。
+- 只传有变化的文件：补翻了几章或者补做了朗读，再点「重新发布」很快。本地比线上新时，详情页会提示可以重新发布。
+- 上传的是离线版的阅读页（没有「返回书架」链接）、图片和每章朗读。不带整本 m4b，它太大。Pages 单个文件最大 25 MB，按现在的音质，一章朗读超过约 73 分钟就会超过；超过的章照常发布，只是不带朗读，章节表里会标「音频超过 25 MB，发布时不带」。
+- 发布不排在翻译任务后面，点了马上开始。但这本书有任务在排队或进行中时不能发布，发布时这本书也不能开始别的任务。
+- 程序不会删除线上的项目。删除本地的书也不影响线上，要下线就去 Cloudflare 控制台删项目。
+- 直接调 Pages 的上传接口，不用 wrangler，理由见 `docs/adr/0002-pages-direct-upload-api.md`。
 
 ## 开发
 

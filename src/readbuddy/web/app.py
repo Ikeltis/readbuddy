@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from contextlib import asynccontextmanager
 from importlib import resources
 from pathlib import Path
@@ -29,6 +30,9 @@ from ..llm import LLMError, LLMSettings, make_llm
 from ..model import Book
 from ..model import long_todo as todo_of
 from ..pipeline import ping
+from ..publish import MAX_NAME, CFSettings, Pages, PublishError, big_audio, check_project, default_project, fmt_size, \
+    local_mtime
+from ..publish import plan as publish_plan
 from ..voicepick import suggest_voice
 from . import pages
 from .jobs import JobQueue
@@ -48,6 +52,10 @@ log = logging.getLogger(__name__)
 class AudioIn(BaseModel):
     voice: str = ''
     chapters: list[str] | None = None   # None：全部已译章节；给了就只做这些（要是已译章节）
+
+
+class PublishIn(BaseModel):
+    project: str = ''               # 第一次发布时用户确认过的项目名；以后不传（用记下的）
 
 
 class TranslateIn(BaseModel):
@@ -118,14 +126,15 @@ class UploadLimit:
 
 def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                settings_factory=LLMSettings.from_env, jev_factory=JevSettings.from_env, jev_transport=None,
-               tts_factory=EdgeTTS) -> FastAPI:
+               tts_factory=EdgeTTS, cf_factory=CFSettings.from_env, cf_transport=None, cf_sleep=time.sleep) -> FastAPI:
     """start_worker=False：不起后台线程（测试里用 app.state.jobs.run_pending() 同步执行任务）。
-    jev_transport：测试连接时 Jev 用的 httpx 传输层（测试里换成假的）。"""
+    jev_transport / cf_transport：测试连接、发布时 Jev 和 Cloudflare 用的 httpx 传输层（测试里换成假的）。"""
     data = Path(data_dir)
     store = Store(data)
     store.mark_interrupted()                     # 上次没跑完的任务改成 interrupted，等用户点「继续」
     jobs = JobQueue(store, data, llm_factory=llm_factory, settings_factory=settings_factory, jev_factory=jev_factory,
-                    tts_factory=tts_factory, start=False)
+                    tts_factory=tts_factory, cf_factory=cf_factory, cf_transport=cf_transport, cf_sleep=cf_sleep,
+                    start=False)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -167,14 +176,22 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                 'progress': meta.get('progress') or {}, 'stopping': jobs.stopping(bid), 'position': jobs.position(bid),
                 'done': len(meta.get('done', {})), 'total': meta.get('total', 0),
                 'readable': (store.site_dir(bid) / 'index.html').is_file(), 'usage': meta.get('usage', {}),
-                'audio': meta.get('audio') or {}, 'audio_stopping': jobs.stopping(bid, audio=True)}
+                'audio': meta.get('audio') or {}, 'audio_stopping': jobs.stopping(bid, audio=True),
+                'publish': meta.get('publish') or {}, 'publishing': jobs.publishing(bid),
+                'publish_stale': publish_stale(bid, meta)}
+
+    def publish_stale(bid: str, meta: dict) -> bool:
+        """发布过、而且之后本地又有了新的译文或音频（book.json、site/audio/ 比上次发布新）。"""
+        at = (meta.get('publish') or {}).get('at')
+        return bool(at) and local_mtime(store.path(bid, 'book.json'), store.site_dir(bid)) > at
 
     def chapter_rows(meta: dict, pv: dict | None) -> list[dict]:
         """preview 的章节加 state（done/new）、pending（待补段落数）、long_done（标出的长难句句数，没做过为 None）。"""
         done, counts = meta.get('done', {}), meta.get('long_counts', {})
         have = set((meta.get('audio') or {}).get('have') or [])
+        big = big_audio(store.site_dir(meta['id'])) if have else set()
         return [{**c, 'state': 'done' if c['id'] in done else 'new', 'pending': done.get(c['id'], 0),
-                 'long_done': counts.get(c['id']), 'audio': c['id'] in have}
+                 'long_done': counts.get(c['id']), 'audio': c['id'] in have, 'audio_big': c['id'] in big}
                 for c in (pv or {}).get('chapters', [])]
 
     def long_todo(meta: dict, pv: dict | None) -> list[str]:
@@ -386,6 +403,50 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
             raise HTTPException(404, '还没有生成有声书')
         return FileResponse(p, media_type='audio/mp4', filename=f'{bid}.m4b')
 
+    # ---------- 发布到 Cloudflare Pages ----------
+
+    def fixed_project(meta: dict) -> str:
+        """发布成功过的项目名（之后不能再改）；没发布成功过返回空串。"""
+        pub = meta.get('publish') or {}
+        return pub.get('project', '') if pub.get('at') else ''
+
+    @app.get('/api/books/{bid}/publish/plan')
+    def publish_plan_route(bid: str):
+        """发布前的摘要（第一次发布的确认框用）：默认项目名、章数、带音频的章、跳过的音频、大小。"""
+        meta = meta_or_404(bid)
+        book = load_book(bid, '发布')
+        p = publish_plan(book, or_404(store.site_dir, bid))
+        fixed = fixed_project(meta)
+        return {**p.to_dict(), 'size_text': fmt_size(p.size), 'project': fixed or default_project(bid),
+                'fixed': bool(fixed), 'enabled': cf_factory().enabled, 'max_name': MAX_NAME,
+                'skipped': [{**x, 'size_text': fmt_size(x['size'])} for x in p.skipped]}
+
+    @app.post('/api/books/{bid}/publish', status_code=202)
+    def publish_job(bid: str, body: PublishIn):
+        meta = meta_or_404(bid)
+        if not or_404(lambda b: (store.site_dir(b) / 'index.html').is_file() and store.path(b, 'book.json').is_file(), bid):
+            raise HTTPException(409, '至少翻译一章后才能发布')
+        cf = cf_factory()
+        if not cf.enabled:
+            raise HTTPException(409, f'没有配置 Cloudflare：请在 .env 里填 {"、".join(cf.missing)}，再重启服务')
+        fixed = fixed_project(meta)
+        name = body.project.strip() or fixed
+        if fixed and name != fixed:
+            raise HTTPException(400, f'这本书已经发布到项目 {fixed}，项目名不能再改')
+        if not name:
+            raise HTTPException(400, '第一次发布要先确认项目名')
+        try:
+            check_project(name)
+        except PublishError as e:
+            raise HTTPException(400, str(e)) from None
+        if jobs.publishing(bid):
+            raise HTTPException(409, '正在发布，请稍等')
+        if jobs.busy(bid):
+            raise HTTPException(409, '这本书有任务在排队或进行中，等它做完再发布')
+        if not jobs.submit_publish(bid, name):
+            raise HTTPException(409, '这本书有任务在排队或进行中')
+        return status_of(bid, meta_or_404(bid))
+
     @app.delete('/api/books/{bid}', status_code=204)
     def delete(bid: str):
         meta_or_404(bid)
@@ -394,6 +455,8 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         except KeyError:
             raise HTTPException(404, '找不到这本书') from None
         if not deleted:
+            if jobs.publishing(bid):
+                raise HTTPException(409, '这本书正在发布，等发布完再删除')
             raise HTTPException(409, '这本书正在翻译或排队，请先暂停再删除')
         return Response(status_code=204)
 
@@ -464,7 +527,8 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                 pv = None
             return pages.book_page({'meta': meta, 'preview': pv, 'chapters': chapter_rows(meta, pv),
                                     'status': status_of(bid, meta), 'long_todo': long_todo(meta, pv),
-                                    'voices': CATALOG, 'default_voice': default_voice()})
+                                    'voices': CATALOG, 'default_voice': default_voice(),
+                                    'cloudflare': {'enabled': cf_factory().enabled, 'missing': cf_factory().missing}})
         except (HTTPException, KeyError):
             return HTMLResponse(pages.not_found_page(), status_code=404)
 
@@ -498,6 +562,8 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         out = {'dict': {'ecdict': ok, 'legacy': legacy, 'needs_rebuild': legacy or not ok,
                         'phrase_list': (data / 'phrase-list.tsv').exists(), 'cefrj': (data / 'cefrj.csv').exists()},
                'rebuild': dict(jobs.dict_status)}
+        cf = cf_factory()
+        out['cloudflare'] = {'enabled': cf.enabled, 'missing': cf.missing}     # 不露令牌和账号 ID
         j = jev_factory()
         out['jev'] = {'enabled': j.enabled, 'model': j.model, 'host': j.host}    # 只露模型名和主机名
         try:
@@ -525,6 +591,18 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         if jev is not None:
             ok, message = ok and jev[0], f'{message}；{jev[1]}'
         return {'ok': ok, 'message': message}
+
+    @app.post('/api/settings/test-cloudflare')
+    def test_cloudflare():
+        cf = cf_factory()
+        if not cf.enabled:
+            return {'ok': False, 'message': f'没有配置：请在 .env 里填 {"、".join(cf.missing)}'}
+        try:
+            with Pages(cf, transport=cf_transport, retries=1) as api:
+                n = api.verify()
+        except PublishError as e:
+            return {'ok': False, 'message': f'连接失败：{e}'}
+        return {'ok': True, 'message': f'连接正常：账号下有 {n} 个 Pages 项目'}
 
     @app.post('/api/settings/rebuild-dict', status_code=202)
     def rebuild_dict():

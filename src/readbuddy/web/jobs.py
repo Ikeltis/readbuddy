@@ -15,12 +15,17 @@ meta.json 的 long_counts 是做过长难句的章节：章 id → 标出的句�
 state（queued / running / done / stopped / error / interrupted）、message、progress、voice、
 chapters（有音频的章数）、have（有音频的章 id）、dur（总秒数）、m4b（有没有整本 m4b）。停下后再点「生成」接着做（按段缓存）。
 合成整本 m4b（kind=m4b）是单独的任务，状态在 audio.m4b_state（queued / running / error）和 audio.m4b_message。
-测试里用 JobQueue(start=False) + run_pending() 在当前线程同步执行，不留线程。
+发布到 Cloudflare Pages（kind=publish）不进队列：单独起一个线程马上做（只读本地文件，几分钟内做完）；
+这本书有任务在排队或进行中时不让发布，发布中这本书也不能开始别的任务、不能删除。
+状态记在 meta.json 的 publish：project、url、deployment_url、at（上次成功发布的时间）、state（running / done / error）、
+message、progress、skipped（音频太大没带的章）、files、uploaded、created（为这本书建的项目，第一次发布失败后重试时认它）。
+测试里用 JobQueue(start=False) + run_pending() 在当前线程同步执行，不留线程（发布也一样）。
 """
 from __future__ import annotations
 
 import shutil
 import threading
+import time
 import traceback
 from collections import deque
 from collections.abc import Callable
@@ -34,6 +39,7 @@ from ..jev import JevSettings, make_judge
 from ..llm import LLMError, LLMSettings, make_llm
 from ..phrases import fetch_list
 from ..pipeline import SHELF_HREF, prepare, preview, run, run_long, usage_of
+from ..publish import CFSettings, PublishError, publish
 from ..model import Book
 from ..render import render_book
 from .store import BUSY, Store
@@ -62,6 +68,7 @@ class Job:
     long: bool = False              # translate：翻完顺带做长难句
     voice: str = ''                 # audio：音色
     subset: bool = False            # audio：只做 chapters 里的章（False = 全部已译章节）
+    project: str = ''               # publish：Pages 项目名
     stop: threading.Event = field(default_factory=threading.Event)
 
 
@@ -69,10 +76,14 @@ class JobQueue:
     def __init__(self, store: Store, data_dir, *, llm_factory: Callable = make_llm,
                  settings_factory: Callable[[], LLMSettings] = LLMSettings.from_env,
                  jev_factory: Callable[[], JevSettings] = JevSettings.from_env, tts_factory: Callable = EdgeTTS,
-                 start: bool = True):
+                 cf_factory: Callable[[], CFSettings] = CFSettings.from_env, cf_transport=None,
+                 cf_sleep: Callable[[float], None] = time.sleep, start: bool = True):
         self.store, self.data = store, Path(data_dir)
         self.llm_factory, self.settings_factory, self.jev_factory = llm_factory, settings_factory, jev_factory
         self.tts_factory = tts_factory
+        self.cf_factory, self.cf_transport, self.cf_sleep = cf_factory, cf_transport, cf_sleep
+        self._publishing: set[str] = set()          # 正在发布的书（不在队列里，单独的线程）
+        self._side: deque[Job] = deque()            # 工作线程还没起时提交的发布（测试里 run_pending 做）
         self._cv = threading.Condition()
         self._queue: deque[Job] = deque()
         self._current: Job | None = None
@@ -88,6 +99,9 @@ class JobQueue:
         if self._thread is None and not self._closed:
             self._thread = threading.Thread(target=self._loop, name='readbuddy-jobs', daemon=True)
             self._thread.start()
+            with self._cv:
+                while self._side:
+                    self._spawn_publish(self._side.popleft())
 
     def close(self, timeout: float = 30) -> None:
         """停下工作线程：正在翻译的任务按「暂停」处理（当前这一批翻完就停）。"""
@@ -127,14 +141,19 @@ class JobQueue:
                 self._current = None
 
     def run_pending(self) -> None:
-        """在当前线程里把队列里的任务按顺序做完（测试用；不和工作线程同时用）。"""
+        """在当前线程里把队列里的任务（和待做的发布）按顺序做完（测试用；不和工作线程同时用）。"""
         while True:
             with self._cv:
-                if not self._queue:
-                    return
-                job = self._queue.popleft()
-                self._current = job
-            self._run_job(job)
+                pub = self._side.popleft() if self._side else None
+                if pub is None:
+                    if not self._queue:
+                        return
+                    job = self._queue.popleft()
+                    self._current = job
+            if pub is not None:
+                self._run_publish(pub)
+            else:
+                self._run_job(job)
 
     # ---------- 入队、暂停、继续 ----------
 
@@ -148,7 +167,12 @@ class JobQueue:
             return True
 
     def _busy_locked(self, bid: str) -> bool:
-        return (self._current is not None and self._current.book_id == bid) or any(j.book_id == bid for j in self._queue)
+        return ((self._current is not None and self._current.book_id == bid) or any(j.book_id == bid for j in self._queue)
+                or bid in self._publishing)
+
+    def publishing(self, bid: str) -> bool:
+        with self._cv:
+            return bid in self._publishing
 
     def busy(self, bid: str) -> bool:
         """这本书有任务在排队或正在做。"""
@@ -265,6 +289,67 @@ class JobQueue:
                 self.store.update(bid, audio=a)
         except (KeyError, FileNotFoundError):
             pass
+
+    def set_publish(self, bid: str, **kw) -> None:
+        """改 meta.json 的 publish 字段（只改给出的键）；书被删了就算了。"""
+        try:
+            with self.store._lock:
+                p = dict(self.store.read_meta(bid).get('publish') or {})
+                p.update(kw)
+                self.store.update(bid, publish=p)
+        except (KeyError, FileNotFoundError):
+            pass
+
+    # ---------- 发布（不进队列，单独的线程）----------
+
+    def submit_publish(self, bid: str, project: str) -> bool:
+        """马上开始发布到 Pages 项目 project；这本书有任务在排队、进行中或正在发布、队列已关闭时返回 False。"""
+        with self._cv:
+            if self._closed or self._busy_locked(bid):
+                return False
+            self._publishing.add(bid)
+            self.set_publish(bid, state='running', message='', progress={'stage': 'stage'}, project=project)
+            job = Job(bid, 'publish', project=project)
+            if self._thread is not None:
+                self._spawn_publish(job)
+            else:
+                self._side.append(job)
+            return True
+
+    def _spawn_publish(self, job: Job) -> None:
+        threading.Thread(target=self._run_publish, args=(job,), name=f'readbuddy-publish-{job.book_id}',
+                         daemon=True).start()
+
+    def _run_publish(self, job: Job) -> None:
+        bid = job.book_id
+        try:
+            self._publish(job)
+        except PublishError as e:
+            self.set_publish(bid, state='error', message=f'发布失败：{e}', progress={})
+        except Exception as e:  # noqa: BLE001  错误落到 meta.publish，网页才不会一直转圈
+            traceback.print_exc()
+            self.set_publish(bid, state='error', message=f'发布失败：{type(e).__name__}: {e}', progress={})
+        finally:
+            with self._cv:
+                self._publishing.discard(bid)
+
+    def _publish(self, job: Job) -> None:
+        bid = job.book_id
+        started = time.time()
+        book = Book.load(self.store.path(bid, 'book.json'))
+        prev = self.store.read_meta(bid).get('publish') or {}
+        res = publish(book, self.store.site_dir(bid), job.project, self.cf_factory(), slug=bid,
+                      transport=self.cf_transport, sleep=self.cf_sleep,
+                      progress=lambda ev: self.set_publish(bid, progress=ev),
+                      new=not prev.get('at'), owned=prev.get('created', ''),
+                      on_created=lambda name: self.set_publish(bid, created=name))
+        skipped = [s['id'] for s in res.plan.skipped]
+        msg = f'已发布：{res.files} 个文件，这次上传 {res.uploaded} 个（其余线上已有）'
+        if skipped:
+            msg += f'；{len(skipped)} 章的音频超过 25 MB，没有带上（{"、".join(skipped)}）'
+        self.set_publish(bid, state='done', message=msg, progress={}, project=res.project, url=res.url,
+                         deployment_url=res.deployment_url, at=started, files=res.files, uploaded=res.uploaded,
+                         skipped=skipped)
 
     def resume(self, bid: str) -> bool:
         """暂停、中断、出错的书重新入队：翻译、补做长难句用还没做完的已选章节，分析任务重新分析。"""

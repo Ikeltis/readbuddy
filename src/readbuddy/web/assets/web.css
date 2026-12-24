@@ -189,3 +189,23 @@ td.name small { display: block; color: var(--muted); font-family: var(--font-en)
   .arow { grid-template-columns: 1fr; }
   .alab { line-height: 1.4; margin-bottom: .45rem; }
 }
+
+/* 发布面板和第一次发布的确认框 */
+.msg.warn { color: var(--warn); }
+#pubPanel .ahead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem 1rem; }
+#pubPanel .ahead h2, #pubPanel .ahead .pmeta { margin: 0; }
+#pubPanel .pmeta a { overflow-wrap: anywhere; }
+#pubPanel .ptext { margin: .8rem 0 0; }
+#pubPanel .pbar { margin: .5rem 0 0; max-width: 28rem; }
+#pubPanel .afoot { margin-top: 1rem; }
+dialog { max-width: min(34rem, calc(100vw - 2rem)); border: 1px solid var(--rule); border-radius: 10px; padding: 1.3rem 1.5rem;
+  background: var(--card); color: var(--ink); box-shadow: 0 12px 40px var(--shadow); }
+dialog::backdrop { background: rgba(35,32,27,.35); }
+dialog h2 { font-size: 1.1rem; margin: 0 0 1rem; }
+dialog p { font-size: 14px; }
+.flab { display: block; font-size: 14px; color: var(--muted); margin-bottom: .35rem; }
+#pubName { width: 100%; font: 15px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: .45rem .6rem;
+  min-height: 2.25rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); color: var(--ink); }
+#pubName:user-invalid { border-color: var(--err); }
+.skip-list { font-size: 14px; color: var(--warn); padding-left: 1.2rem; }
+.st.big { margin-left: .7em; }

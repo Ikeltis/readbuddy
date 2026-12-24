@@ -6,6 +6,7 @@
     book.json       已翻译的章节（pipeline.run 写）
     site/           阅读页（pipeline.run 整个重新生成）；site/audio/ 是朗读（重新生成时带过去，打包 zip 时不带）
     cover.<扩展名>   封面图（能找到才有）
+    （发布到 Cloudflare Pages 的状态在 meta.json 的 publish 里，见 web/jobs.py）
 
 编号只允许 [a-z0-9-]（由书名或文件名生成，不直接用用户给的文件名当路径），所有路径都先校验编号。
 meta.json 的读改写都在锁里做，写入用「临时文件 + 替换」，后台任务线程和请求线程可以同时用。
@@ -188,6 +189,11 @@ class Store:
                 a.update(m4b_state='error', m4b_message='服务重启时 m4b 还没合成完，再点一次「合成整本 m4b」')
             if a != (m.get('audio') or {}):
                 self.update(m['id'], audio=a)
+                hit.append(m['id'])
+            pub = m.get('publish') or {}
+            if pub.get('state') == 'running':
+                self.update(m['id'], publish={**pub, 'state': 'error', 'progress': {},
+                                              'message': '服务重启时发布还没完成，再点一次「发布」'})
                 hit.append(m['id'])
         return hit
 

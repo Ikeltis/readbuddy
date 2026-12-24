@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import time
+
 from ..render import _js_json, esc
 
 STATUS_LABELS = {'preparing': '分析中', 'ready': '未开始', 'queued': '排队中', 'running': '翻译中', 'paused': '已暂停',
@@ -79,6 +81,8 @@ def chapter_state(c: dict) -> str:
     ls = '' if c.get('long_done') is None else f'<span class="st ls">长难句 {c["long_done"]}</span>'
     if c.get('audio'):
         ls += '<span class="st au">有声</span>'
+    if c.get('audio_big'):
+        ls += '<span class="st warn big" title="Cloudflare Pages 单个文件最大 25 MB">音频超过 25 MB，发布时不带</span>'
     if c['pending']:
         return f'<span class="st warn">已译 · 有 {c["pending"]} 段待补</span>{ls}'
     return f'<span class="st ok">已译</span>{ls}'
@@ -183,6 +187,68 @@ def audio_panel(d: dict) -> str:
             '已合成的段落有缓存，停下或出错后再点会接着做。去阅读页点顶栏的「朗读」开始听。</p></section>')
 
 
+def fmt_time(t) -> str:
+    return time.strftime('%Y-%m-%d %H:%M', time.localtime(t)) if t else ''
+
+
+ACCESS_HINT = ('发布后，<b>任何拿到网址的人都能看</b>。只给自己看的话，在 Cloudflare 控制台的 Zero Trust → Access → Applications '
+               '给这个网址加一条规则，只允许你的邮箱登录（免费）。')
+
+
+def publish_panel(d: dict) -> str:
+    """「发布到网上」：Cloudflare Pages。有翻好的章节才出现；没配置凭据时按钮灰掉、写明要填什么。
+    第一次发布点按钮先弹确认框（#pubDialog，项目名可改），以后直接发。"""
+    meta, st = d['meta'], d['status']
+    if not st['readable'] or not meta.get('done'):
+        return ''
+    cf = d.get('cloudflare') or {}
+    pub = meta.get('publish') or {}
+    first = not pub.get('at')
+    busy = bool(st.get('publishing'))
+    if pub.get('at') and pub.get('url'):
+        url = esc(pub['url'])
+        summary = (f'已发布到 <a href="{url}" target="_blank" rel="noopener" translate="no">{url.removeprefix("https://")}</a>'
+                   f' · 上次 {fmt_time(pub["at"])}')
+    else:
+        summary = '还没有发布'
+    if not cf.get('enabled'):
+        missing = '、'.join(f'<code>{esc(k)}</code>' for k in cf.get('missing') or [])
+        note = (f'<p class="msg err">没有配置 Cloudflare：在 <code>.env</code> 里填 {missing}，再在仓库目录执行 '
+                '<code>docker compose up -d</code>。令牌只需要 Account → Cloudflare Pages → Edit 权限。</p>')
+    else:
+        note = ''
+    stale = ('<p class="msg warn" id="pubStale"' + ('' if st.get('publish_stale') and not busy else ' hidden')
+             + '>本地有新的译文或朗读，比线上的新，可以重新发布。</p>')
+    label = '发布…' if first else '重新发布'
+    disabled = ' disabled' if busy or not cf.get('enabled') else ''
+    msg_cls = 'msg err' if pub.get('state') == 'error' else 'msg ok'
+    dialog = ('<dialog id="pubDialog" aria-labelledby="pubDlgTitle"><form method="dialog" id="pubForm">'
+              '<h2 id="pubDlgTitle">发布到 Cloudflare Pages</h2>'
+              '<label class="flab" for="pubName">项目名</label>'
+              f'<input id="pubName" name="project" required maxlength="58" pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" '
+              'autocomplete="off" autocapitalize="off" spellcheck="false" translate="no" aria-describedby="pubNameHint">'
+              '<p class="hint" id="pubNameHint">网址一般是 <code translate="no">https://&lt;项目名&gt;.pages.dev</code>'
+              '（名字被别人占用时 Cloudflare 会加个后缀，以发布结果为准）。只能用小写字母、数字和连字符，最多 58 个字符；'
+              '发布后不能再改。</p>'
+              '<p id="pubPlan" aria-live="polite">正在统计要上传的内容…</p>'
+              '<ul id="pubSkip" class="skip-list" hidden></ul>'
+              f'<p class="msg warn">{ACCESS_HINT}</p>'
+              '<div class="actions"><button type="submit" class="btn primary" id="pubGo" value="ok">确认发布</button>'
+              '<button type="button" class="btn" id="pubCancel">取消</button></div></form></dialog>') if first else ''
+    return ('<section class="panel" id="pubPanel" aria-labelledby="pubTitle">'
+            f'<div class="ahead"><h2 id="pubTitle">发布到网上</h2><p class="pmeta" id="pubSummary">{summary}</p></div>'
+            + note + stale
+            + f'<div class="actions"><button type="button" class="btn{"" if first else " primary"}" id="pubBtn"'
+              f'{disabled} data-first="{1 if first else 0}">{label}</button></div>'
+            '<p class="ptext" id="pubText" hidden aria-live="polite"></p>'
+            '<div class="pbar" id="pubBar" role="progressbar" aria-labelledby="pubTitle" aria-valuemin="0" '
+            'aria-valuemax="100" aria-valuenow="0" hidden><span></span></div>'
+            f'<p class="{msg_cls}" id="pubMsg" role="status" aria-live="polite">{esc(pub.get("message") or "")}</p>'
+            '<p class="hint afoot">用 Cloudflare Pages（免费）放阅读页和每章朗读，手机上打开网址就能读、能听；'
+            '整本 m4b 太大，不上传。只传有变化的文件。' + ('' if first else ACCESS_HINT) + '</p>'
+            + dialog + '</section>')
+
+
 def book_page(d: dict) -> str:
     meta, pv, st = d['meta'], d['preview'], d['status']
     bid = meta['id']
@@ -262,7 +328,8 @@ def book_page(d: dict) -> str:
              + '</details>')
     data = {'id': bid, 'status': st, 'labels': STATUS_LABELS, 'busy': list(BUSY), 'spread': spread, 'light': light,
             'audioLabels': AUDIO_LABELS}
-    return layout(f'{meta["title"]} · 书搭子', 'book', head + progress + audio_panel(d) + table + parse, data)
+    return layout(f'{meta["title"]} · 书搭子', 'book', head + progress + audio_panel(d) + publish_panel(d) + table + parse,
+                  data)
 
 
 def settings_page(s: dict) -> str:
@@ -287,6 +354,19 @@ def settings_page(s: dict) -> str:
         dict_state = '<b>需要重建</b>：旧版（缺牛津 3000 和柯林斯星级）'
     else:
         dict_state = '正常'
+    cf = s.get('cloudflare') or {}
+    if cf.get('enabled'):
+        cf_state = '已配置'
+    else:
+        cf_state = '<b>没有配置</b>：缺 ' + '、'.join(f'<code translate="no">{esc(k)}</code>' for k in cf.get('missing') or [])
+    publish = ('<section class="panel"><h2>发布（Cloudflare Pages）</h2><dl class="kv">'
+               f'<dt>凭据</dt><dd>{cf_state}</dd></dl>'
+               '<p class="hint">把阅读页和朗读发布到网上用。在 <code>.env</code> 里填 <code>CLOUDFLARE_API_TOKEN</code>'
+               '（建令牌时只给 Account → Cloudflare Pages → Edit 权限）和 <code>CLOUDFLARE_ACCOUNT_ID</code>'
+               '（控制台首页右侧的「账户 ID」），改了要在仓库目录执行 <code>docker compose up -d</code>。</p>'
+               '<div class="actions"><button type="button" class="btn" id="cfTestBtn"'
+               + ('' if cf.get('enabled') else ' disabled') + '>测试连接</button></div>'
+               '<p class="msg" id="cfTestMsg" role="status" aria-live="polite"></p></section>')
     body = ('<h1>设置</h1>'
             '<section class="panel"><h2>大模型</h2>' + model +
             '<p class="hint">模型和凭据从环境变量和 <code>.env</code> 读取，网页上不能修改；改了要重启服务。</p>'
@@ -299,7 +379,7 @@ def settings_page(s: dict) -> str:
             '<p class="hint">重建会下载 ECDICT（约 63 MB）、PHRASE List 和 CEFR-J 词表（已下载的不会重新下载），'
             '排在翻译任务后面做。</p>'
             '<div class="actions"><button type="button" class="btn' + (' primary' if d.get('needs_rebuild') else '') + '" id="dictBtn">重建词库</button></div>'
-            '<p class="msg" id="dictMsg" role="status" aria-live="polite"></p></section>')
+            '<p class="msg" id="dictMsg" role="status" aria-live="polite"></p></section>' + publish)
     return layout('设置 · 书搭子', 'settings', body, {'rebuild': s['rebuild']})
 
 

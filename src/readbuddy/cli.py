@@ -309,6 +309,94 @@ def cmd_audio(a, data: Path) -> int:
     return 0
 
 
+def cmd_publish(a, data: Path) -> int:
+    """把命令行生成的阅读页（out/<书名>/，连同每章朗读）发布到 Cloudflare Pages。项目名记在输出目录的 publish.json。"""
+    import time
+
+    from .publish import CFSettings, PublishError, check_project, default_project, fmt_size, plan, publish
+
+    path = Path(a.book_json)
+    if path.is_dir():
+        path = path / 'book.json'
+    out = path.parent
+    if (out / 'meta.json').is_file():
+        print('错误：这是网页界面里的书，请在网页的书籍详情页点「发布到网上」', file=sys.stderr)
+        return 1
+    try:
+        book = Book.load(path)
+    except (ValueError, OSError) as e:
+        print(f'错误：book.json 无法读取：{" ".join(str(e).split())[:300]}', file=sys.stderr)
+        return 1
+    if not (out / 'index.html').is_file():
+        print(f'错误：{out} 里还没有阅读页，先运行 render 或 translate', file=sys.stderr)
+        return 1
+    cf = CFSettings.from_env()
+    if not cf.enabled:
+        print(f'错误：没有配置 Cloudflare：请在 .env 里填 {"、".join(cf.missing)}'
+              '（令牌只需要 Account → Cloudflare Pages → Edit 权限）', file=sys.stderr)
+        return 1
+    state_file = out / 'publish.json'
+    try:
+        state = json.loads(state_file.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        state = {}
+    fixed = state.get('project', '') if state.get('at') else ''
+    if fixed and a.project and a.project != fixed:
+        print(f'错误：这本书已经发布到项目 {fixed}，项目名不能再改', file=sys.stderr)
+        return 1
+    slug = book.slug or slugify(out.name)
+    name = a.project or fixed or default_project(slug)
+    try:
+        check_project(name)
+    except PublishError as e:
+        print(f'错误：{e}', file=sys.stderr)
+        return 1
+    p = plan(book, out)
+    print(f'《{book.title}》发布到 Cloudflare Pages 项目 {name}：{p.chapters} 章阅读页，其中 {len(p.audio)} 章带朗读；'
+          f'图片和音频共 {fmt_size(p.size)}（不带整本 m4b）', file=sys.stderr)
+    for x in p.skipped:
+        print(f'  {x["id"]} {x["title"][:40]}：音频 {fmt_size(x["size"])}，超过 25 MB，这一章不带朗读', file=sys.stderr)
+    if not fixed:
+        print('提示：发布后任何拿到网址的人都能看；只给自己看的话，在 Cloudflare 控制台 Zero Trust → Access '
+              '给这个网址加一条只允许你邮箱登录的规则。项目名发布后不能再改（用 --project 换一个）。', file=sys.stderr)
+        if not a.yes:
+            try:
+                answer = input('开始发布？[y/N] ')
+            except EOFError:
+                print('非交互环境，请加 --yes 直接开始', file=sys.stderr)
+                return 1
+            if answer.strip().lower() not in ('y', 'yes'):
+                print('已取消', file=sys.stderr)
+                return 0
+    last = {'n': -1}
+
+    def progress(ev: dict) -> None:
+        if ev.get('stage') == 'upload' and ev['done_files'] != last['n']:
+            last['n'] = ev['done_files']
+            print(f'  上传 {ev["done_files"]} / {ev["files"]} 个文件（{fmt_size(ev["done_bytes"])} / '
+                  f'{fmt_size(ev["bytes"])}）', file=sys.stderr)
+        elif ev.get('stage') == 'deploy':
+            print('  部署…', file=sys.stderr)
+
+    started = time.time()
+
+    def created(project: str) -> None:
+        state_file.write_text(json.dumps({**state, 'created': project}, ensure_ascii=False, indent=1), encoding='utf-8')
+
+    try:
+        res = publish(book, out, name, cf, slug=slug, progress=progress, new=not fixed,
+                      owned=state.get('created', ''), on_created=created)
+    except PublishError as e:
+        print(f'错误：发布失败：{e}', file=sys.stderr)
+        return 1
+    state = {'project': res.project, 'url': res.url, 'deployment_url': res.deployment_url, 'at': started,
+             'created': state.get('created', '') or (res.project if not fixed else '')}
+    state_file.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(f'完成：{res.files} 个文件，这次上传 {res.uploaded} 个（其余线上已有）；用时 {res.seconds} 秒', file=sys.stderr)
+    print(f'网址：{res.url}', file=sys.stderr)
+    return 0
+
+
 def cmd_ping() -> int:
     ok, msg = ping(LLMSettings.from_env(), make_llm)
     print(msg, file=sys.stderr)
@@ -356,6 +444,10 @@ def main(argv=None) -> int:
     au.add_argument('--chapters', help='只做部分章节（按 book.json 里的顺序），如 1-3 或 2,5')
     au.add_argument('--m4b', action='store_true', help='做完后把所有已有音频的章节合成整本 audio/book.m4b（要 ffmpeg）')
     au.add_argument('--workers', type=int, default=3, help='同时合成的段落数（默认 3）')
+    pb = sub.add_parser('publish', help='把阅读页（连同每章朗读）发布到 Cloudflare Pages')
+    pb.add_argument('book_json', help='book.json 或它所在的输出目录（out/<书名>）')
+    pb.add_argument('--project', help='Pages 项目名（第一次发布时用；默认用书名生成，发布后不能再改）')
+    pb.add_argument('--yes', action='store_true', help='第一次发布也不询问，直接开始')
     sub.add_parser('ping', help='测试大模型连接')
     w = sub.add_parser('serve', help='启动网页界面（书架、上传、翻译进度、阅读）')
     w.add_argument('--host', default='127.0.0.1', help='监听地址（默认 127.0.0.1；容器里用 0.0.0.0，由端口映射限制在本机）')
@@ -376,6 +468,8 @@ def main(argv=None) -> int:
             return cmd_serve(a, data)
         if a.cmd == 'audio':
             return cmd_audio(a, data)
+        if a.cmd == 'publish':
+            return cmd_publish(a, data)
         if a.cmd == 'long':
             return cmd_long(a, data)
         return cmd_translate(a, data)

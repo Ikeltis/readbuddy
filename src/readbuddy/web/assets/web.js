@@ -1,4 +1,4 @@
-// 书搭子网页界面：上传、章节勾选和费用汇总、开始翻译、补做长难句、进度轮询、暂停和继续、删除、设置页。
+// 书搭子网页界面：上传、章节勾选和费用汇总、开始翻译、补做长难句、进度轮询、暂停和继续、有声、发布到网上、删除、设置页。
 // 初始数据：window.RB_WEB（页面由 Python 生成，见 web/pages.py）。页面文字一律用 textContent 写入，不拼 HTML。
 (() => {
   'use strict';
@@ -215,6 +215,7 @@
       if (start) start.disabled = !chosen().length || active;
       if (longBtn && active) longBtn.disabled = true;
       renderAudio(st);
+      renderPublish(st);
     }
 
     // 有声：生成、停止、进度（状态在 st.audio，和翻译状态分开）
@@ -317,6 +318,69 @@
       try { render(await api('POST', `${base}/audio/stop`)); schedule(); } catch (e) { toast(e.message); }
       audioStop.disabled = false;
     });
+    // 发布到 Cloudflare Pages：第一次先弹确认框（项目名可改、显示要传什么），以后点一下直接发
+    const pubBtn = $('#pubBtn'), pubDialog = $('#pubDialog');
+    const mb = n => `${((n || 0) / 1048576).toFixed(1)} MB`;
+    function renderPublish(st) {
+      if (!pubBtn) return;
+      const pub = st.publish || {}, p = pub.progress || {};
+      const busy = !!st.publishing;
+      const t = $('#pubText'), bar = $('#pubBar');
+      let text = '';
+      if (busy && p.stage === 'upload') text = p.files ? `正在上传 · ${p.done_files} / ${p.files} 个文件（${mb(p.done_bytes)} / ${mb(p.bytes)}）` : '线上已有全部文件，准备部署…';
+      else if (busy && p.stage === 'deploy') text = '正在部署…';
+      else if (busy) text = '正在生成要上传的阅读页…';
+      t.hidden = !busy;
+      t.textContent = text;
+      bar.hidden = !busy;
+      const pct = p.stage === 'deploy' ? 100 : (p.bytes ? Math.round(100 * p.done_bytes / p.bytes) : 0);
+      bar.setAttribute('aria-valuenow', String(pct));
+      bar.firstElementChild.style.width = `${pct}%`;
+      const msg = $('#pubMsg');
+      msg.textContent = busy ? '' : (pub.message || '');
+      msg.className = `msg ${pub.state === 'error' ? 'err' : 'ok'}`;
+      const stale = $('#pubStale');
+      if (stale) stale.hidden = !st.publish_stale || busy;
+      if (pubBtn.dataset.blocked !== '1') pubBtn.disabled = busy || isBusy(st.status) || audioBusy(st) || m4bBusy(st);
+    }
+    if (pubBtn && pubBtn.disabled) pubBtn.dataset.blocked = '1';      // 没配置 Cloudflare：一直灰着
+    async function startPublish(project) {
+      pubBtn.disabled = true;
+      try { render(await api('POST', `${base}/publish`, project ? {project} : {})); schedule(); return true; }
+      catch (e) { toast(e.message); pubBtn.disabled = false; return false; }
+    }
+    pubBtn?.addEventListener('click', async () => {
+      if (pubBtn.dataset.first !== '1' || !pubDialog) { startPublish(''); return; }
+      const name = $('#pubName'), planEl = $('#pubPlan'), skip = $('#pubSkip');
+      planEl.textContent = '正在统计要上传的内容…';
+      skip.hidden = true;
+      pubDialog.showModal();
+      try {
+        const r = await api('GET', `${base}/publish/plan`);
+        if (!name.value) name.value = r.project;
+        planEl.textContent = `将发布 ${r.chapters} 章的阅读页，其中 ${r.audio} 章带朗读；图片和音频共 ${r.size_text}。`;
+        skip.textContent = '';
+        for (const x of r.skipped || []) {
+          const li = document.createElement('li');
+          li.textContent = `${x.title || x.id}：音频 ${x.size_text}，超过 25 MB，这一章不带朗读`;
+          skip.append(li);
+        }
+        skip.hidden = !(r.skipped || []).length;
+        name.select();
+      } catch (e) { planEl.textContent = e.message; }
+    });
+    $('#pubCancel')?.addEventListener('click', () => pubDialog.close());
+    $('#pubForm')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const name = $('#pubName');
+      name.value = name.value.trim().toLowerCase();
+      if (!name.reportValidity()) return;
+      const go = $('#pubGo');
+      go.disabled = true;
+      if (await startPublish(name.value)) pubDialog.close();
+      go.disabled = false;
+    });
+
     pauseBtn?.addEventListener('click', async () => {
       pauseBtn.disabled = true;
       try {
@@ -338,14 +402,15 @@
     async function poll() {
       let st;
       try { st = await api('GET', `${base}/status`); } catch { schedule(); return; }
-      const was = isBusy(status.status) || status.stopping || anyAudio(status);
+      const was = working(status);
       render(st);
-      if (isBusy(st.status) || st.stopping || anyAudio(st)) schedule();
+      if (working(st)) schedule();
       else if (was) location.reload();
     }
+    const working = st => isBusy(st.status) || st.stopping || anyAudio(st) || !!st.publishing;
     render(status);
     updateSum();
-    if (isBusy(status.status) || status.stopping || anyAudio(status)) schedule();
+    if (working(status)) schedule();
   }
 
   // ---------- 设置 ----------
@@ -357,6 +422,14 @@
       try { const r = await api('POST', '/api/settings/test'); testMsg.textContent = r.message; testMsg.className = `msg ${r.ok ? 'ok' : 'err'}`; }
       catch (e) { testMsg.textContent = e.message; testMsg.className = 'msg err'; }
       testBtn.disabled = false;
+    });
+    const cfBtn = $('#cfTestBtn'), cfMsg = $('#cfTestMsg');
+    cfBtn?.addEventListener('click', async () => {
+      cfBtn.disabled = true;
+      cfMsg.textContent = '正在测试…';
+      try { const r = await api('POST', '/api/settings/test-cloudflare'); cfMsg.textContent = r.message; cfMsg.className = `msg ${r.ok ? 'ok' : 'err'}`; }
+      catch (e) { cfMsg.textContent = e.message; cfMsg.className = 'msg err'; }
+      cfBtn.disabled = false;
     });
     const dictBtn = $('#dictBtn'), dictMsg = $('#dictMsg');
     const STATES = {idle: '', queued: '已排队，等前面的任务做完…', running: '正在下载和建库…', done: '词库已重建', error: '重建失败：'};
