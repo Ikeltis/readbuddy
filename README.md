@@ -65,7 +65,7 @@ mkdir -p books && curl -L -o books/pride.epub https://www.gutenberg.org/ebooks/1
 - 结果在 `out/<书名>/`：打开 `index.html` 开始读；`report.json` 里有用量、待翻译和可疑段落。
 - 翻译时默认顺带做长难句解析（加 `--no-long` 关掉）：程序先免费挑出候选句，再由 AI 判定、解析，宁缺毋滥，没有难句的章一句都不标。费用在预估里单独一行。阅读页里点句末的「析」展开解析，章末有「本章长难句」。
 - `audio` 生成英文朗读：每章一个 mp3 和句子时间表；加 `--m4b` 再把所有已有音频的章节合成整本带章节的 `audio/book.m4b`（放手机里听）。阅读页顶栏点「朗读」进入听读模式：当前句高亮、跟着滚动，点任意一句从那里开始读（听读模式下点词不查词，关掉朗读恢复），可调 0.75–1.5 倍速，空格暂停、← → 跳句；一章读完就停在这一章。`--voice en-GB-OliverNeural` 换音色（下次沿用；`--voice ai` 让 AI 按书的内容挑一个并说明理由），`--chapters` 只做几章（每章记自己的音色，只重做几章时换音色不影响别的章）。按段缓存在 `data/tts-cache/`，中断或新翻译了章节后重跑只补没做的。用的是微软 Edge 朗读的非官方接口，偶尔会限流（自动重试）。
-- 以前翻好的书用 `long` 补做：只处理已翻译、还没做过长难句的章节（`-o` 指向原来的输出目录，`--chapters` 可以只做几章），结果合并进 book.json 并重新生成网页。
+- 翻译时加了 `--no-long` 的书，之后可以用 `long` 补做长难句：只处理已翻译、还没做过长难句的章节（`-o` 指向原来的输出目录，`--chapters` 可以只做几章），结果合并进 book.json 并重新生成网页。
 
 ## 网页界面
 
@@ -113,14 +113,6 @@ docker compose up -d --build        # 常驻运行（restart: unless-stopped）�
 ```
 
 设计文档、决策记录和调研见 [`docs/`](docs/README.md)。
-
-## 从旧版本升级
-
-新装的用户不用看这一节。
-
-- 拉取新代码后先重建镜像：`docker compose -f compose.dev.yml build`（命令行）或 `docker compose up -d --build`（网页服务）。
-- 从 v1.3 之前升级：重新运行一次 `./dev python -m readbuddy fetch-dict`，词库多了牛津 3000 和柯林斯星级两列。已下载的文件不会重新下载。
-- 单词等级改成「考试标签、CEFR-J、wordfreq 词频取较低的一档」（理由见 [ADR 0001](docs/adr/0001-cefrj-first-word-levels.md)）之后：重建镜像（新增依赖 wordfreq），再运行一次 `fetch-dict`（或在网页「设置」里点「重建词库」）下载 CEFR-J 词表。没有这个词表也能用，只是 cute、excited 这类常用词的等级会偏高。已经翻好的书不用重新翻译，下次重新生成阅读页时会按新规则重算等级，不花钱。
 
 ## 数据来源
 
