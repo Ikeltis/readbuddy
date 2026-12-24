@@ -231,8 +231,21 @@ table.vocab { width: 100%; border-collapse: collapse; font-size: .82rem; }
 .iconbtn.listen:hover { border-color: var(--muted); }
 [data-listen="on"] { scroll-padding-bottom: 5.5rem; }
 [data-listen="on"] main { padding-bottom: 8rem; }
-[data-listen="on"] .en .s { cursor: pointer; }
-[data-listen="on"] .en .s:hover { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }
+/* 鼠标移到句子上：浅浅一层底色，标出左边 ▶ 管的是哪一句（点词照常查词，句子本身不再可点） */
+@media (hover: hover) and (pointer: fine) {
+  [data-listen="on"] .en .s:hover { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }
+}
+.sgo { position: absolute; z-index: 20; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; padding: 0;
+  border: 1px solid var(--rule); border-radius: 50%; background: var(--bg); color: var(--accent); cursor: pointer; }
+.sgo[hidden] { display: none; }
+.sgo svg { width: .75rem; height: .75rem; fill: currentColor; margin-left: 1px; }
+.sgo:hover { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.pop .pfrom { margin-top: .5rem; padding-top: .45rem; border-top: 1px solid var(--rule); }
+.pop .fromhere { display: inline-flex; align-items: center; gap: .35em; padding: .2rem .6rem; border: 1px solid var(--rule);
+  border-radius: 999px; background: none; color: var(--accent); font: inherit; cursor: pointer; touch-action: manipulation; }
+.pop .fromhere svg { width: .7rem; height: .7rem; fill: currentColor; }
+.pop .fromhere:hover { border-color: var(--accent); }
+@media (pointer: coarse) { .pop .fromhere { padding: .45rem .9rem; } }
 .s.speaking {
   --read: color-mix(in srgb, var(--accent) 17%, transparent);
   --unread: color-mix(in srgb, var(--accent) 7%, transparent);

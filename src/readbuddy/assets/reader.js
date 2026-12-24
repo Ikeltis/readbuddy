@@ -90,8 +90,10 @@
 
   // ---- 点词弹窗 ----
   const pop = $('#pop');
+  // 朗读模块挂的钩子：popExtra(anchor) 往弹窗末尾追加内容（「从这句读」），onPopHide() 在弹窗关掉时调用
+  let popExtra = null, onPopHide = null, autoScrollAt = 0;
   function showPop(anchor, html) {
-    pop.innerHTML = html;
+    pop.innerHTML = html + (popExtra?.(anchor) || '');
     pop.classList.add('show');
     const r = anchor.getBoundingClientRect();
     const pw = pop.offsetWidth, ph = pop.offsetHeight;
@@ -100,7 +102,11 @@
     const below = r.bottom + 6 + ph <= innerHeight || r.top - 6 - ph < 0;
     pop.style.top = (scrollY + (below ? r.bottom + 6 : r.top - 6 - ph)) + 'px';
   }
-  const hidePop = () => pop?.classList.remove('show');
+  const hidePop = () => {
+    if (!pop?.classList.contains('show')) return;
+    pop.classList.remove('show');
+    onPopHide?.();
+  };
   function noteHtml(n, off) {
     const tags = `<span class="tag">${LV[n.lv] || ''}</span>` + (n.key ? '<span class="tag k">重点</span>' : '')
       + (n.rare ? '<span class="tag">熟词僻义</span>' : '');
@@ -190,7 +196,8 @@
     if (t.matches('.zh[tabindex]')) { e.preventDefault(); toggleZh(t); }
     else if (t.matches('.v[tabindex], .pn[tabindex], .fn[tabindex]')) { e.preventDefault(); lookup(t); }
   });
-  addEventListener('scroll', hidePop, {passive: true});
+  // 手动滚动关掉弹窗；朗读自动滚动（刚开始的 1.2 秒内）不算
+  addEventListener('scroll', () => { if (Date.now() - autoScrollAt > 1200) hidePop(); }, {passive: true});
 
   // ---- 阅读进度（按书记）----
   const posKey = `rb.${book}.pos`;
@@ -212,8 +219,9 @@
     }
   }
   // ---- 朗读（audio/<章>.js 提供 window.RB_AUDIO = {src, dur, s: [[句子 id, 起始秒, 读完秒, [[词起, 词止, 几成]...]]...]}）----
-  // 打开「朗读」进入听读模式：点句子从这句开始读（这时点词不查词，关掉朗读恢复）；当前句铺浅底色、读过的部分深一档跟着声音走，
-  // 句子跑出视口时自动滚过去（刚手动滚过就不抢）。快捷键：空格 / K 播放暂停，← → 上一句 / 下一句。
+  // 打开「朗读」进入听读模式：点词照常查词（声音不停）；跳到某句从那里读有三个入口——鼠标移到句子上时左边露出的 ▶、
+  // 查词弹窗里的「从这句读」、← → 上一句 / 下一句。当前句铺浅底色、读过的部分深一档跟着声音走，
+  // 句子跑出视口时自动滚过去（刚手动滚过、或查词弹窗开着时不抢；弹窗关掉后再跟上）。快捷键：空格 / K 播放暂停，← → 上一句 / 下一句。
   // 一章读完就停在这一章（不自动跳到下一章），播放器里提示「本章读完了」。
   const AU = window.RB_AUDIO || null;
   if (D && AU && typeof AU.src === 'string' && Array.isArray(AU.s)) {
@@ -243,7 +251,7 @@
     btn.textContent = '朗读';
     btn.setAttribute('aria-pressed', 'false');
     btn.setAttribute('aria-controls', 'player');
-    btn.title = '听读模式：点句子从这句开始读。快捷键：空格 播放/暂停，← → 上一句/下一句';
+    btn.title = '听读模式：点词查词，点句子左边的 ▶ 从这句开始读。快捷键：空格 播放/暂停，← → 上一句/下一句';
     $('.bar .sp')?.after(btn);
 
     const pl = document.createElement('div');
@@ -274,9 +282,20 @@
 
     // 当前句：起始秒不超过当前时间的最后一句（二分）
     const at = t => { let lo = 0, hi = sents.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (sents[m].t <= t + 0.05) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
-    let cur = -1, userScroll = 0, ours = 0, note = '';
+    let cur = -1, userScroll = 0, note = '';
     // 不是我们自己滚的（滚轮、触摸、键盘、拖滚动条都算）：记下来，4 秒内不抢滚动
-    addEventListener('scroll', () => { if (Date.now() - ours > 1200) userScroll = Date.now(); }, {passive: true});
+    addEventListener('scroll', () => { if (Date.now() - autoScrollAt > 1200) userScroll = Date.now(); }, {passive: true});
+    const popOpen = () => pop.classList.contains('show');
+    // 当前句跑出视口就滚过去：在放、刚才没手动滚、没在看查词弹窗时才滚
+    function follow() {
+      const el = sents[cur]?.el;
+      if (!el || audio.paused || popOpen() || Date.now() - userScroll <= 4000) return;
+      const r = el.getBoundingClientRect();
+      if (r.top < 70 || r.bottom > innerHeight - 110) {
+        autoScrollAt = Date.now();
+        el.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
+      }
+    }
     const showCount = () => { count.textContent = note || (cur >= 0 ? `第 ${cur + 1} / ${sents.length} 句` : ''); };
     function mark(k) {
       if (k === cur) return;
@@ -287,11 +306,7 @@
       const el = sents[k]?.el;
       if (!el) return;
       el.classList.add('speaking');
-      const r = el.getBoundingClientRect();
-      if (!audio.paused && Date.now() - userScroll > 4000 && (r.top < 70 || r.bottom > innerHeight - 110)) {
-        ours = Date.now();
-        el.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
-      }
+      follow();
     }
     // 进度：本句读到几成，每帧更新一次，CSS 据此把读过的部分染深。
     // 有逐词时间时跟着词走（正在读的词按时间在词内推进，词与词之间的停顿不动），最后一个词读完就铺满；
@@ -350,7 +365,7 @@
       btn.setAttribute('aria-pressed', String(on));
       pl.hidden = !on;
       if (on) { hidePop(); if (audio.preload === 'none') audio.preload = 'metadata'; }
-      else audio.pause();
+      else { audio.pause(); hideGo(); }
     }
     const step = d => {
       const k = at(audio.currentTime);
@@ -374,17 +389,58 @@
     $('#plClose').addEventListener('click', () => { setListen(false); btn.focus(); });
     seek.addEventListener('input', () => { $('#plTime').textContent = fmt(+seek.value); });
     seek.addEventListener('change', () => play(+seek.value));
-    // 听读模式下点句子：从这句开始读（捕获阶段先拦下，不触发查词）；析按钮、脚注、链接照常
-    document.addEventListener('click', e => {
-      if (root.dataset.listen !== 'on') return;
-      const t = e.target;
-      if (!(t instanceof Element) || t.closest('.ls, .fn, a, button, .player, .notes, .panel')) return;
-      const s = t.closest('.s');
-      if (!s || !byId.has(s.id)) return;
-      e.stopImmediatePropagation();
-      e.preventDefault();
-      play(sents[byId.get(s.id)].t);
-    }, true);
+    const sentOf = el => {                      // 词所在的、有时间的句子
+      const x = el.closest('.en .s');
+      return x && byId.has(x.id) ? sents[byId.get(x.id)] : null;
+    };
+    // 查词弹窗里的「从这句读」（只在听读模式下；脚注不加）
+    popExtra = a => (root.dataset.listen === 'on' && !a.closest('.fn') && sentOf(a)
+      ? `<div class="pfrom"><button type="button" class="fromhere" data-s="${esc(sentOf(a).el.id)}">${svg('play')}从这句读</button></div>` : '');
+    pop.addEventListener('click', e => {
+      const b = e.target instanceof Element && e.target.closest('.fromhere');
+      if (!b || !byId.has(b.dataset.s)) return;
+      hidePop();
+      play(sents[byId.get(b.dataset.s)].t);
+    });
+    // 弹窗关掉后：读到的句子已经跑出屏幕就跟过去（等这次滚动事件把「手动滚过」记完再判断）
+    onPopHide = () => setTimeout(follow, 0);
+
+    // 鼠标移到句子上：正文左边、这句开头那一行露出 ▶，点它从这句开始读（触屏没有悬停，不显示）
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'sgo';
+    go.hidden = true;
+    go.innerHTML = svg('play');
+    go.setAttribute('aria-label', '从这句读');
+    go.title = '从这句开始读';
+    document.body.append(go);
+    let goTimer = 0, goSent = null;
+    function hideGo() { clearTimeout(goTimer); go.hidden = true; goSent = null; }
+    function showGo(s) {
+      clearTimeout(goTimer);
+      if (goSent === s && !go.hidden) return;
+      const line = s.el.getClientRects()[0], col = (s.el.closest('.pair') || s.el.closest('.en')).getBoundingClientRect();
+      if (!line) return;
+      goSent = s;
+      go.hidden = false;
+      const size = go.offsetWidth;
+      go.style.left = (scrollX + Math.max(2, col.left - size - 6)) + 'px';
+      go.style.top = (scrollY + line.top + line.height / 2 - size / 2) + 'px';
+    }
+    {
+      // 按每次指针的类型判断（触屏笔记本上手指点不出 ▶，鼠标移过去才有）
+      document.addEventListener('pointerover', e => {
+        if (root.dataset.listen !== 'on' || e.pointerType !== 'mouse') return;
+        const t = e.target;
+        if (!(t instanceof Element)) return;
+        if (t.closest('.sgo')) { clearTimeout(goTimer); return; }
+        const s = sentOf(t);
+        if (s) showGo(s);
+        else if (!go.hidden) { clearTimeout(goTimer); goTimer = setTimeout(hideGo, 300); }   // 留时间把鼠标挪到 ▶ 上
+      });
+    }
+    go.addEventListener('click', () => { if (goSent) play(goSent.t); });
+
     // 快捷键（只在听读模式下；焦点在输入框、下拉框、按钮或可点的词条上时让给它们）
     addEventListener('keydown', e => {
       if (root.dataset.listen !== 'on' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
