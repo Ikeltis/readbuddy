@@ -1,30 +1,52 @@
 # 书搭子（readbuddy）
 
-把英文 EPUB 翻译成中英对照的静态网页：一段英文配一段中文，难词和重点表达放在右侧边注，每章末尾汇总复习，任何单词都能点开查意思。生成的网页用浏览器直接打开即可（包括 `file://`）。
+把英文 EPUB 翻译成中英对照的静态网页：一段英文配一段中文，难词和重点表达放在右侧边注，每章末尾汇总复习，任何单词都能点开查意思；真正难读的句子有结构解析；还能生成英文朗读，边听边看。生成的网页用浏览器直接打开即可（包括 `file://`），也可以一键发布到 Cloudflare Pages 在手机上读。
 
-## 准备
+![对照阅读：原文、译文和右侧难词边注](docs/images/reader.png)
 
-所有命令都在 Docker 开发容器里跑（`./dev` 是包装脚本）：
+| 长难句解析 | 听读模式 |
+|---|---|
+| ![长难句解析：结构分块、主干、逐层意思](docs/images/long-sentence.png) | ![听读模式：当前句高亮，底部播放条](docs/images/listen.png) |
+
+## 使用须知
+
+- 这是个人学英语的工具。翻译要调用大模型，**费用由你自己的 API 账户承担**；每次开跑前都会先估算并让你确认。
+- 有版权的书只供自己阅读。发布到网上时务必按「发布到网上」第 4 步加访问限制，不要公开传播译文。
+- 朗读用的是微软 Edge 朗读的非官方接口（[edge-tts](https://github.com/rany2/edge-tts)），免费但没有保证，可能限流或失效。
+
+## 前置条件
+
+- Docker，以及 Docker Compose **2.24 或更新**（`compose.yml` 里用了 `env_file` 的 `required: false` 写法）。Linux、macOS 都可以；Windows 建议在 WSL2 里用。
+- 一个大模型接口：Claude（官方或兼容 Anthropic 协议的中转），或 OpenAI 兼容接口。
+- 开发容器（`./dev`）以 uid 1000 运行。Linux 上如果你的用户 uid 不是 1000（`id -u` 查看），容器会写不进 `data/`、`out/`：要么先 `mkdir -p data out && sudo chown 1000 data out`，要么把 `compose.dev.yml` 里的 `user: "1000:1000"` 改成你自己的 uid 和 gid。macOS 的 Docker Desktop 不受影响。
+
+不用 Docker 也可以：Python 3.12 以上，`pip install .`，再装 spaCy 英文小模型（`pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl`），要合成 m4b 时另装 ffmpeg。之后把下文的 `./dev python -m readbuddy` 换成 `readbuddy`，数据目录用环境变量 `READBUDDY_DATA` 指定（默认 `./data`）。
+
+## 快速开始
 
 ```bash
-docker compose -f compose.dev.yml build     # 第一次
+cp .env.example .env                         # 填上大模型凭据（见下）
+docker compose -f compose.dev.yml build      # 构建开发镜像，第一次需要
 ./dev python -m readbuddy fetch-dict         # 下载 ECDICT 词库（约 63 MB）、短语表和 CEFR-J 词表，只需一次
 ./dev python -m readbuddy ping               # 测试大模型连接
+
+# 找一本书试试，例如 Project Gutenberg 上公版的《傲慢与偏见》
+mkdir -p books && curl -L -o books/pride.epub https://www.gutenberg.org/ebooks/1342.epub3.images
+./dev python -m readbuddy translate books/pride.epub --dry-run              # 只看章节列表和费用预估
+./dev python -m readbuddy translate books/pride.epub --chapters 2-3         # 先试两章
 ```
 
-从 v1.3 之前的版本升级后，要重新运行一次 `./dev python -m readbuddy fetch-dict`：v1.3 的词库多了牛津 3000 和柯林斯星级两列（oxford、collins）。已下载的文件不会重新下载。
+结果在 `out/pride/index.html`，用浏览器打开。想在网页上操作（上传、选章、看进度），见「网页界面」。
 
-单词等级改成「考试标签、CEFR-J、wordfreq 词频取较低的一档」（理由见 `docs/adr/0001-cefrj-first-word-levels.md`）之后：先重建开发镜像（`docker compose -f compose.dev.yml build`，新增依赖 wordfreq），再运行一次 `fetch-dict`（或在网页「设置」里点「重建词库」）下载 CEFR-J 词表。没有这个词表也能用，只是 cute、excited 这类常用词的等级会偏高。已经翻好的书不用重新翻译：以后每次重新生成阅读页（补翻、补做长难句）都会按新规则重算全书单词的等级，不花钱。
+**大概花多少钱**：用默认模型（正文 claude-sonnet-5-5、专名和标题 claude-haiku-5-5），整本《傲慢与偏见》（约 71 万英文字符）预估翻译 $13~25，加上长难句解析再加 $3~5。试译两章通常不到 $1。实际以你的接口计费为准。
 
-大模型凭据从环境变量读取，**不要写进仓库**：
+### 大模型凭据
 
-- 默认用 Claude：宿主机已有的 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY`）会自动传进容器；
-- 也可以在仓库根目录建 `.env`（已在 .gitignore 里），可用的变量：
-  - `READBUDDY_LLM_PROVIDER=anthropic|openai`（openai 表示 OpenAI 兼容接口，例如 newapi，此时 `BASE_URL` 要带 `/v1`）
-  - `READBUDDY_LLM_BASE_URL`、`READBUDDY_LLM_API_KEY`、`READBUDDY_LLM_AUTH_TOKEN`
-  - `READBUDDY_LLM_MODEL_LIGHT`（默认 claude-haiku-5-5）、`READBUDDY_LLM_MODEL_HEAVY`（默认 claude-sonnet-5-5）
-  - `READBUDDY_LLM_EFFORT_LIGHT` / `_EFFORT_HEAVY`、`READBUDDY_LLM_MAX_WORKERS`（并行章节数，默认 4）
-  - `READBUDDY_JEV_BASE_URL`、`READBUDDY_JEV_API_KEY`、`READBUDDY_JEV_MODEL`（可选，三项都填才启用）：长难句先由 Jev 逐句判定值不值得解析、定难度，只把值得的句子交给翻译模型解析，省钱。`BASE_URL` 填完整的接口地址（如 `https://host/v1/systemone`）。不配置时由翻译模型一次完成判定和解析
+凭据只从环境变量读，**不要写进仓库**。所有可用的变量和说明都在 [`.env.example`](.env.example) 里，复制成 `.env` 再填：
+
+- **Claude**：填 `ANTHROPIC_API_KEY`（或 `ANTHROPIC_AUTH_TOKEN`）；走中转时再填 `ANTHROPIC_BASE_URL`。开发容器也会自动带上宿主机已有的这三个环境变量。
+- **OpenAI 兼容接口**（newapi、one-api 等）：`READBUDDY_LLM_PROVIDER=openai`，填 `READBUDDY_LLM_BASE_URL`（要带 `/v1`）和 `READBUDDY_LLM_API_KEY`。**同时必须改 `READBUDDY_LLM_MODEL_LIGHT` 和 `READBUDDY_LLM_MODEL_HEAVY`**：默认值是 Claude 的模型名，别的接口里通常没有。不在内置价目表里的模型，费用预估只显示 token 数。
+- **Jev**（`READBUDDY_JEV_*`）：作者自用的长难句打分接口，**一般不用配**。不配时由翻译模型完成判定和解析，功能一样，只是贵一点。
 
 ## 使用
 
@@ -91,6 +113,14 @@ docker compose up -d --build        # 常驻运行（restart: unless-stopped）�
 ```
 
 设计文档、决策记录和调研见 [`docs/`](docs/README.md)。
+
+## 从旧版本升级
+
+新装的用户不用看这一节。
+
+- 拉取新代码后先重建镜像：`docker compose -f compose.dev.yml build`（命令行）或 `docker compose up -d --build`（网页服务）。
+- 从 v1.3 之前升级：重新运行一次 `./dev python -m readbuddy fetch-dict`，词库多了牛津 3000 和柯林斯星级两列。已下载的文件不会重新下载。
+- 单词等级改成「考试标签、CEFR-J、wordfreq 词频取较低的一档」（理由见 [ADR 0001](docs/adr/0001-cefrj-first-word-levels.md)）之后：重建镜像（新增依赖 wordfreq），再运行一次 `fetch-dict`（或在网页「设置」里点「重建词库」）下载 CEFR-J 词表。没有这个词表也能用，只是 cute、excited 这类常用词的等级会偏高。已经翻好的书不用重新翻译，下次重新生成阅读页时会按新规则重算等级，不花钱。
 
 ## 数据来源
 

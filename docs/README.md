@@ -1,6 +1,6 @@
 # 文档
 
-术语表见仓库根目录的 [`GLOSSARY.md`](../GLOSSARY.md)。
+术语表见仓库根目录的 [`GLOSSARY.md`](../GLOSSARY.md)。[`images/`](images/) 是根目录 README 用的截图（《傲慢与偏见》第一章）。
 
 ## design/ · 设计文档
 
