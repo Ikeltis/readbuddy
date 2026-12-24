@@ -121,7 +121,8 @@ def test_voice_list_grouped_and_old_voice_kept(web):
     assert web.post(f'/api/books/{bid}/audio', json={'voice': 'en-GB-RyanNeural'}).status_code == 400   # 已下架的旧预设
     web.jobs.set_audio(bid, voice='en-GB-RyanNeural', state='done')        # 以前用旧预设生成过：照样能接着用
     page = web.get(f'/book/{bid}').text
-    assert '<optgroup label="其他"><option value="en-GB-RyanNeural" selected>' in page
+    assert '<optgroup label="其他"><option value="en-GB-RyanNeural" selected>Ryan（已下架，实际是 Oliver 的声音）</option>' in page
+    assert '<optgroup label="多语言版（同一个人，另一套模型）">' in page and '<optgroup label="童声（适合童书）">' in page
     assert web.post(f'/api/books/{bid}/audio', json={'voice': 'en-GB-RyanNeural'}).status_code == 202
 
 
@@ -142,6 +143,7 @@ def test_ai_suggest(web):
     cost0 = web.get(f'/api/books/{bid}/status').json()['usage']['cost']
     r = web.post(f'/api/books/{bid}/audio/suggest')
     assert r.status_code == 200 and r.json()['voice'] == 'en-US-AriaNeural' and r.json()['cost'] == 0.004
+    assert r.json()['name'] == 'Aria' and '"group"' in seen.get('content', '')
     assert seen['tier'] == 'light' and '"en-GB-HollieNeural"' in seen['content'] and 'War Diary' in seen['content']
     assert web.get(f'/api/books/{bid}/status').json()['usage']['cost'] == pytest.approx(cost0 + 0.004)
     page = web.get(f'/book/{bid}').text

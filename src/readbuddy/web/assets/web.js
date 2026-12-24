@@ -283,7 +283,7 @@
         const sel = $('#voice');
         const o = [...sel.options].find(x => x.value === r.voice);
         if (o) { o.textContent += '（AI 推荐）'; sel.value = r.voice; stopTry(); }
-        $('#aiReason').textContent = `AI 推荐 ${r.voice.split('-')[2].replace(/Neural$/, '')}：${r.reason}`;
+        $('#aiReason').textContent = `AI 推荐 ${r.name || r.voice}：${r.reason}`;
         voiceAi.remove();
         sel.focus();                              // 按钮没了，焦点交给音色下拉框
       } catch (e) { toast(e.message); voiceAi.disabled = false; voiceAi.textContent = 'AI 推荐'; }

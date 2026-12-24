@@ -41,19 +41,23 @@ class Voice:
     gender: str                             # 男 / 女
     traits: str                             # 微软 VoiceTag.VoicePersonalities 的中文
     categories: str                         # 微软 VoiceTag.ContentCategories（原文，给 AI 推荐看）
+    note: str = ''                          # 补充说明（显示在下拉框里，也给 AI 推荐看）
 
     @property
     def name(self) -> str:
-        return self.id.split('-')[2].removesuffix('Neural')
+        n = self.id.split('-')[2].removesuffix('Neural')
+        return n.replace('Multilingual', ' 多语言版')
 
     @property
     def label(self) -> str:
-        return f'{self.name} · {self.accent}{self.gender}声 · {self.traits}'
+        return f'{self.name} · {self.accent}{self.gender}声 · {self.traits}' + (f'（{self.note}）' if self.note else '')
 
 
-NOVEL, CHAT, BRITISH = '适合读小说（微软标注：新闻、小说）', '对话风格', '英式'
-# 网页上可选的音色，描述取自 edge-tts list_voices() 的 VoiceTag（2026-12 实测）；写死在这里，不在页面打开时去拉接口。
-# 命令行 --voice 可以填任何 edge-tts 音色。以前的预设 en-GB-Ryan/Thomas/Sonia/Libby 已不在微软的列表里（暂时还能合成）。
+NOVEL, CHAT, MULTI = '适合读小说（微软标注：新闻、小说）', '对话风格', '多语言版（同一个人，另一套模型）'
+GENERAL, BRITISH, CHILD = '通用', '英式', '童声（适合童书）'
+UPGRADED = '微软 2024-08 发布说明里有质量升级'
+# 网页上可选的音色：edge-tts list_voices() 里全部美式（17 个）和英式（2 个）音色，描述取自 VoiceTag（2026-12 实测）；
+# 写死在这里，不在页面打开时去拉接口。命令行 --voice 可以填任何 edge-tts 音色。
 CATALOG = [
     Voice('en-US-AriaNeural', NOVEL, '美式', '女', '积极、自信', 'News, Novel'),
     Voice('en-US-MichelleNeural', NOVEL, '美式', '女', '友好、悦耳', 'News, Novel'),
@@ -66,11 +70,42 @@ CATALOG = [
     Voice('en-US-BrianNeural', CHAT, '美式', '男', '平易近人、随意、真挚', 'Conversation, Copilot'),
     Voice('en-US-AvaNeural', CHAT, '美式', '女', '有表现力、体贴、悦耳、友好', 'Conversation, Copilot'),
     Voice('en-US-EmmaNeural', CHAT, '美式', '女', '开朗、清晰、口语化', 'Conversation, Copilot'),
+    Voice('en-US-AndrewMultilingualNeural', MULTI, '美式', '男', '温暖、自信、真诚、坦率', 'Conversation, Copilot', UPGRADED),
+    Voice('en-US-BrianMultilingualNeural', MULTI, '美式', '男', '平易近人、随意、真挚', 'Conversation, Copilot'),
+    Voice('en-US-AvaMultilingualNeural', MULTI, '美式', '女', '有表现力、体贴、悦耳、友好', 'Conversation, Copilot', UPGRADED),
+    Voice('en-US-EmmaMultilingualNeural', MULTI, '美式', '女', '开朗、清晰、口语化', 'Conversation, Copilot'),
+    Voice('en-US-JennyNeural', GENERAL, '美式', '女', '友好、体贴、舒适', 'General'),
     Voice('en-GB-OliverNeural', BRITISH, '英式', '男', '友好、积极', 'General'),
     Voice('en-GB-HollieNeural', BRITISH, '英式', '女', '友好、积极', 'General'),
+    Voice('en-US-AnaNeural', CHILD, '美式', '女', '可爱', 'Cartoon, Conversation'),
 ]
 VOICES = [(v.id, v.label) for v in CATALOG]
 VOICE_IDS = {v.id for v in CATALOG}
+# 已下架的英式音色：接口不报错，但实际用同性别的在列音色读（逐词时间戳和 Hollie / Oliver 完全一样，2026-12-24 实测）
+DEPRECATED = {'en-GB-RyanNeural': 'en-GB-OliverNeural', 'en-GB-ThomasNeural': 'en-GB-OliverNeural',
+              'en-GB-SoniaNeural': 'en-GB-HollieNeural', 'en-GB-LibbyNeural': 'en-GB-HollieNeural',
+              'en-GB-MaisieNeural': 'en-GB-HollieNeural'}
+
+
+def voice_name(vid: str) -> str:
+    """音色的显示名：Andrew、Andrew 多语言版；不认识的就用 id 中间那段。"""
+    v = next((v for v in CATALOG if v.id == vid), None)
+    if v is not None:
+        return v.name
+    parts = vid.split('-')
+    return parts[2].removesuffix('Neural') if len(parts) >= 3 else vid
+
+
+def voice_label(vid: str) -> str:
+    """下拉框里的文字；已下架的音色注明实际是谁的声音。"""
+    v = next((v for v in CATALOG if v.id == vid), None)
+    if v is not None:
+        return v.label
+    if vid in DEPRECATED:
+        return f'{voice_name(vid)}（已下架，实际是 {voice_name(DEPRECATED[vid])} 的声音）'
+    return vid
+
+
 VOICE_RE = re.compile(r'^[a-z]{2,3}-[A-Z]{2}(?:-[A-Za-z]+)?-[A-Za-z]+Neural$')
 GAP = 0.3                                   # 段与段之间补的静音（秒）；edge-tts 每段末尾本身还有约 0.35 秒
 TICK = 10_000_000                           # edge-tts 的时间单位：100 纳秒

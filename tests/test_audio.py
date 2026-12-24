@@ -271,10 +271,21 @@ def test_suggest_voice_and_excerpt():
 
 
 def test_catalog_labels():
-    from readbuddy.audio import CATALOG, DEFAULT_VOICE, VOICE_IDS
-    assert DEFAULT_VOICE in VOICE_IDS and len(VOICE_IDS) == len(CATALOG) == 13
-    assert {v.group for v in CATALOG} == {audio.NOVEL, audio.CHAT, audio.BRITISH}
-    assert next(v for v in CATALOG if v.id == 'en-GB-HollieNeural').label == 'Hollie · 英式女声 · 友好、积极'
+    from readbuddy.audio import CATALOG, DEFAULT_VOICE, DEPRECATED, VOICE_IDS, voice_label, voice_name
+    # 微软列表里全部美式 17 个 + 英式 2 个
+    assert DEFAULT_VOICE in VOICE_IDS and len(VOICE_IDS) == len(CATALOG) == 19
+    assert sum(v.id.startswith('en-US-') for v in CATALOG) == 17
+    assert {v.group for v in CATALOG} == {audio.NOVEL, audio.CHAT, audio.MULTI, audio.GENERAL, audio.BRITISH, audio.CHILD}
+    by = {v.id: v for v in CATALOG}
+    assert by['en-GB-HollieNeural'].label == 'Hollie · 英式女声 · 友好、积极'
+    assert by['en-US-AndrewMultilingualNeural'].label == ('Andrew 多语言版 · 美式男声 · 温暖、自信、真诚、坦率'
+                                                          '（微软 2024-08 发布说明里有质量升级）')
+    assert by['en-US-BrianMultilingualNeural'].note == ''              # 只有 Andrew、Ava 有升级记录
+    assert voice_name('en-US-EmmaMultilingualNeural') == 'Emma 多语言版' and voice_name('en-US-JennyNeural') == 'Jenny'
+    assert not set(DEPRECATED) & VOICE_IDS and set(DEPRECATED.values()) <= VOICE_IDS
+    assert voice_label('en-GB-RyanNeural') == 'Ryan（已下架，实际是 Oliver 的声音）'
+    assert voice_label('en-GB-SoniaNeural') == 'Sonia（已下架，实际是 Hollie 的声音）'
+    assert voice_label('en-XX-WhoNeural') == 'en-XX-WhoNeural'
 
 
 # ---------- 命令行 ----------

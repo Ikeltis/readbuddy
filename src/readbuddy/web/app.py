@@ -20,7 +20,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from ..audio import CATALOG, VOICE_IDS, EdgeTTS, TTSError, default_voice, has_ffmpeg
+from ..audio import CATALOG, VOICE_IDS, EdgeTTS, TTSError, default_voice, has_ffmpeg, voice_name
 from ..audio import preview as audio_preview
 from ..ecdict import Dictionary
 from ..epub import Epub, EpubError
@@ -339,7 +339,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         if pick is None:
             raise HTTPException(502, 'AI 没有给出可用的推荐，可以再试一次或自己试听挑选')
         jobs.set_audio(bid, suggest={'voice': pick[0], 'reason': pick[1]})
-        return {'voice': pick[0], 'reason': pick[1], 'cost': llm.usage.cost}
+        return {'voice': pick[0], 'name': voice_name(pick[0]), 'reason': pick[1], 'cost': llm.usage.cost}
 
     @app.get('/api/books/{bid}/audio/preview')
     def audio_preview_route(bid: str, voice: str = ''):

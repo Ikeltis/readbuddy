@@ -19,6 +19,8 @@ SYSTEM = """你在帮一位中文母语的英语学习者给一本英文书挑�
 2. 地域和时代：英国作者或以英国为背景的书可以考虑英式口音；
 3. 文体和基调：小说、日记、非虚构、童书；沉重、幽默、悬疑、温情；categories 含 Novel 的音色更适合长篇朗读；
 4. 学习者听得清：吐字清楚、语速平稳优先，不要选太戏剧化的。
+group 是网页上的分组：「童声」只在童书、以孩子口吻写的书时考虑；「多语言版」和同名的标准版是同一个人的另一套模型，
+两者都合适时优先标准版，除非 note 里写了质量升级。
 reason 用中文写一两句（60 字以内），要提到这本书的具体特点，不要泛泛而谈。"""
 
 
@@ -42,8 +44,8 @@ def excerpt(book: Book, limit: int = EXCERPT_CHARS) -> str:
 
 
 def request(book: Book) -> str:
-    voices = [{'id': v.id, 'accent': v.accent, 'gender': v.gender, 'categories': v.categories, 'traits': v.traits}
-              for v in CATALOG]
+    voices = [{'id': v.id, 'group': v.group, 'accent': v.accent, 'gender': v.gender, 'categories': v.categories,
+               'traits': v.traits, **({'note': v.note} if v.note else {})} for v in CATALOG]
     return json.dumps({'title': book.title, 'author': book.author,
                        'chapters': [ch.title for ch in book.chapters[:20]],
                        'excerpt': excerpt(book), 'voices': voices}, ensure_ascii=False, indent=1)

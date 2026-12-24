@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import time
 
+from ..audio import voice_label, voice_name
 from ..render import _js_json, esc
 
 STATUS_LABELS = {'preparing': '分析中', 'ready': '未开始', 'queued': '排队中', 'running': '翻译中', 'paused': '已暂停',
@@ -136,9 +137,9 @@ def audio_panel(d: dict) -> str:
     opts = ''.join(f'<optgroup label="{esc(g)}">{"".join(o)}</optgroup>' for g, o in groups.items())
     extra = [x for x in dict.fromkeys((a.get('voice'), d.get('default_voice'))) if x and x not in ids]
     if extra:                                     # 以前用过、现在不在列表里的音色（如旧的英式预设）
-        opts = f'<optgroup label="其他">{"".join(opt(x, x) for x in extra)}</optgroup>' + opts
+        opts = f'<optgroup label="其他">{"".join(opt(x, voice_label(x)) for x in extra)}</optgroup>' + opts
     if sug.get('voice'):
-        reason = f'AI 推荐 {esc(sug["voice"].split("-")[2].removesuffix("Neural"))}：{esc(sug.get("reason", ""))}'
+        reason = f'AI 推荐 {esc(voice_name(sug["voice"]))}：{esc(sug.get("reason", ""))}'
         ai_btn = ''
     else:
         reason = '拿不准选哪个，可以点「AI 推荐」：AI 读书名和开头几段，挑一个音色并说明理由，花费不到 1 美分。'
