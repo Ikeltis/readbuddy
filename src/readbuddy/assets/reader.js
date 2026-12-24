@@ -211,13 +211,15 @@
       } catch { /* 进度数据坏了就从头读 */ }
     }
   }
-  // ---- 朗读（audio/<章>.js 提供 window.RB_AUDIO = {src, dur, s: [[句子 id, 起始秒]...]}）----
+  // ---- 朗读（audio/<章>.js 提供 window.RB_AUDIO = {src, dur, s: [[句子 id, 起始秒, 读完秒, [[词起, 词止, 几成]...]]...]}）----
   // 打开「朗读」进入听读模式：点句子从这句开始读（这时点词不查词，关掉朗读恢复）；当前句铺浅底色、读过的部分深一档跟着声音走，
   // 句子跑出视口时自动滚过去（刚手动滚过就不抢）。快捷键：空格 / K 播放暂停，← → 上一句 / 下一句。
   // 一章读完就停在这一章（不自动跳到下一章），播放器里提示「本章读完了」。
   const AU = window.RB_AUDIO || null;
   if (D && AU && typeof AU.src === 'string' && Array.isArray(AU.s)) {
-    const sents = AU.s.map(([id, t]) => ({el: document.getElementById(id), t: +t})).filter(x => x.el && x.t >= 0);
+    // 旧的时间表只有 [id, 起始秒]：没有读完秒和逐词进度时，按「到下一句起点」平均推进
+    const sents = AU.s.map(([id, t, e, w]) => ({el: document.getElementById(id), t: +t,
+      e: typeof e === 'number' ? e : null, w: Array.isArray(w) ? w : []})).filter(x => x.el && x.t >= 0);
     const byId = new Map(sents.map((x, i) => [x.el.id, i]));
     const audio = new Audio();
     audio.preload = 'none';
@@ -291,14 +293,27 @@
         el.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
       }
     }
-    // 进度：本句读到几成（到下一句起点为止），每帧更新一次，CSS 据此把读过的部分染深
+    // 进度：本句读到几成，每帧更新一次，CSS 据此把读过的部分染深。
+    // 有逐词时间时跟着词走（正在读的词按时间在词内推进，词与词之间的停顿不动），最后一个词读完就铺满；
+    // 没有时按「起点 → 下一句起点」平均推进（旧的时间表）。
+    function progress(s, t) {
+      if (s.w.length) {
+        if (s.e !== null && t >= s.e) return 1;
+        let j = -1;
+        while (j + 1 < s.w.length && s.w[j + 1][0] <= t) j++;
+        if (j < 0) return 0;
+        const [a, b, f] = s.w[j], f0 = j ? s.w[j - 1][2] : 0;
+        return t >= b ? f : f0 + (f - f0) * (t - a) / Math.max(0.01, b - a);
+      }
+      const end = s.e ?? sents[cur + 1]?.t ?? (audio.duration || AU.dur || s.t + 1);
+      return (t - s.t) / Math.max(0.1, end - s.t);
+    }
     function ink() {
       const t = audio.currentTime;
       mark(at(t));
       const s = sents[cur];
       if (s) {
-        const end = sents[cur + 1]?.t ?? (audio.duration || AU.dur || s.t + 1);
-        const p = Math.min(1, Math.max(0, (t - s.t) / Math.max(0.1, end - s.t)));
+        const p = Math.min(1, Math.max(0, progress(s, t)));
         s.el.style.setProperty('--sp', `${(p * 100).toFixed(1)}%`);
       }
     }

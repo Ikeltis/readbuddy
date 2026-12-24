@@ -7,7 +7,7 @@ mp3 直接拼帧、不重新编码：时长按帧头数出来（edge-tts 是固�
 
 产物（都在站点目录的 audio/ 下）：
     c{n}.mp3        一章的朗读
-    c{n}.js         window.RB_AUDIO = {src, dur, s: [[句子元素 id, 起始秒], ...]}
+    c{n}.js         window.RB_AUDIO = {src, dur, s: [[句子元素 id, 起始秒, 读完秒, [[词起, 词止, 读到句子几成], ...]], ...]}
     manifest.json   引擎、最近用的音色、各章的时长和音色（每章可以不同）
     book.m4b        整本（带章节）
 """
@@ -222,19 +222,42 @@ def align(text: str, words: Iterable[Word]) -> list[int | None]:
     return out
 
 
-def sentence_starts(text: str, sents: list[tuple[int, int]], words: list[Word], dur: float) -> list[float]:
-    """每句的起始秒（相对本段开头）：句子里第一个对上的词的起点；一个词都没对上就沿用上一句的起点。"""
+@dataclass
+class SentTiming:
+    start: float                            # 秒，相对本段开头：句子里第一个对上的词的起点
+    end: float | None                       # 最后一个对上的词读完的时刻（不含句末停顿）；一个词都没对上为 None
+    words: list[tuple[float, float, float]] = field(default_factory=list)   # (词起, 词止, 读到这个词末尾时句子的几成)
+
+
+def sentence_timings(text: str, sents: list[tuple[int, int]], words: list[Word], dur: float) -> list[SentTiming]:
+    """每句的时间：起点、读完的时刻和逐词进度（阅读页按它推进底色，停顿时不动）。
+    一个词都没对上的句子沿用上一句的起点、没有逐词进度。"""
     offs = align(text, words)
-    hits = [(o, w.start) for o, w in zip(offs, words) if o is not None]
+    hits = [(o, o + len(w.text), w) for o, w in zip(offs, words) if o is not None]
     out, prev, j = [], 0.0, 0
     for ss, se in sents:
         while j < len(hits) and hits[j][0] < ss:
             j += 1
-        t = hits[j][1] if j < len(hits) and hits[j][0] < se else prev
-        t = min(max(t, prev), dur)
-        out.append(t)
-        prev = t
+        mine = []
+        while j < len(hits) and hits[j][0] < se:
+            mine.append(hits[j])
+            j += 1
+        if not mine:
+            t = min(prev, dur)
+            out.append(SentTiming(t, None))
+            prev = t
+            continue
+        start = min(max(mine[0][2].start, prev), dur)
+        span = max(1, se - ss)
+        marks = [(max(w.start, start), max(w.end, w.start), min(1.0, (e - ss) / span)) for _, e, w in mine]
+        out.append(SentTiming(start, min(max(marks[-1][1], start), dur), marks))
+        prev = start
     return out
+
+
+def sentence_starts(text: str, sents: list[tuple[int, int]], words: list[Word], dur: float) -> list[float]:
+    """每句的起始秒（相对本段开头）。"""
+    return [s.start for s in sentence_timings(text, sents, words, dur)]
 
 
 # ---------- 缓存 + 并发合成 ----------
@@ -325,16 +348,20 @@ class ChapterAudio:
     dur: float
 
 
-def chapter_js(src: str, dur: float, starts: list[tuple[str, float]]) -> str:
-    data = json.dumps({'src': src, 'dur': round(dur, 3), 's': [[i, round(t, 3)] for i, t in starts]},
+def chapter_js(src: str, dur: float, sents: list[tuple[str, SentTiming]]) -> str:
+    """s 里每句：[句子元素 id, 起始秒, 读完秒（没有为 null）, [[词起, 词止, 几成], ...]]，秒保留两位、几成保留三位。"""
+    def row(i: str, s: SentTiming) -> list:
+        return [i, round(s.start, 3), None if s.end is None else round(s.end, 2),
+                [[round(a, 2), round(b, 2), round(f, 3)] for a, b, f in s.words]]
+    data = json.dumps({'src': src, 'dur': round(dur, 3), 's': [row(i, s) for i, s in sents]},
                       ensure_ascii=False, separators=(',', ':'))
     for a, b in (('<', '\\u003c'), ('>', '\\u003e'), ('&', '\\u0026')):
         data = data.replace(a, b)
     return f'window.RB_AUDIO={data};\n'
 
 
-def assemble(segs: list[Segment], speech: dict[str, Speech], gap: bytes) -> tuple[bytes, float, list[tuple[str, float]]]:
-    """按顺序拼成一章：返回 (mp3, 总时长, [(句子元素 id, 起始秒)])。句子元素 id 和 render.render_en 一致：<段 id>-s<k>。"""
+def assemble(segs: list[Segment], speech: dict[str, Speech], gap: bytes) -> tuple[bytes, float, list[tuple[str, SentTiming]]]:
+    """按顺序拼成一章：返回 (mp3, 总时长, [(句子元素 id, 章内时间)])。句子元素 id 和 render.render_en 一致：<段 id>-s<k>。"""
     parts, starts, t = [], [], 0.0
     gap_dur = mp3_seconds(gap) if gap else 0.0
     for n, seg in enumerate(segs):
@@ -345,8 +372,9 @@ def assemble(segs: list[Segment], speech: dict[str, Speech], gap: bytes) -> tupl
         audio = strip_id3(sp.audio)
         dur = mp3_seconds(audio)
         if seg.sents:
-            for k, s in enumerate(sentence_starts(seg.text, seg.sents, sp.words, dur)):
-                starts.append((f'{seg.key}-s{k}', t + s))
+            for k, s in enumerate(sentence_timings(seg.text, seg.sents, sp.words, dur)):
+                starts.append((f'{seg.key}-s{k}', SentTiming(t + s.start, None if s.end is None else t + s.end,
+                                                             [(t + a, t + b, f) for a, b, f in s.words])))
         parts.append(audio)
         t += dur
     return b''.join(parts), t, starts

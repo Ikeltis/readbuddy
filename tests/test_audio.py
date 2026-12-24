@@ -87,6 +87,18 @@ def test_sentence_starts_uses_first_word_and_stays_monotonic():
     assert sentence_starts(text, sents, words, 3.0) == [0.1, 1.2, 1.2, 2.4]
 
 
+def test_sentence_timings_end_and_word_progress():
+    from readbuddy.audio import sentence_timings
+    text = 'One two. Three, four. ... Five.'
+    words = [Word(0.1, 0.5, 'One'), Word(0.5, 0.9, 'two'), Word(1.2, 1.5, 'Three'), Word(2.0, 2.3, 'four'),
+             Word(3.0, 3.4, 'Five')]
+    t = sentence_timings(text, [(0, 8), (9, 21), (22, 25), (26, 31)], words, 4.0)
+    assert [s.start for s in t] == [0.1, 1.2, 1.2, 3.0]
+    assert [s.end for s in t] == [0.9, 2.3, None, 3.4]          # 句末停顿不算；没有词的句子没有终点
+    assert t[1].words == [(1.2, 1.5, pytest.approx(5 / 12)), (2.0, 2.3, pytest.approx(11 / 12))]   # 逗号后的停顿不推进
+    assert t[2].words == []
+
+
 def test_segments_reads_title_and_text_only():
     ch = make_book().chapters[1]
     ch.subtitle = 'In which'
@@ -107,10 +119,15 @@ def test_build_writes_chapters_js_manifest_and_uses_cache(tmp_path, monkeypatch)
     a = js_data(d / 'c1.js')
     # 标题 2 词 0.24 秒 + 静音 0.24；第一段 8 个词：第二句从第 5 个词 “My 开始
     assert a['src'] == 'audio/c1.mp3' and 'next' not in a                 # 读完不自动跳到下一章
-    assert [i for i, _ in a['s']] == ['c1-p1-s0', 'c1-p1-s1', 'c1-p3-s0']
-    assert [t for _, t in a['s']] == pytest.approx([0.48, 0.48 + 4 * WORD_T, 0.48 + 8 * WORD_T + 0.24])
+    assert [x[0] for x in a['s']] == ['c1-p1-s0', 'c1-p1-s1', 'c1-p3-s0']
+    assert [x[1] for x in a['s']] == pytest.approx([0.48, 0.48 + 4 * WORD_T, 0.48 + 8 * WORD_T + 0.24])
+    # 读完的时刻 = 本句最后一个词读完（不含句末停顿和段间静音）；逐词进度按字符位置
+    s0 = a['s'][0]
+    assert s0[2] == pytest.approx(0.48 + 4 * WORD_T, abs=0.01)
+    assert [w[2] for w in s0[3]] == pytest.approx([2 / 14, 5 / 14, 7 / 14, 13 / 14], abs=0.001)   # It is a truth.
+    assert s0[3][0][:2] == pytest.approx([0.48, 0.48 + WORD_T], abs=0.01)
     assert a['dur'] == pytest.approx(mp3_seconds((d / 'c1.mp3').read_bytes()))
-    assert [i for i, _ in js_data(d / 'c2.js')['s']] == ['c2-p1-s0']
+    assert [x[0] for x in js_data(d / 'c2.js')['s']] == ['c2-p1-s0']
     m = read_manifest(d)
     assert m['voice'] == 'en-GB-RyanNeural' and m['engine'] == 'fake' and set(m['chapters']) == {'c1', 'c2'}
     assert events[-1]['done'] == events[-1]['total'] == 5 and events[-1]['chapters_done'] == 2
@@ -195,7 +212,7 @@ def test_render_hooks_player_only_for_chapters_with_audio(tmp_path):
     render_book(book, tmp_path, 'test')
     c1, c2 = (tmp_path / 'c1.html').read_text(), (tmp_path / 'c2.html').read_text()
     assert '<script src="audio/c1.js"></script>' in c1 and 'audio/' not in c2
-    for sid, _ in js_data(tmp_path / 'audio' / 'c1.js')['s']:        # 时间表里的句子 id 页面上都有
+    for sid, *_ in js_data(tmp_path / 'audio' / 'c1.js')['s']:       # 时间表里的句子 id 页面上都有
         assert f'id="{sid}"' in c1
 
 
