@@ -1,4 +1,7 @@
-"""后台任务队列：一个工作线程 + 先进先出队列，同一时间只做一件事（分析、翻译、补做长难句或重建词库）。
+"""后台任务队列：两条先进先出的队列，各一个工作线程——
+- 主队列：分析、翻译、补做长难句、重建词库，同一时间只做一件；
+- 有声队列：生成朗读、合成 m4b，同一时间只做一本（Kokoro 本地合成很慢，不能挡住别的书翻译）。
+同一本书同一时间只能有一个任务（不管在哪条队列）：翻译和生成朗读都要重写阅读页，不能同时做。
 
 书的状态（meta.json 的 status）：
 - preparing：分析中（上传后的分析任务，或翻译任务开头重新跑一遍 prepare）；
@@ -32,7 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..audio import EdgeTTS, TTSError, build_audio, check_voice, make_m4b, read_manifest
+from ..audio import EdgeTTS, KokoroTTS, TTSError, build_audio, check_voice, engine_for, make_m4b, read_manifest
 from ..ecdict import Dictionary, fetch, fetch_cefrj
 from ..epub import EpubError
 from ..jev import JevSettings, make_judge
@@ -46,7 +49,8 @@ from .store import BUSY, Store
 
 RESUMABLE = ('paused', 'interrupted', 'error')
 AUDIO_BUSY = ('queued', 'running')
-AUDIO_KINDS = ('audio', 'm4b')       # 朗读相关的任务：状态记在 meta.audio，「暂停 / 继续」不管它们
+AUDIO_KINDS = ('audio', 'm4b')       # 朗读相关的任务：状态记在 meta.audio，「暂停 / 继续」不管它们；走有声队列
+MAIN, AUDIO = 'main', 'audio'        # 两条队列
 DICT_JOB = ''                       # 重建词库任务的 book_id
 NO_DICT = '还没有词库：请在「设置」里点「重建词库」'
 
@@ -72,23 +76,36 @@ class Job:
     stop: threading.Event = field(default_factory=threading.Event)
 
 
+def lane_of(job: Job) -> str:
+    return AUDIO if job.kind in AUDIO_KINDS else MAIN
+
+
+@dataclass
+class Lane:
+    """一条队列：排队的任务、正在做的任务、工作线程。"""
+    name: str
+    queue: deque[Job] = field(default_factory=deque)
+    current: Job | None = None
+    thread: threading.Thread | None = None
+
+
 class JobQueue:
     def __init__(self, store: Store, data_dir, *, llm_factory: Callable = make_llm,
                  settings_factory: Callable[[], LLMSettings] = LLMSettings.from_env,
                  jev_factory: Callable[[], JevSettings] = JevSettings.from_env, tts_factory: Callable = EdgeTTS,
+                 kokoro_factory: Callable = KokoroTTS.from_env,
                  cf_factory: Callable[[], CFSettings] = CFSettings.from_env, cf_transport=None,
                  cf_sleep: Callable[[float], None] = time.sleep, start: bool = True):
         self.store, self.data = store, Path(data_dir)
         self.llm_factory, self.settings_factory, self.jev_factory = llm_factory, settings_factory, jev_factory
-        self.tts_factory = tts_factory
+        self.tts_factory, self.kokoro_factory = tts_factory, kokoro_factory     # edge / Kokoro（没配置时返回 None）
         self.cf_factory, self.cf_transport, self.cf_sleep = cf_factory, cf_transport, cf_sleep
         self._publishing: set[str] = set()          # 正在发布的书（不在队列里，单独的线程）
         self._side: deque[Job] = deque()            # 工作线程还没起时提交的发布（测试里 run_pending 做）
         self._cv = threading.Condition()
-        self._queue: deque[Job] = deque()
-        self._current: Job | None = None
+        self._lanes = {MAIN: Lane(MAIN), AUDIO: Lane(AUDIO)}
         self._closed = False
-        self._thread: threading.Thread | None = None
+        self._started = False
         self.dict_status = {'state': 'idle', 'message': ''}      # 重建词库：idle / queued / running / done / error
         if start:
             self.start()
@@ -96,37 +113,45 @@ class JobQueue:
     # ---------- 线程 ----------
 
     def start(self) -> None:
-        if self._thread is None and not self._closed:
-            self._thread = threading.Thread(target=self._loop, name='readbuddy-jobs', daemon=True)
-            self._thread.start()
-            with self._cv:
-                while self._side:
-                    self._spawn_publish(self._side.popleft())
+        if self._closed:
+            return
+        for lane in self._lanes.values():
+            if lane.thread is None:
+                lane.thread = threading.Thread(target=self._loop, args=(lane,), name=f'readbuddy-{lane.name}',
+                                               daemon=True)
+                lane.thread.start()
+        self._started = True
+        with self._cv:
+            while self._side:
+                self._spawn_publish(self._side.popleft())
 
     def close(self, timeout: float = 30) -> None:
-        """停下工作线程：正在翻译的任务按「暂停」处理（当前这一批翻完就停）。"""
+        """停下工作线程：正在翻译的任务按「暂停」处理（当前这一批翻完就停），正在生成的朗读按「停止」处理。"""
         with self._cv:
             self._closed = True
-            if self._current is not None:
-                self._current.stop.set()
+            for lane in self._lanes.values():
+                if lane.current is not None:
+                    lane.current.stop.set()
             self._cv.notify_all()
-        if self._thread is not None:
-            self._thread.join(timeout)
-            if not self._thread.is_alive():
-                self._thread = None         # 超时没停下就保留引用：不能再起第二个工作线程
+        deadline = time.monotonic() + timeout
+        for lane in self._lanes.values():
+            if lane.thread is not None:
+                lane.thread.join(max(0.0, deadline - time.monotonic()))
+                if not lane.thread.is_alive():
+                    lane.thread = None      # 超时没停下就保留引用：不能再起第二个工作线程
 
-    def _loop(self) -> None:
+    def _loop(self, lane: Lane) -> None:
         while True:
             with self._cv:
-                while not self._queue and not self._closed:
+                while not lane.queue and not self._closed:
                     self._cv.wait()
                 if self._closed:
                     return
-                job = self._queue.popleft()
-                self._current = job
-            self._run_job(job)
+                job = lane.queue.popleft()
+                lane.current = job
+            self._run_job(lane, job)
 
-    def _run_job(self, job: Job) -> None:
+    def _run_job(self, lane: Lane, job: Job) -> None:
         try:
             self._execute(job)
         except Exception as e:  # noqa: BLE001  工作线程不能死：记下来，能标错就标错
@@ -138,22 +163,25 @@ class JobQueue:
                 self._fail(job, f'处理失败：{type(e).__name__}: {e}')
         finally:
             with self._cv:
-                self._current = None
+                lane.current = None
 
     def run_pending(self) -> None:
-        """在当前线程里把队列里的任务（和待做的发布）按顺序做完（测试用；不和工作线程同时用）。"""
+        """在当前线程里把两条队列里的任务（和待做的发布）做完：先发布，再主队列，再有声队列
+        （测试用；不和工作线程同时用）。"""
         while True:
             with self._cv:
                 pub = self._side.popleft() if self._side else None
+                lane = job = None
                 if pub is None:
-                    if not self._queue:
+                    lane = next((ln for ln in self._lanes.values() if ln.queue), None)
+                    if lane is None:
                         return
-                    job = self._queue.popleft()
-                    self._current = job
+                    job = lane.queue.popleft()
+                    lane.current = job
             if pub is not None:
                 self._run_publish(pub)
             else:
-                self._run_job(job)
+                self._run_job(lane, job)
 
     # ---------- 入队、暂停、继续 ----------
 
@@ -162,13 +190,14 @@ class JobQueue:
         with self._cv:
             if self._closed:
                 return False
-            self._queue.append(job)
+            self._lanes[lane_of(job)].queue.append(job)
             self._cv.notify_all()
             return True
 
     def _busy_locked(self, bid: str) -> bool:
-        return ((self._current is not None and self._current.book_id == bid) or any(j.book_id == bid for j in self._queue)
-                or bid in self._publishing)
+        return bid in self._publishing or any(
+            (ln.current is not None and ln.current.book_id == bid) or any(j.book_id == bid for j in ln.queue)
+            for ln in self._lanes.values())
 
     def publishing(self, bid: str) -> bool:
         with self._cv:
@@ -179,19 +208,20 @@ class JobQueue:
         with self._cv:
             return self._busy_locked(bid)
 
-    def position(self, bid: str) -> int:
-        """排在第几个（0 = 正在做或不在队列里）。"""
+    def position(self, bid: str, audio: bool = False) -> int:
+        """在它那条队列里排第几个（0 = 正在做或不在队列里）。audio：看有声队列；否则看主队列。"""
+        lane = self._lanes[AUDIO if audio else MAIN]
         with self._cv:
-            for i, j in enumerate(self._queue, 1):
+            for i, j in enumerate(lane.queue, 1):
                 if j.book_id == bid:
-                    return i + (self._current is not None)
+                    return i + (lane.current is not None)
             return 0
 
     def stopping(self, bid: str, audio: bool = False) -> bool:
         """正在做的任务收到了停止信号还没停下。audio：只看朗读任务；否则只看其他任务。"""
         with self._cv:
-            c = self._current
-            return c is not None and c.book_id == bid and c.stop.is_set() and (c.kind in AUDIO_KINDS) == audio
+            c = self._lanes[AUDIO if audio else MAIN].current
+            return c is not None and c.book_id == bid and c.stop.is_set()
 
     def delete_if_idle(self, bid: str, store: Store) -> bool:
         """这本书没有任务、状态也不是进行中时删掉它，返回 True；忙时不删，返回 False。书不存在抛 KeyError。
@@ -239,14 +269,16 @@ class JobQueue:
         """排队中的任务直接取消（状态 paused）；正在做的任务设置停止标志，等当前这一批翻完再变成 paused。
         返回 'paused'、'stopping' 或 'idle'（没有任务）。
         分析任务不能暂停（一步做完，没有批次可停），正在做的分析也返回 'idle'。"""
+        lane = self._lanes[MAIN]                                        # 朗读任务用 stop_audio
         with self._cv:
-            for j in list(self._queue):
-                if j.book_id == bid and j.kind not in AUDIO_KINDS:     # 朗读任务用 stop_audio
-                    self._queue.remove(j)
+            for j in list(lane.queue):
+                if j.book_id == bid:
+                    lane.queue.remove(j)
                     self.store.update(bid, status='paused', message='')
                     return 'paused'
-            if self._current is not None and self._current.book_id == bid and self._current.kind in ('translate', 'long'):
-                self._current.stop.set()
+            c = lane.current
+            if c is not None and c.book_id == bid and c.kind in ('translate', 'long'):
+                c.stop.set()
                 return 'stopping'
         return 'idle'
 
@@ -269,14 +301,16 @@ class JobQueue:
 
     def stop_audio(self, bid: str) -> str:
         """排队中的朗读任务直接取消；正在做的设置停止标志（做完手上这几段就停）。返回 'stopped'、'stopping' 或 'idle'。"""
+        lane = self._lanes[AUDIO]
         with self._cv:
-            for j in list(self._queue):
+            for j in list(lane.queue):
                 if j.book_id == bid and j.kind == 'audio':
-                    self._queue.remove(j)
+                    lane.queue.remove(j)
                     self.set_audio(bid, state='stopped', message='')
                     return 'stopped'
-            if self._current is not None and self._current.book_id == bid and self._current.kind == 'audio':
-                self._current.stop.set()
+            c = lane.current
+            if c is not None and c.book_id == bid and c.kind == 'audio':
+                c.stop.set()
                 return 'stopping'
         return 'idle'
 
@@ -310,7 +344,7 @@ class JobQueue:
             self._publishing.add(bid)
             self.set_publish(bid, state='running', message='', progress={'stage': 'stage'}, project=project)
             job = Job(bid, 'publish', project=project)
-            if self._thread is not None:
+            if self._started:
                 self._spawn_publish(job)
             else:
                 self._side.append(job)
@@ -567,7 +601,8 @@ class JobQueue:
         book = Book.load(self.store.path(bid, 'book.json'))
         site = self.store.site_dir(bid)
         try:
-            res = build_audio(book, site, self.data / 'tts-cache', engine=self.tts_factory(), voice=job.voice,
+            engine = engine_for(job.voice, self.tts_factory, self.kokoro_factory)
+            res = build_audio(book, site, self.data / 'tts-cache', engine=engine, voice=job.voice,
                               chapter_ids=job.chapters if job.subset else None, stop=job.stop,
                               progress=lambda ev: self.set_audio(bid, progress=ev))
         finally:

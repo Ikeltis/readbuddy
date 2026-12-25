@@ -224,8 +224,8 @@ def test_worker_thread_via_lifespan(tmp_path, dic_path):
     app = create_app(data, llm_factory=lambda s, c: FakeLLM(web_responder), settings_factory=lambda: SETTINGS)
     with TestClient(app, base_url='http://127.0.0.1:8781', headers=H) as c:
         assert c.get('/api/health').json() == {'ok': True}
-        assert app.state.jobs._thread is not None
-    assert app.state.jobs._thread is None                                       # 关闭时工作线程停下
+        assert all(ln.thread is not None for ln in app.state.jobs._lanes.values())
+    assert all(ln.thread is None for ln in app.state.jobs._lanes.values())                                     # 关闭时工作线程停下
 
 
 def test_serve_command(tmp_path, monkeypatch):

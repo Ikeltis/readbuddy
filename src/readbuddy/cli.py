@@ -256,7 +256,7 @@ def cmd_render(a, data: Path) -> int:
 
 def cmd_audio(a, data: Path) -> int:
     """给已翻译的书生成英文朗读：读 book.json，音频写进同目录的 audio/，再重新生成阅读页（挂上播放器）。"""
-    from .audio import TTSError, build_audio, default_voice, fmt_dur, make_m4b, read_manifest
+    from .audio import TTSError, build_audio, default_voice, fmt_dur, is_kokoro, kokoro_url, make_m4b, read_manifest
 
     path = Path(a.book_json)
     if path.is_dir():
@@ -278,12 +278,15 @@ def cmd_audio(a, data: Path) -> int:
         from .voicepick import suggest_voice
         settings = LLMSettings.from_env()
         llm = make_llm(settings, data / 'llm-cache')
-        pick = suggest_voice(book, llm)
+        pick = suggest_voice(book, llm, kokoro=bool(kokoro_url()))
         if pick is None:
             print('错误：AI 没有给出可用的推荐，请用 --voice 指定音色', file=sys.stderr)
             return 1
         voice = pick[0]
         print(f'AI 推荐音色 {voice}：{pick[1]}（约 ${llm.usage.cost:.3f}）', file=sys.stderr)
+    if is_kokoro(voice) and not kokoro_url():
+        print(f'错误：{voice} 是 Kokoro 的音色，要先设置 READBUDDY_KOKORO_URL（Kokoro 服务的地址）', file=sys.stderr)
+        return 1
     n = len(ids) if ids is not None else len(book.chapters)
     print(f'《{book.title}》生成朗读：{n} 章，音色 {voice}（已合成的段落走缓存 {data / "tts-cache"}）', file=sys.stderr)
     try:
@@ -439,11 +442,12 @@ def main(argv=None) -> int:
     au = sub.add_parser('audio', help='给已翻译的章节生成英文朗读（每章 mp3 + 句子时间表；加 --m4b 再合成整本）')
     au.add_argument('book_json', help='book.json 或它所在的输出目录')
     au.add_argument('--voice', help='edge-tts 音色，如 en-US-ChristopherNeural、en-GB-OliverNeural；'
+                                    'Kokoro 音色，如 af_heart、bf_emma（要设置 READBUDDY_KOKORO_URL）；'
                                     'ai = 让 AI 按书的内容挑（轻量模型一次调用）。默认沿用上次的，'
                                     '否则读 READBUDDY_TTS_VOICE，再否则 en-US-AndrewNeural')
     au.add_argument('--chapters', help='只做部分章节（按 book.json 里的顺序），如 1-3 或 2,5')
     au.add_argument('--m4b', action='store_true', help='做完后把所有已有音频的章节合成整本 audio/book.m4b（要 ffmpeg）')
-    au.add_argument('--workers', type=int, default=3, help='同时合成的段落数（默认 3）')
+    au.add_argument('--workers', type=int, default=3, help='同时合成的段落数（默认 3；Kokoro 固定一次一批）')
     pb = sub.add_parser('publish', help='把阅读页（连同每章朗读）发布到 Cloudflare Pages')
     pb.add_argument('book_json', help='book.json 或它所在的输出目录（out/<书名>）')
     pb.add_argument('--project', help='Pages 项目名（第一次发布时用；默认用书名生成，发布后不能再改）')

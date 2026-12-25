@@ -164,7 +164,7 @@ def test_worker_thread_runs_and_stops(env):
         assert env.store.read_meta(env.bid)['status'] == 'ready'
     finally:
         env.q.close()
-    assert env.q._thread is None
+    assert env.q._lanes['main'].thread is None
 
 
 def test_book_deleted_mid_job_does_not_crash(env):
@@ -194,14 +194,14 @@ def test_keyerror_with_book_present_is_generic_failure(env, capsys):
 def test_double_resume_enqueues_one_job(env):
     env.store.mark_interrupted()
     assert env.q.resume(env.bid) and not env.q.resume(env.bid)
-    assert len(env.q._queue) == 1
+    assert len(env.q._lanes['main'].queue) == 1
 
 
 def test_submit_refuses_busy_book(env):
     assert env.q.submit_analyze(env.bid) and not env.q.submit_analyze(env.bid)
     assert not env.q.submit_translate(env.bid, ['c1'])
     meta = env.store.read_meta(env.bid)
-    assert meta['status'] == 'preparing' and meta['kind'] == 'analyze' and len(env.q._queue) == 1
+    assert meta['status'] == 'preparing' and meta['kind'] == 'analyze' and len(env.q._lanes['main'].queue) == 1
 
 
 def test_worker_survives_unexpected_exception(env, monkeypatch):
@@ -216,7 +216,7 @@ def test_worker_survives_unexpected_exception(env, monkeypatch):
                 break
             time.sleep(0.05)
         assert env.store.read_meta(env.bid)['status'] == 'error'
-        assert env.q._thread.is_alive()
+        assert env.q._lanes['main'].thread.is_alive()
     finally:
         env.q.close()
 
@@ -245,16 +245,16 @@ def test_close_during_translate_pauses_and_blocks_new_jobs(env):
         return web_responder(tier, content, schema, use_cache)
     env.responder = blocking
     env.q.start()
-    thread = env.q._thread
+    thread = env.q._lanes['main'].thread
     env.q.submit_translate(env.bid, ['c1', 'c2', 'c3'])
     assert started.wait(10)
     env.q.close(timeout=0.1)                                      # 超时：线程还在跑，不能丢掉引用
-    assert env.q._thread is thread and thread.is_alive()
+    assert env.q._lanes['main'].thread is thread and thread.is_alive()
     env.q.start()
-    assert env.q._thread is thread                                # 不会起第二个工作线程
+    assert env.q._lanes['main'].thread is thread                                # 不会起第二个工作线程
     release.set()
     env.q.close(timeout=10)
-    assert env.q._thread is None and not thread.is_alive()
+    assert env.q._lanes['main'].thread is None and not thread.is_alive()
     meta = env.store.read_meta(env.bid)
     assert meta['status'] == 'paused' and meta['chapters'] == ['c2', 'c3']
     assert not env.q.submit_analyze(env.bid)                      # 关闭后不再收新任务

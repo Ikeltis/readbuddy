@@ -20,7 +20,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from ..audio import CATALOG, VOICE_IDS, EdgeTTS, TTSError, default_voice, has_ffmpeg, voice_name
+from ..audio import EdgeTTS, KokoroTTS, TTSError, default_voice, engine_for, has_ffmpeg, is_kokoro, voice_name, voices
 from ..audio import preview as audio_preview
 from ..ecdict import Dictionary
 from ..epub import Epub, EpubError
@@ -126,14 +126,16 @@ class UploadLimit:
 
 def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                settings_factory=LLMSettings.from_env, jev_factory=JevSettings.from_env, jev_transport=None,
-               tts_factory=EdgeTTS, cf_factory=CFSettings.from_env, cf_transport=None, cf_sleep=time.sleep) -> FastAPI:
+               tts_factory=EdgeTTS, kokoro_factory=KokoroTTS.from_env, cf_factory=CFSettings.from_env, cf_transport=None,
+               cf_sleep=time.sleep) -> FastAPI:
     """start_worker=False：不起后台线程（测试里用 app.state.jobs.run_pending() 同步执行任务）。
+    kokoro_factory：返回 Kokoro 引擎，没配置 READBUDDY_KOKORO_URL 时返回 None（网页上就不出现 Kokoro 音色）。
     jev_transport / cf_transport：测试连接、发布时 Jev 和 Cloudflare 用的 httpx 传输层（测试里换成假的）。"""
     data = Path(data_dir)
     store = Store(data)
     store.mark_interrupted()                     # 上次没跑完的任务改成 interrupted，等用户点「继续」
     jobs = JobQueue(store, data, llm_factory=llm_factory, settings_factory=settings_factory, jev_factory=jev_factory,
-                    tts_factory=tts_factory, cf_factory=cf_factory, cf_transport=cf_transport, cf_sleep=cf_sleep,
+                    tts_factory=tts_factory, kokoro_factory=kokoro_factory, cf_factory=cf_factory, cf_transport=cf_transport, cf_sleep=cf_sleep,
                     start=False)
 
     @asynccontextmanager
@@ -305,9 +307,16 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         a = meta.get('audio') or {}
         return a.get('voice') or (a.get('suggest') or {}).get('voice') or default_voice()
 
+    def kokoro_on() -> bool:
+        return kokoro_factory() is not None
+
     def known_voice(voice: str, meta: dict) -> str:
-        """网页只收列表里的音色、默认音色和这本书以前用过的音色（旧预设下架了也能接着用）。"""
-        if voice not in VOICE_IDS and voice not in (default_voice(), (meta.get('audio') or {}).get('voice')):
+        """网页只收列表里的音色、默认音色和这本书以前用过的音色（旧预设下架了也能接着用）。
+        Kokoro 的音色要配置了 READBUDDY_KOKORO_URL 才收（以前用过也一样：没有服务合成不了）。"""
+        if is_kokoro(voice) and not kokoro_on():
+            raise HTTPException(400, f'{voice} 是 Kokoro 的音色，但没有配置 Kokoro 服务（READBUDDY_KOKORO_URL）')
+        known = {v.id for v in voices(kokoro_on())}
+        if voice not in known and voice not in (default_voice(), (meta.get('audio') or {}).get('voice')):
             raise HTTPException(400, '不认识的音色')
         return voice
 
@@ -328,7 +337,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         except LLMError as e:
             raise HTTPException(502, f'大模型配置有问题：{e}') from None
         try:
-            pick = suggest_voice(book, llm)
+            pick = suggest_voice(book, llm, kokoro=kokoro_on())
         except LLMError as e:
             raise HTTPException(502, f'大模型调用失败：{e}') from None
         finally:
@@ -348,7 +357,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         voice = known_voice(voice or book_voice(meta), meta)
         book = load_book(bid, '试听')
         try:
-            blob = audio_preview(book, voice, data / 'tts-cache', engine=tts_factory())
+            blob = audio_preview(book, voice, data / 'tts-cache', engine=engine_for(voice, tts_factory, kokoro_factory))
         except TTSError as e:
             raise HTTPException(502, f'试听失败：{e}') from None
         return Response(blob, media_type='audio/mpeg', headers={'Cache-Control': 'no-store'})
@@ -527,7 +536,7 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
                 pv = None
             return pages.book_page({'meta': meta, 'preview': pv, 'chapters': chapter_rows(meta, pv),
                                     'status': status_of(bid, meta), 'long_todo': long_todo(meta, pv),
-                                    'voices': CATALOG, 'default_voice': default_voice(),
+                                    'voices': voices(kokoro_on()), 'default_voice': default_voice(),
                                     'cloudflare': {'enabled': cf_factory().enabled, 'missing': cf_factory().missing}})
         except (HTTPException, KeyError):
             return HTMLResponse(pages.not_found_page(), status_code=404)

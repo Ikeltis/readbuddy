@@ -18,3 +18,18 @@ services:
       - ./data:/data
     environment:
       - READBUDDY_DATA=/data                     # 凭据只从 .env 读，不透传宿主机的环境变量（避免旧值盖掉 .env）
+
+  # Kokoro 本地朗读引擎（可选，见 docs/design/2026-12-25-kokoro.md）。默认不启动：
+  #   docker compose --profile kokoro up -d --build
+  # 再在 .env 里设 READBUDDY_KOKORO_URL=http://kokoro:8000，重启 web 后音色下拉框里出现 Kokoro 组。
+  # 合成会占满 CPU：cpus 是硬上限，KOKORO_THREADS 是 PyTorch 线程数（2 线程比实时快约 1.4 倍，加到 4 只快 20%）。
+  # 不映射端口：只有 web 服务通过内部网络访问它。
+  kokoro:
+    build:
+      context: docker/kokoro
+    image: readbuddy-kokoro
+    profiles: [kokoro]
+    restart: unless-stopped
+    cpus: 2
+    environment:
+      - KOKORO_THREADS=2

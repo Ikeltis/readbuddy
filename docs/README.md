@@ -16,6 +16,7 @@
 | [2026-12-21-v2.1-long-sentences.md](design/2026-12-21-v2.1-long-sentences.md) | 长难句解析 |
 | [2026-12-22-audio.md](design/2026-12-22-audio.md) | 有声：朗读音频和听读模式 |
 | [2026-12-24-publish.md](design/2026-12-24-publish.md) | 发布到 Cloudflare Pages |
+| [2026-12-25-kokoro.md](design/2026-12-25-kokoro.md) | Kokoro 本地朗读引擎 |
 
 [`design/mockups/`](design/mockups/) 是设计阶段认可的样例页（静态 HTML，直接用浏览器打开）。
 
@@ -25,6 +26,7 @@
 |---|---|
 | [0001](adr/0001-cefrj-first-word-levels.md) | 单词等级：考试标签为主，CEFR-J 和 wordfreq 往低处纠偏 |
 | [0002](adr/0002-pages-direct-upload-api.md) | 发布到 Cloudflare Pages：直接调上传接口，不用 wrangler |
+| [0003](adr/0003-kokoro-sidecar.md) | Kokoro TTS 跑在单独的 sidecar 容器里，不用 Kokoro-FastAPI |
 
 ## research/ · 实验和调研
 

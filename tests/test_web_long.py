@@ -114,7 +114,7 @@ def test_long_job_pause_and_resume(web):
     assert m['status'] == 'paused' and m['kind'] == 'long' and m['chapters'] == ['c3'] and m['long_counts'] == {'c1': 1}
     web.state['responder'] = web_responder
     assert web.post(f'/api/books/{web.bid}/resume').status_code == 202
-    assert web.jobs._queue[0].kind == 'long'
+    assert web.jobs._lanes['main'].queue[0].kind == 'long'
     web.jobs.run_pending()
     assert meta(web)['long_counts'] == {'c1': 1, 'c3': 1} and meta(web)['status'] == 'done'
 
@@ -124,7 +124,7 @@ def test_paused_translate_resumes_with_long_flag(web):
     web.post(f'/api/books/{web.bid}/pause')                                       # 还在排队：直接暂停
     assert meta(web)['status'] == 'paused'
     web.post(f'/api/books/{web.bid}/resume')
-    job = web.jobs._queue[0]
+    job = web.jobs._lanes['main'].queue[0]
     assert job.kind == 'translate' and job.long is False
 
 
@@ -215,7 +215,7 @@ def test_pause_during_long_phase_of_translate_resumes_long(web):
     assert m['kind'] == 'long' and m['chapters'] == ['c3']                        # 翻译做完了，剩下的是长难句
     web.state['responder'] = web_responder
     assert web.post(f'/api/books/{web.bid}/resume').status_code == 202
-    assert web.jobs._queue[0].kind == 'long'
+    assert web.jobs._lanes['main'].queue[0].kind == 'long'
     web.jobs.run_pending()
     m = meta(web)
     assert m['status'] == 'done' and m['long_counts'] == {'c1': 1, 'c3': 1}

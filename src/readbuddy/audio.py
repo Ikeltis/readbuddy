@@ -1,6 +1,8 @@
-"""有声：把 book.json 里已翻译章节的英文读出来（设计见 docs/design/2026-12-22-audio.md）。
+"""有声：把 book.json 里已翻译章节的英文读出来（设计见 docs/design/2026-12-22-audio.md、2026-12-25-kokoro.md）。
 
-按段落调 TTS（缓存在 data/tts-cache/），每章拼成一个 mp3，段与段之间补一小段静音；
+两个引擎，按音色名选：…Neural 走 edge-tts（联网），af_heart 这样带下划线的走 Kokoro（本地 sidecar，READBUDDY_KOKORO_URL）。
+edge 按段落调 TTS；Kokoro 把短段和相邻段凑成一批合成、sidecar 再切回每段（batch_texts）。都缓存在 data/tts-cache/。
+每章拼成一个 mp3，段与段之间补一小段静音；
 句子起点用 TTS 给的逐词时间戳对到 Para.sents，写进 audio/c{n}.js（window.RB_AUDIO），阅读页据此高亮、点句跳转。
 mp3 直接拼帧、不重新编码：时长按帧头数出来（edge-tts 是固定码率，数出来和 ffprobe 一致）。
 整本 m4b 按需合成（make_m4b，要 ffmpeg）：有章节重新生成时删掉旧的 book.m4b，免得下载到过时的。
@@ -23,10 +25,13 @@ import subprocess
 import tempfile
 import threading
 import time
+from base64 import b64decode
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
+
+import httpx
 
 from .model import Book, Chapter
 
@@ -42,15 +47,20 @@ class Voice:
     traits: str                             # 微软 VoiceTag.VoicePersonalities 的中文
     categories: str                         # 微软 VoiceTag.ContentCategories（原文，给 AI 推荐看）
     note: str = ''                          # 补充说明（显示在下拉框里，也给 AI 推荐看）
+    engine: str = 'edge'                    # edge / kokoro
+    grade: str = ''                         # Kokoro 官方音色表的等级（A、A-、B-、C+ …）
 
     @property
     def name(self) -> str:
+        if self.engine == 'kokoro':
+            return self.id                      # 用官方名，如 af_heart
         n = self.id.split('-')[2].removesuffix('Neural')
         return n.replace('Multilingual', ' 多语言版')
 
     @property
     def label(self) -> str:
-        return f'{self.name} · {self.accent}{self.gender}声 · {self.traits}' + (f'（{self.note}）' if self.note else '')
+        desc = f'等级 {self.grade}' if self.engine == 'kokoro' else self.traits
+        return f'{self.name} · {self.accent}{self.gender}声 · {desc}' + (f'（{self.note}）' if self.note else '')
 
 
 NOVEL, CHAT, MULTI = '适合读小说（微软标注：新闻、小说）', '对话风格', '多语言版（同一个人，另一套模型）'
@@ -81,6 +91,34 @@ CATALOG = [
 ]
 VOICES = [(v.id, v.label) for v in CATALOG]
 VOICE_IDS = {v.id for v in CATALOG}
+
+# Kokoro-82M v1.0 官方的 28 个英语音色（hexgrad/Kokoro-82M VOICES.md），等级是官方给的总评；按等级排序。
+# 前缀：a = 美式、b = 英式；f = 女、m = 男。sidecar 只认这 28 个（docker/kokoro/server.py 里同样一份）。
+GRADES = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-', 'F+', 'F']
+KOKORO_GROUP = 'Kokoro 本地朗读（按官方等级排序）'
+_KOKORO_RAW = [
+    ('af_heart', 'A', '官方唯一的 A 级'), ('af_alloy', 'C', ''), ('af_aoede', 'C+', ''), ('af_bella', 'A-', ''),
+    ('af_jessica', 'D', ''), ('af_kore', 'C+', ''), ('af_nicole', 'B-', '读得慢'), ('af_nova', 'C', ''),
+    ('af_river', 'D', ''), ('af_sarah', 'C+', ''), ('af_sky', 'C-', ''),
+    ('am_adam', 'F+', ''), ('am_echo', 'D', ''), ('am_eric', 'D', ''), ('am_fenrir', 'C+', ''), ('am_liam', 'D', ''),
+    ('am_michael', 'C+', ''), ('am_onyx', 'D', ''), ('am_puck', 'C+', ''), ('am_santa', 'D-', '圣诞老人腔'),
+    ('bf_alice', 'D', ''), ('bf_emma', 'B-', ''), ('bf_isabella', 'C', ''), ('bf_lily', 'D', ''),
+    ('bm_daniel', 'D', ''), ('bm_fable', 'C', ''), ('bm_george', 'C', ''), ('bm_lewis', 'D+', ''),
+]
+KOKORO_CATALOG = sorted(
+    (Voice(vid, KOKORO_GROUP, '美式' if vid[0] == 'a' else '英式', '女' if vid[1] == 'f' else '男', '', '', note,
+           engine='kokoro', grade=grade) for vid, grade, note in _KOKORO_RAW),
+    key=lambda v: GRADES.index(v.grade))     # sorted 是稳定的：同等级保持上面的顺序
+KOKORO_IDS = {v.id for v in KOKORO_CATALOG}
+
+
+def voices(kokoro: bool) -> list[Voice]:
+    """网页上可选的音色：edge 的 19 个，Kokoro 可用时再加它的 28 个。"""
+    return CATALOG + KOKORO_CATALOG if kokoro else list(CATALOG)
+
+
+def _find(vid: str) -> Voice | None:
+    return next((v for v in (*CATALOG, *KOKORO_CATALOG) if v.id == vid), None)
 # 已下架的英式音色：接口不报错，但实际用同性别的在列音色读（逐词时间戳和 Hollie / Oliver 完全一样，2026-12-24 实测）
 DEPRECATED = {'en-GB-RyanNeural': 'en-GB-OliverNeural', 'en-GB-ThomasNeural': 'en-GB-OliverNeural',
               'en-GB-SoniaNeural': 'en-GB-HollieNeural', 'en-GB-LibbyNeural': 'en-GB-HollieNeural',
@@ -88,8 +126,8 @@ DEPRECATED = {'en-GB-RyanNeural': 'en-GB-OliverNeural', 'en-GB-ThomasNeural': 'e
 
 
 def voice_name(vid: str) -> str:
-    """音色的显示名：Andrew、Andrew 多语言版；不认识的就用 id 中间那段。"""
-    v = next((v for v in CATALOG if v.id == vid), None)
+    """音色的显示名：Andrew、Andrew 多语言版、af_heart；不认识的就用 id 中间那段。"""
+    v = _find(vid)
     if v is not None:
         return v.name
     parts = vid.split('-')
@@ -98,7 +136,7 @@ def voice_name(vid: str) -> str:
 
 def voice_label(vid: str) -> str:
     """下拉框里的文字；已下架的音色注明实际是谁的声音。"""
-    v = next((v for v in CATALOG if v.id == vid), None)
+    v = _find(vid)
     if v is not None:
         return v.label
     if vid in DEPRECATED:
@@ -107,6 +145,7 @@ def voice_label(vid: str) -> str:
 
 
 VOICE_RE = re.compile(r'^[a-z]{2,3}-[A-Z]{2}(?:-[A-Za-z]+)?-[A-Za-z]+Neural$')
+KOKORO_RE = re.compile(r'^[ab][fm]_[a-z]+$')       # Kokoro 的英语音色：a/b = 美式/英式，f/m = 女/男
 GAP = 0.3                                   # 段与段之间补的静音（秒）；edge-tts 每段末尾本身还有约 0.35 秒
 TICK = 10_000_000                           # edge-tts 的时间单位：100 纳秒
 
@@ -115,14 +154,28 @@ class TTSError(RuntimeError):
     """合成失败（重试后仍然失败）。"""
 
 
+class TTSRejected(TTSError):
+    """服务明确拒绝（音色不认识、模型版本不对等）：重试也没用，不重试。"""
+
+
 def default_voice() -> str:
     return os.environ.get('READBUDDY_TTS_VOICE') or DEFAULT_VOICE
 
 
 def check_voice(voice: str) -> str:
-    if not VOICE_RE.fullmatch(voice or ''):
-        raise TTSError(f'音色名不对：{voice}（应该像 {DEFAULT_VOICE}）')
+    if not (VOICE_RE.fullmatch(voice or '') or KOKORO_RE.fullmatch(voice or '')):
+        raise TTSError(f'音色名不对：{voice}（edge 的音色像 {DEFAULT_VOICE}，Kokoro 的像 af_heart）')
     return voice
+
+
+def is_kokoro(voice: str) -> bool:
+    """音色名带下划线（af_heart）的走 Kokoro，…Neural 的走 edge。"""
+    return bool(KOKORO_RE.fullmatch(voice or ''))
+
+
+def kokoro_url() -> str:
+    """Kokoro sidecar 的地址（READBUDDY_KOKORO_URL）；没设置为空串，这时网页上不出现 Kokoro 音色。"""
+    return (os.environ.get('READBUDDY_KOKORO_URL') or '').strip().rstrip('/')
 
 
 # ---------- 引擎 ----------
@@ -164,6 +217,72 @@ class EdgeTTS:
         if not audio:
             raise TTSError('没有收到音频')
         return Speech(bytes(audio), words)
+
+
+KOKORO_MODEL = 'kokoro-82m-v1.0'         # sidecar 返回的模型版本必须是它；升级模型时两边一起改（进缓存键，旧缓存不会误用）
+
+
+class KokoroTTS:
+    """本地 Kokoro sidecar（docker/kokoro/）：一次发一批段落，返回每段各自的 mp3（格式和 edge 一样）和逐词时间。
+    sidecar 一次只合成一个请求，所以这边也一次只发一批（max_workers = 1）。"""
+    max_workers = 1
+
+    def __init__(self, url: str, *, timeout: float = 600.0, transport: httpx.AsyncBaseTransport | None = None):
+        self.url, self.timeout, self.transport = url.rstrip('/'), timeout, transport
+        self.name = 'kokoro-' + KOKORO_MODEL.removeprefix('kokoro-82m-')        # kokoro-v1.0
+
+    @classmethod
+    def from_env(cls) -> KokoroTTS | None:
+        """READBUDDY_KOKORO_URL 设置了才有；没设置返回 None（网页上不显示 Kokoro 音色）。"""
+        url = kokoro_url()
+        return cls(url) if url else None
+
+    async def synth(self, text: str, voice: str) -> Speech:
+        return (await self.synth_batch([text], voice))[0]
+
+    async def synth_batch(self, texts: list[str], voice: str) -> list[Speech]:
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as c:
+                r = await c.post(f'{self.url}/synth', json={'paras': texts, 'voice': voice})
+        except httpx.ConnectError as e:
+            raise TTSError(f'Kokoro 服务连不上（{self.url}）') from e
+        except httpx.TimeoutException as e:
+            raise TTSError(f'Kokoro 服务超时（{self.url}）') from e
+        except httpx.HTTPError as e:
+            raise TTSError(f'Kokoro 服务出错：{type(e).__name__}: {e}') from e
+        if r.status_code != 200:
+            try:
+                detail = str(r.json().get('detail', ''))
+            except (ValueError, AttributeError):
+                detail = r.text
+            detail = ' '.join(detail.split())[:300]
+            cls = TTSRejected if r.status_code == 400 else TTSError
+            raise cls(f'Kokoro 服务返回 HTTP {r.status_code}' + (f'：{detail}' if detail else ''))
+        try:
+            data = r.json()
+            model, paras = data.get('model'), data['paras']
+            out = [Speech(b64decode(p['audio']), [Word(float(w['start']), float(w['end']), str(w['text']))
+                                                   for w in p['words']]) for p in paras]
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            raise TTSError(f'Kokoro 服务返回的内容看不懂：{type(e).__name__}: {e}') from e
+        if model != KOKORO_MODEL:
+            raise TTSRejected(f'Kokoro 服务的模型是 {model}，ReadBuddy 要的是 {KOKORO_MODEL}（两边要一起升级）')
+        if len(out) != len(texts):
+            raise TTSError(f'Kokoro 服务返回了 {len(out)} 段，发过去的是 {len(texts)} 段')
+        if not all(sp.audio for sp in out):
+            raise TTSError('Kokoro 服务有一段没有返回音频')
+        return out
+
+
+def engine_for(voice: str, edge_factory: Callable[[], Engine] | None = None,
+               kokoro_factory: Callable[[], Engine | None] | None = None) -> Engine:
+    """按音色名选引擎。Kokoro 没配置（READBUDDY_KOKORO_URL 为空）时报错，不悄悄换成 edge。"""
+    if is_kokoro(voice):
+        eng = (kokoro_factory or KokoroTTS.from_env)()
+        if eng is None:
+            raise TTSError(f'{voice} 是 Kokoro 的音色，但没有配置 Kokoro 服务（READBUDDY_KOKORO_URL）')
+        return eng
+    return (edge_factory or EdgeTTS)()
 
 
 # ---------- mp3 帧 ----------
@@ -301,6 +420,50 @@ def cache_key(engine: str, voice: str, text: str) -> str:
     return hashlib.sha256(f'{engine}\n{voice}\n{text}'.encode()).hexdigest()[:32]
 
 
+def batch_keys(engine: str, voice: str, batch: tuple[str, ...]) -> list[str]:
+    """一批里每段的缓存键。只有一段时和按段缓存的键一样；多段时按整批的文字算（批里哪段改了，整批重新合成）。"""
+    if len(batch) == 1:
+        return [cache_key(engine, voice, batch[0])]
+    joined = '\n\x1e\n'.join(batch)
+    return [cache_key(engine, voice, f'{joined}\n#{i}') for i in range(len(batch))]
+
+
+BATCH_SHORT = 20                            # Kokoro 凑批：少于这么多词的段和下一段合成一批
+BATCH_MAX = 50                              # 每批最多这么多词；本身更长的段单独一批（依据见 kokoro 设计文档第 5 节）
+
+
+def batch_texts(texts: list[str], short: int = BATCH_SHORT, most: int = BATCH_MAX) -> list[tuple[str, ...]]:
+    """按顺序把短段和相邻段凑成批：凑够 short 个词就收一批，加上下一段会超过 most 就先收。
+    收下的批还不够 short 个词（后一段太长或已到章末）时，能并进前一批（不超过 most）就并进去。"""
+    out: list[list[str]] = []
+    sizes: list[int] = []
+    cur: list[str] = []
+    n = 0
+
+    def flush() -> None:
+        nonlocal cur, n
+        if not cur:
+            return
+        if n < short and out and sizes[-1] + n <= most:
+            out[-1].extend(cur)
+            sizes[-1] += n
+        else:
+            out.append(cur)
+            sizes.append(n)
+        cur, n = [], 0
+
+    for t in texts:
+        w = len(t.split())
+        if cur and n + w > most:
+            flush()
+        cur.append(t)
+        n += w
+        if n >= short:
+            flush()
+    flush()
+    return [tuple(b) for b in out]
+
+
 class SpeechCache:
     """按段缓存：<key>.mp3 + <key>.json（逐词时间戳）。两个文件都在才算命中。"""
 
@@ -336,34 +499,53 @@ class Stopped(Exception):
 async def _synth_many(texts: list[str], engine: Engine, voice: str, cache: SpeechCache, *, workers: int,
                       retries: int, backoff: float, stop: threading.Event | None,
                       on_done: Callable[[], None]) -> dict[str, Speech]:
-    """合成 texts 里缓存没有的段落（同样的文字只合成一次），返回 文字 → Speech。"""
+    """合成 texts（一章按顺序的段落）里缓存没有的，返回 文字 → Speech。
+    edge：一段一合成，同样的文字只合成一次。能批量合成的引擎（有 synth_batch，即 Kokoro）：按 batch_texts 凑批，
+    一批里有一段没缓存就整批重新合成。并发数不超过引擎的 max_workers。"""
+    batched = hasattr(engine, 'synth_batch')
+    groups = list(dict.fromkeys(batch_texts(texts))) if batched else [(t,) for t in dict.fromkeys(texts)]
     out: dict[str, Speech] = {}
     todo = []
-    for t in dict.fromkeys(texts):
-        hit = cache.get(cache_key(engine.name, voice, t))
-        if hit is not None:
-            out[t] = hit
+    for g in groups:
+        keys = batch_keys(engine.name, voice, g)
+        hits = [cache.get(k) for k in keys]
+        if all(h is not None for h in hits):
+            out.update(zip(g, hits))
         else:
-            todo.append(t)
-    sem = asyncio.Semaphore(max(1, workers))
+            todo.append((g, keys))
+    sem = asyncio.Semaphore(max(1, min(workers, getattr(engine, 'max_workers', workers))))
+    failed = asyncio.Event()                # 有一批失败了：还在排队的批不要再发（Kokoro 一批要几十秒）
 
-    async def one(text: str) -> None:
+    async def one(g: tuple[str, ...], keys: list[str]) -> None:
         async with sem:
-            for attempt in range(retries + 1):
-                if stop is not None and stop.is_set():
-                    raise Stopped
-                try:
-                    sp = await engine.synth(text, voice)
-                    break
-                except Exception as e:  # noqa: BLE001  网络、限流、服务端断开都按可重试处理
-                    if attempt == retries:
-                        raise TTSError(f'合成失败（已重试 {retries} 次）：{type(e).__name__}: {e}'.rstrip(': ')) from e
-                    await asyncio.sleep(backoff * 2 ** attempt)
-            cache.put(cache_key(engine.name, voice, text), sp)
-            out[text] = sp
-            on_done()
+            if failed.is_set():
+                return
+            try:
+                sps = await attempt_all(g)
+            except BaseException:
+                failed.set()
+                raise
+            for k, t, sp in zip(keys, g, sps):
+                cache.put(k, sp)
+                out[t] = sp
+                on_done()
 
-    tasks = [asyncio.ensure_future(one(t)) for t in todo]
+    async def attempt_all(g: tuple[str, ...]) -> list[Speech]:
+        for attempt in range(retries + 1):
+            if stop is not None and stop.is_set():
+                raise Stopped
+            try:
+                return await engine.synth_batch(list(g), voice) if batched else [await engine.synth(g[0], voice)]
+            except TTSRejected:
+                raise
+            except Exception as e:  # noqa: BLE001  网络、限流、服务端断开都按可重试处理
+                if attempt == retries:
+                    why = str(e) if isinstance(e, TTSError) else f'{type(e).__name__}: {e}'.rstrip(': ')
+                    raise TTSError(f'合成失败（已重试 {retries} 次）：{why}') from e
+                await asyncio.sleep(backoff * 2 ** attempt)
+        raise AssertionError('unreachable')
+
+    tasks = [asyncio.ensure_future(one(g, k)) for g, k in todo]
     try:
         await asyncio.gather(*tasks)
     finally:
@@ -473,8 +655,8 @@ def build_audio(book: Book, site_dir, cache_dir, *, engine: Engine | None = None
     """给 book 的章节生成音频，写进 site_dir/audio/。一章做完就写出这一章（中途停下，做完的章已经能听）。
     chapter_ids 为 None：全部章节。每章记下自己的音色（只重做几章时可以换音色，别的章不动）。
     有章节写出时删掉旧的 book.m4b（已过时），要整本时再调 make_m4b。"""
-    engine = engine or EdgeTTS()
     voice = check_voice(voice or default_voice())
+    engine = engine or engine_for(voice)
     t0 = time.monotonic()
     site, cache = Path(site_dir), SpeechCache(Path(cache_dir))
     audio_dir = site / 'audio'
@@ -584,8 +766,8 @@ def _clip(s: str) -> str:
 
 def preview(book: Book, voice: str, cache_dir, engine: Engine | None = None) -> bytes:
     """用 voice 读一句试听，返回 mp3。和正式生成共用按段缓存：同一句同一音色第二次直接命中。"""
-    engine = engine or EdgeTTS()
     voice = check_voice(voice)
+    engine = engine or engine_for(voice)
     text = sample_text(book)
     speech = asyncio.run(_synth_many([text], engine, voice, SpeechCache(Path(cache_dir)), workers=1, retries=1,
                                      backoff=1.0, stop=None, on_done=lambda: None))
