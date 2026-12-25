@@ -106,6 +106,19 @@ def test_zip_site_skips_symlinks_and_delete(tmp_path):
         s.delete(bid)
 
 
+def test_zip_site_with_audio(tmp_path):
+    s = Store(tmp_path / 'data')
+    bid = _upload(s, tmp_path)['id']
+    site = s.site_dir(bid)
+    (site / 'audio').mkdir(parents=True)
+    (site / 'index.html').write_text('<p>i</p>')
+    for f in ('c1.js', 'c1.mp3', 'c2.js', 'book.m4b', 'c3.mp3.1.tmp'):           # c2 缺 mp3：不成对，不带
+        (site / 'audio' / f).write_bytes(b'x')
+    names = lambda audio: sorted(zipfile.ZipFile(io.BytesIO(s.zip_site(bid, audio))).namelist())
+    assert names(False) == [f'{bid}/index.html']
+    assert names(True) == [f'{bid}/audio/c1.js', f'{bid}/audio/c1.mp3', f'{bid}/index.html']
+
+
 def test_list_skips_newline_id_dir(tmp_path):
     s = Store(tmp_path / 'data')
     (s.root / 'a\n').mkdir()

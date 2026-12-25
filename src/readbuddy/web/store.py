@@ -4,7 +4,7 @@
     meta.json       书名、作者、封面文件名、上传时间、累计用量、各章翻译情况、最近一次任务的状态和进度
     preview.json    全书分析的结果（章节清单、单章预估费用、解析信息），pipeline.preview 生成
     book.json       已翻译的章节（pipeline.run 写）
-    site/           阅读页（pipeline.run 整个重新生成）；site/audio/ 是朗读（重新生成时带过去，打包 zip 时不带）
+    site/           阅读页（pipeline.run 整个重新生成）；site/audio/ 是朗读（重新生成时带过去；打包 zip 时默认不带，选「含朗读」才带）
     cover.<扩展名>   封面图（能找到才有）
     （发布到 Cloudflare Pages 的状态在 meta.json 的 publish 里，见 web/jobs.py）
 
@@ -216,23 +216,37 @@ class Store:
     def site_dir(self, bid: str) -> Path:
         return self.path(bid, 'site')
 
-    def zip_site(self, bid: str) -> bytes | None:
-        """site/ 打包成 zip（包里的顶层目录是编号）；不跟随软链接、不带朗读音频（audio/，太大，单独下载）；
-        还没有阅读页时返回 None。"""
+    def zip_site(self, bid: str, audio: bool = False) -> bytes | None:
+        """write_site_zip 的内存版（测试用）；还没有阅读页时返回 None。"""
+        buf = io.BytesIO()
+        return buf.getvalue() if self.write_site_zip(bid, buf, audio) else None
+
+    def write_site_zip(self, bid: str, fp, audio: bool = False) -> bool:
+        """site/ 打包成 zip 写进 fp（包里的顶层目录是编号），不跟随软链接；还没有阅读页时什么都不写、返回 False。
+        audio=False 不带朗读（audio/）；audio=True 带上每章成对的 <章>.js 和 <章>.mp3（mp3 不再压缩），
+        不带整本 book.m4b 和写到一半的临时文件。解开后用 file:// 打开，有音频的章节照常能「朗读」。"""
         site = self.site_dir(bid)
         if self.path(bid).is_symlink() or site.is_symlink() or not (site / 'index.html').is_file():
-            return None
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+            return False
+        with zipfile.ZipFile(fp, 'w', zipfile.ZIP_DEFLATED) as z:
+            def put(full: str, compress: int = zipfile.ZIP_DEFLATED):
+                if os.path.islink(full) or not os.path.isfile(full):
+                    return
+                try:
+                    z.write(full, f'{bid}/{os.path.relpath(full, site)}', compress_type=compress)
+                except FileNotFoundError:
+                    pass
+
             for dirpath, dirnames, filenames in os.walk(site, followlinks=False):
                 dirnames[:] = sorted(d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))
                                      and not (dirpath == str(site) and d == 'audio'))
                 for f in sorted(filenames):
-                    full = os.path.join(dirpath, f)
-                    if os.path.islink(full) or not os.path.isfile(full):
-                        continue
-                    try:
-                        z.write(full, f'{bid}/{os.path.relpath(full, site)}')
-                    except FileNotFoundError:
-                        continue
-        return buf.getvalue()
+                    put(os.path.join(dirpath, f))
+            adir = site / 'audio'
+            if audio and adir.is_dir() and not adir.is_symlink():
+                for js in sorted(adir.glob('*.js')):
+                    mp3 = js.with_suffix('.mp3')
+                    if js.is_file() and mp3.is_file():          # 只带成对的，和 audio.has_audio 一致
+                        put(str(js))
+                        put(str(mp3), zipfile.ZIP_STORED)
+        return True

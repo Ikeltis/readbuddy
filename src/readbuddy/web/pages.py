@@ -183,7 +183,13 @@ def audio_panel(d: dict) -> str:
             + (f'<div class="actions">{m4b}</div>' if m4b else '')
             + f'<p class="{m4b_cls}" id="m4bMsg" role="status" aria-live="polite">{esc(a.get("m4b_message") or "")}</p>'
             f'<p class="hint">{m4b_hint}</p></div></div>'
-            '<p class="hint afoot">免费，用的是微软 Edge 的朗读（非官方接口，偶尔限流会自动重试），只读英文原文。'
+            # 离线：阅读页 + 朗读
+            + ('<div class="arow"><span class="alab">离线</span><div class="aval">'
+               f'<div class="actions"><a class="btn" id="zipAudio" href="/api/books/{esc(bid)}/download?audio=1" download>'
+               '下载阅读页 zip（含朗读）</a></div>'
+               f'<p class="hint">已生成朗读的 {n} 章连音频一起打包（mp3 原样放进去，文件比较大）；'
+               '解开后用浏览器直接打开 index.html，边听边看，不用联网。</p></div></div>' if n else '')
+            + '<p class="hint afoot">免费，用的是微软 Edge 的朗读（非官方接口，偶尔限流会自动重试），只读英文原文。'
             '已合成的段落有缓存，停下或出错后再点会接着做。去阅读页点顶栏的「朗读」开始听。</p></section>')
 
 

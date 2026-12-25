@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import secrets
+import tempfile
 import time
 from contextlib import asynccontextmanager
 from importlib import resources
@@ -19,6 +20,7 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 
 from ..audio import CATALOG, VOICE_IDS, EdgeTTS, TTSError, default_voice, has_ffmpeg
 from ..audio import preview as audio_preview
@@ -461,13 +463,22 @@ def create_app(data_dir, *, start_worker: bool = True, llm_factory=make_llm,
         return Response(status_code=204)
 
     @app.get('/api/books/{bid}/download')
-    def download(bid: str):
+    def download(bid: str, audio: bool = False):
+        """阅读页 zip；audio=1 时连每章朗读一起打包（可能几百 MB，先写临时文件，发完删掉）。"""
         meta_or_404(bid)
-        blob = store.zip_site(bid)
-        if blob is None:
+        tmp = tempfile.NamedTemporaryFile(prefix='readbuddy-', suffix='.zip', delete=False)
+        try:
+            with tmp:
+                ok = store.write_site_zip(bid, tmp, audio)
+        except BaseException:
+            os.unlink(tmp.name)
+            raise
+        if not ok:
+            os.unlink(tmp.name)
             raise HTTPException(404, '还没有翻译好的章节')
-        return Response(blob, media_type='application/zip',
-                        headers={'Content-Disposition': f'attachment; filename="{bid}.zip"'})
+        return FileResponse(tmp.name, media_type='application/zip',
+                            filename=f'{bid}-audio.zip' if audio else f'{bid}.zip',
+                            background=BackgroundTask(os.unlink, tmp.name))
 
     @app.get('/api/books/{bid}/cover')
     def cover(bid: str):

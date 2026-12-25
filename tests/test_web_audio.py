@@ -171,6 +171,15 @@ def test_selected_chapters_only(web):
     assert '有声' in rows['c2'] and '有声' not in rows['c1']
     assert 'audio/c2.js' in web.get(f'/book/{bid}/read/c2.html').text
     assert 'audio/' not in web.get(f'/book/{bid}/read/c1.html').text
+    assert f'href="/api/books/{bid}/download?audio=1"' in page                           # 离线包（含朗读）
+    plain = web.get(f'/api/books/{bid}/download')
+    assert 'filename="' + bid + '.zip"' in plain.headers['content-disposition']
+    assert not any('/audio/' in n for n in zipfile.ZipFile(io.BytesIO(plain.content)).namelist())
+    r = web.get(f'/api/books/{bid}/download?audio=1')
+    assert 'filename="' + bid + '-audio.zip"' in r.headers['content-disposition']
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert sorted(n for n in z.namelist() if '/audio/' in n) == [f'{bid}/audio/c2.js', f'{bid}/audio/c2.mp3']
+    assert z.getinfo(f'{bid}/audio/c2.mp3').compress_type == zipfile.ZIP_STORED
 
 
 @pytest.mark.skipif(not shutil.which('ffmpeg'), reason='没有 ffmpeg')
