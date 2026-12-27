@@ -99,17 +99,17 @@ VOICE_IDS = {v.id for v in CATALOG}
 # 前缀：a = 美式、b = 英式；f = 女、m = 男。sidecar 只认这 28 个（docker/kokoro/core.py 里同样一份）。
 # 每个音色：(id, 官方等级, 风格描述, 补充说明)。官方没有风格描述，这里的描述译自第三方 deAPI 的博客
 # （deapi.ai/blog/kokoro-tts-guide-how-to-control-41-voices-with-nothing-but-punctuation，2026-07），
-# 没有测试依据，下拉框里标「非官方描述」，给 AI 推荐时也注明。补充说明里的「读得慢」是我们实测的（ADR 0003）。
+# 没有测试依据，下拉框里标「非官方描述」，给 AI 推荐时也注明。补充说明目前都留空。
 GRADES = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-', 'F+', 'F']
 KOKORO_GROUP = 'Kokoro 本地朗读（按官方等级排序）'
 _KOKORO_RAW = [
-    ('af_heart', 'A', '有感情、温暖', '官方唯一的 A 级'),
+    ('af_heart', 'A', '有感情、温暖', ''),
     ('af_alloy', 'C', '中性、百搭', ''),
     ('af_aoede', 'C+', '柔和、有旋律感', ''),
     ('af_bella', 'A-', '温暖、友好', ''),
     ('af_jessica', 'D', '干练、清晰', ''),
     ('af_kore', 'C+', '有表现力、年轻', ''),
-    ('af_nicole', 'B-', '自然、口语化', '读得慢'),
+    ('af_nicole', 'B-', '自然、口语化', ''),
     ('af_nova', 'C', '有活力、播音腔', ''),
     ('af_river', 'D', '平静、克制', ''),
     ('af_sarah', 'C+', '温暖、口语化', ''),
@@ -124,7 +124,7 @@ _KOKORO_RAW = [
     ('am_puck', 'C+', '俏皮、轻快', ''),
     ('am_santa', 'D-', '低沉、有节日气氛', ''),
     ('bf_alice', 'D', '经典英式、优雅', ''),
-    ('bf_emma', 'B-', '温暖、适合叙述（标准英音）', ''),
+    ('bf_emma', 'B-', '温暖、适合叙述、标准英音', ''),
     ('bf_isabella', 'C', '偏年轻、有表现力', ''),
     ('bf_lily', 'D', '细腻、轻柔', ''),
     ('bm_daniel', 'D', '干练、清晰', ''),
