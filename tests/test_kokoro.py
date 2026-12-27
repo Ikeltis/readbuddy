@@ -73,8 +73,9 @@ def test_kokoro_catalog():
     assert sum(i.startswith('af_') for i in ids) == 11 and sum(i.startswith('am_') for i in ids) == 9
     assert sum(i.startswith('bf_') for i in ids) == 4 and sum(i.startswith('bm_') for i in ids) == 4
     assert voice_name('af_heart') == 'af_heart'
-    assert voice_label('bf_emma') == 'bf_emma · 英式女声 · 等级 B-'
-    assert voice_label('af_nicole') == 'af_nicole · 美式女声 · 等级 B-（读得慢）'
+    assert voice_label('bf_emma') == 'bf_emma · 英式女声 · 等级 B- · 非官方描述：温暖、适合叙述（标准英音）'
+    assert voice_label('af_nicole') == 'af_nicole · 美式女声 · 等级 B- · 非官方描述：自然、口语化（读得慢）'
+    assert all(v.traits for v in KOKORO_CATALOG)                                     # 28 个都有描述
     assert len(voices(False)) == 19 and len(voices(True)) == 47
     sidecar = _load_core()
     assert sorted(sidecar.VOICES) == sorted(ids)                                     # 两边的音色表一致
@@ -319,7 +320,7 @@ def test_suggest_voice_kokoro_candidates():
     sent = json.loads(llm.calls[0][1])
     k = [v for v in sent['voices'] if v.get('engine') == 'kokoro']
     assert len(k) == 28 and k[0] == {'id': 'af_heart', 'engine': 'kokoro', 'accent': '美式', 'gender': '女',
-                                     'grade': 'A', 'note': '官方唯一的 A 级'}
+                                     'grade': 'A', 'traits_unofficial': '有感情、温暖', 'note': '官方唯一的 A 级'}
 
 
 def test_cli_kokoro(tmp_path, monkeypatch, capsys):

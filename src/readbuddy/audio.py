@@ -59,7 +59,10 @@ class Voice:
 
     @property
     def label(self) -> str:
-        desc = f'等级 {self.grade}' if self.engine == 'kokoro' else self.traits
+        if self.engine == 'kokoro':
+            desc = f'等级 {self.grade}' + (f' · 非官方描述：{self.traits}' if self.traits else '')
+        else:
+            desc = self.traits
         return f'{self.name} · {self.accent}{self.gender}声 · {desc}' + (f'（{self.note}）' if self.note else '')
 
 
@@ -93,21 +96,45 @@ VOICES = [(v.id, v.label) for v in CATALOG]
 VOICE_IDS = {v.id for v in CATALOG}
 
 # Kokoro-82M v1.0 官方的 28 个英语音色（hexgrad/Kokoro-82M VOICES.md），等级是官方给的总评；按等级排序。
-# 前缀：a = 美式、b = 英式；f = 女、m = 男。sidecar 只认这 28 个（docker/kokoro/server.py 里同样一份）。
+# 前缀：a = 美式、b = 英式；f = 女、m = 男。sidecar 只认这 28 个（docker/kokoro/core.py 里同样一份）。
+# 每个音色：(id, 官方等级, 风格描述, 补充说明)。官方没有风格描述，这里的描述译自第三方 deAPI 的博客
+# （deapi.ai/blog/kokoro-tts-guide-how-to-control-41-voices-with-nothing-but-punctuation，2026-07），
+# 没有测试依据，下拉框里标「非官方描述」，给 AI 推荐时也注明。补充说明里的「读得慢」是我们实测的（ADR 0003）。
 GRADES = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-', 'F+', 'F']
 KOKORO_GROUP = 'Kokoro 本地朗读（按官方等级排序）'
 _KOKORO_RAW = [
-    ('af_heart', 'A', '官方唯一的 A 级'), ('af_alloy', 'C', ''), ('af_aoede', 'C+', ''), ('af_bella', 'A-', ''),
-    ('af_jessica', 'D', ''), ('af_kore', 'C+', ''), ('af_nicole', 'B-', '读得慢'), ('af_nova', 'C', ''),
-    ('af_river', 'D', ''), ('af_sarah', 'C+', ''), ('af_sky', 'C-', ''),
-    ('am_adam', 'F+', ''), ('am_echo', 'D', ''), ('am_eric', 'D', ''), ('am_fenrir', 'C+', ''), ('am_liam', 'D', ''),
-    ('am_michael', 'C+', ''), ('am_onyx', 'D', ''), ('am_puck', 'C+', ''), ('am_santa', 'D-', '圣诞老人腔'),
-    ('bf_alice', 'D', ''), ('bf_emma', 'B-', ''), ('bf_isabella', 'C', ''), ('bf_lily', 'D', ''),
-    ('bm_daniel', 'D', ''), ('bm_fable', 'C', ''), ('bm_george', 'C', ''), ('bm_lewis', 'D+', ''),
+    ('af_heart', 'A', '有感情、温暖', '官方唯一的 A 级'),
+    ('af_alloy', 'C', '中性、百搭', ''),
+    ('af_aoede', 'C+', '柔和、有旋律感', ''),
+    ('af_bella', 'A-', '温暖、友好', ''),
+    ('af_jessica', 'D', '干练、清晰', ''),
+    ('af_kore', 'C+', '有表现力、年轻', ''),
+    ('af_nicole', 'B-', '自然、口语化', '读得慢'),
+    ('af_nova', 'C', '有活力、播音腔', ''),
+    ('af_river', 'D', '平静、克制', ''),
+    ('af_sarah', 'C+', '温暖、口语化', ''),
+    ('af_sky', 'C-', '明亮、轻快', ''),
+    ('am_adam', 'F+', '低沉、有权威感', ''),
+    ('am_echo', 'D', '中性', ''),
+    ('am_eric', 'D', '温暖、适合叙述', ''),
+    ('am_fenrir', 'C+', '低沉、有力', ''),
+    ('am_liam', 'D', '年轻、随意', ''),
+    ('am_michael', 'C+', '经典、专业', ''),
+    ('am_onyx', 'D', '非常低沉、有戏剧感', ''),
+    ('am_puck', 'C+', '俏皮、轻快', ''),
+    ('am_santa', 'D-', '低沉、有节日气氛', ''),
+    ('bf_alice', 'D', '经典英式、优雅', ''),
+    ('bf_emma', 'B-', '温暖、适合叙述（标准英音）', ''),
+    ('bf_isabella', 'C', '偏年轻、有表现力', ''),
+    ('bf_lily', 'D', '细腻、轻柔', ''),
+    ('bm_daniel', 'D', '干练、清晰', ''),
+    ('bm_fable', 'C', '适合讲故事、叙述', ''),
+    ('bm_george', 'C', '成熟、有权威感', ''),
+    ('bm_lewis', 'D+', '自然、口语化', ''),
 ]
 KOKORO_CATALOG = sorted(
-    (Voice(vid, KOKORO_GROUP, '美式' if vid[0] == 'a' else '英式', '女' if vid[1] == 'f' else '男', '', '', note,
-           engine='kokoro', grade=grade) for vid, grade, note in _KOKORO_RAW),
+    (Voice(vid, KOKORO_GROUP, '美式' if vid[0] == 'a' else '英式', '女' if vid[1] == 'f' else '男', traits, '',
+           note, engine='kokoro', grade=grade) for vid, grade, traits, note in _KOKORO_RAW),
     key=lambda v: GRADES.index(v.grade))     # sorted 是稳定的：同等级保持上面的顺序
 KOKORO_IDS = {v.id for v in KOKORO_CATALOG}
 

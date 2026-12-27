@@ -28,7 +28,8 @@ SYSTEM_KOKORO = """
 
 列表里 engine 为 kokoro 的是本地开源模型 Kokoro 的音色（id 形如 af_heart：a 美式、b 英式，f 女、m 男），
 不联网、语气比微软的对话风格音色克制，适合沉重、严肃的书。grade 是官方给的音质等级：A 最好，其次 A-、B-，
-C 档一般，D、F 档明显差，只考虑 C+ 及以上。选它时要在 reason 里说明为什么不选微软的音色。"""
+C 档一般，D、F 档明显差，只考虑 C+ 及以上。traits_unofficial 是第三方博客写的风格描述（官方没有），
+没有测试依据，只能作弱参考，以 grade 为准。选 Kokoro 时要在 reason 里说明为什么不选微软的音色。"""
 
 
 class VoicePick(BaseModel):
@@ -55,7 +56,7 @@ def request(book: Book, kokoro: bool = False) -> str:
                'traits': v.traits, **({'note': v.note} if v.note else {})} for v in CATALOG]
     if kokoro:
         voices += [{'id': v.id, 'engine': 'kokoro', 'accent': v.accent, 'gender': v.gender, 'grade': v.grade,
-                    **({'note': v.note} if v.note else {})} for v in KOKORO_CATALOG]
+                    'traits_unofficial': v.traits, **({'note': v.note} if v.note else {})} for v in KOKORO_CATALOG]
     return json.dumps({'title': book.title, 'author': book.author,
                        'chapters': [ch.title for ch in book.chapters[:20]],
                        'excerpt': excerpt(book), 'voices': voices}, ensure_ascii=False, indent=1)
